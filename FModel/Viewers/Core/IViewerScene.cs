@@ -25,6 +25,9 @@ public interface IViewerScene
     double MinZoom { get; }
     double MaxZoom { get; }
 
+    /// <summary>Largest absolute scale (screen px per world unit) for zooming and fitting; infinity for none.</summary>
+    double MaxScale { get; }
+
     /// <summary>Screen rectangle (DIPs) for world content; the rest is chrome such as axis labels.</summary>
     SKRect GetPlotRect(SKSize viewport);
 
@@ -35,4 +38,11 @@ public interface IViewerScene
 
     /// <summary>Updates hover state for a pointer position (DIPs) or null when the pointer left. Returns true if a redraw is needed.</summary>
     bool UpdateHover(SKPoint? pointer, ViewTransform view);
+}
+
+/// <summary>A scene with clickable items (graph nodes): double-click activates, right-click gets an item menu.</summary>
+public interface IInteractiveScene
+{
+    /// <summary>Item under a screen point (DIPs), or null for empty space.</summary>
+    object HitTest(SKPoint pointer, ViewTransform view);
 }

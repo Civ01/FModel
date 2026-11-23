@@ -1697,6 +1697,14 @@ public class CUE4ParseViewModel : ViewModel
     }
 
 
+    /// <summary>Opens <paramref name="entry"/> in a new tab and shows its package reference graph under the JSON.</summary>
+    public void ShowRefGraph(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new RefGraphViewerViewModel(entry)));
+    }
+
     public bool Decompile(GameFile entry, bool AddTab = true)
     {
         if (TabControl.CanAddTabs && AddTab)

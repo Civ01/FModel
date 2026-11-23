@@ -1,0 +1,275 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using CUE4Parse.FileProvider.Objects;
+using CUE4Parse.FileProvider.Vfs;
+using CUE4Parse.UE4.IO.Objects;
+using FModel.Services;
+using FModel.Viewers.Core;
+using FModel.Viewers.RefGraph;
+using Serilog;
+
+namespace FModel.ViewModels.Viewers;
+
+/// <summary>
+/// Package reference graph around a root asset, built from the IoStore container headers
+/// (<see cref="PackageRefIndex"/>). Asset types are resolved afterwards in the background.
+/// </summary>
+public class RefGraphViewerViewModel : ViewerViewModel
+{
+    /// <summary>
+    /// Above this many uncached package header reads per graph build, the type pass logs a warning and shows a banner
+    /// with Stop. Initial guess (≈1–5 ms per header); tune with the Information log written after each pass.
+    /// </summary>
+    public const int HeaderReadWarningThreshold = 500;
+
+    private readonly RefGraphScene _scene = new();
+    private readonly List<FPackageId> _expansions = new();
+    private CancellationTokenSource _buildCts;
+    private CancellationTokenSource _resolveCts;
+    private PackageRefIndex _index;
+    private GameFile _root;
+
+    public override string Title => "Ref-graph";
+    public override IViewerScene Scene => _scene;
+    public RefGraphScene GraphScene => _scene;
+
+    public IReadOnlyList<RefDirection> Directions { get; } = [RefDirection.Referencers, RefDirection.Dependencies, RefDirection.Both];
+    public IReadOnlyList<int> Depths { get; } = Enumerable.Range(1, RefGraphBuilder.MaxDepth).ToArray();
+
+    private RefDirection _direction = RefDirection.Both;
+    public RefDirection Direction
+    {
+        get => _direction;
+        set
+        {
+            if (!SetProperty(ref _direction, value)) return;
+            _expansions.Clear();
+            Rebuild(fit: true);
+        }
+    }
+
+    private int _depth = 1;
+    public int Depth
+    {
+        get => _depth;
+        set
+        {
+            if (!SetProperty(ref _depth, Math.Clamp(value, 1, RefGraphBuilder.MaxDepth))) return;
+            _expansions.Clear();
+            Rebuild(fit: true);
+        }
+    }
+
+    private string _rootName;
+    public string RootName
+    {
+        get => _rootName;
+        private set => SetProperty(ref _rootName, value);
+    }
+
+    private string _status;
+    public string Status
+    {
+        get => _status;
+        private set => SetProperty(ref _status, value);
+    }
+
+    private bool _isBusy;
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set => SetProperty(ref _isBusy, value);
+    }
+
+    private string _truncatedMessage;
+    /// <summary>Shown when the node cap stopped the traversal; null hides the banner.</summary>
+    public string TruncatedMessage
+    {
+        get => _truncatedMessage;
+        private set => SetProperty(ref _truncatedMessage, value);
+    }
+
+    private string _resolveMessage;
+    /// <summary>Shown while a large type pass runs (above the warning threshold); null hides the banner.</summary>
+    public string ResolveMessage
+    {
+        get => _resolveMessage;
+        private set => SetProperty(ref _resolveMessage, value);
+    }
+
+    public RefGraphViewerViewModel(GameFile root)
+    {
+        _root = root;
+        RootName = root.NameWithoutExtension;
+        Rebuild(fit: true);
+    }
+
+    private static AbstractVfsFileProvider Provider => ApplicationService.ApplicationView.CUE4Parse.Provider;
+
+    public bool TryGetFile(RefNode node, out GameFile file)
+    {
+        file = null;
+        return _index != null && _index.TryGetFile(node.Id, out file);
+    }
+
+    /// <summary>Makes <paramref name="node"/> the new root, keeping direction and depth.</summary>
+    public void ReRoot(RefNode node)
+    {
+        if (node.IsRoot || !TryGetFile(node, out var file)) return;
+        _root = file;
+        RootName = file.NameWithoutExtension;
+        _expansions.Clear();
+        Rebuild(fit: true);
+    }
+
+    /// <summary>Adds one more level of references (current direction) around <paramref name="node"/>.</summary>
+    public void Expand(RefNode node)
+    {
+        if (_expansions.Contains(node.Id)) return;
+        _expansions.Add(node.Id);
+        Rebuild(fit: false);
+    }
+
+    public void StopTypeResolution() => _resolveCts?.Cancel();
+
+    private void Rebuild(bool fit)
+    {
+        _buildCts?.Cancel();
+        _resolveCts?.Cancel();
+        var cts = _buildCts = new CancellationTokenSource();
+        var token = cts.Token;
+        var root = _root;
+        var direction = _direction;
+        var depth = _depth;
+        var expansions = _expansions.ToArray();
+
+        IsBusy = true;
+        Status = "Building graph…";
+        ResolveMessage = null;
+
+        Task.Run(() =>
+        {
+            var provider = Provider;
+            var stopwatch = Stopwatch.StartNew();
+            if (!PackageRefIndex.TryGetPackageId(root, out var rootId))
+                throw new InvalidOperationException("The ref-graph needs an IoStore package (.uasset in a .utoc/.ucas container).");
+
+            var index = provider.GetPackageRefIndex();
+            var source = new PackageRefIndexSource(index);
+            var graph = RefGraphBuilder.Build(source, rootId, root.Path, direction, depth, cancellationToken: token);
+            foreach (var id in expansions)
+            {
+                if (graph.TryGetNode(id, out var node))
+                    RefGraphBuilder.Expand(graph, source, node, direction, token);
+            }
+
+            foreach (var node in graph.Nodes)
+                ApplyCachedClass(provider, node);
+
+            var font = SystemFonts.MessageFontFamily.Source;
+            RefGraphLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
+            Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges in {Elapsed} ms",
+                root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, stopwatch.ElapsedMilliseconds);
+            return (graph, index);
+        }, token).ContinueWith(task =>
+        {
+            if (token.IsCancellationRequested) return;
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                if (token.IsCancellationRequested) return;
+                IsBusy = false;
+
+                if (task.IsFaulted)
+                {
+                    var error = task.Exception?.GetBaseException();
+                    Log.Error(error, "Ref-graph failed for {Root}", root.Path);
+                    Status = error?.Message ?? "Failed to build the graph.";
+                    _scene.SetGraph(null);
+                    return;
+                }
+
+                var (graph, index) = task.Result;
+                _index = index;
+                _scene.SetGraph(graph);
+                if (fit) View.RequestFit();
+
+                Status = $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}";
+                TruncatedMessage = graph.Truncated
+                    ? $"Graph truncated at {graph.MaxNodes} nodes. Lower the depth or re-root on a node to see the rest."
+                    : null;
+
+                ResolveTypes(graph);
+            });
+        }, TaskScheduler.Default);
+    }
+
+    private static void ApplyCachedClass(AbstractVfsFileProvider provider, RefNode node)
+    {
+        if (!AssetClassResolver.TryGetCached(provider, node.Id, out var result)) return;
+        Apply(node, result);
+    }
+
+    private static void Apply(RefNode node, AssetClassResolver.Result result)
+    {
+        if (string.IsNullOrEmpty(result.ClassName)) return;
+        node.ClassName = result.ClassName;
+        if (result.Kind != AssetKind.Other) node.Kind = result.Kind;
+    }
+
+    /// <summary>
+    /// Reads package headers for nodes whose type isn't cached yet, recoloring as results arrive.
+    /// This is the only .uasset reading the ref-graph does.
+    /// </summary>
+    private void ResolveTypes(RefGraphModel graph)
+    {
+        var provider = Provider;
+        var pending = graph.Nodes.Where(n => n.ClassName == null && !AssetClassResolver.TryGetCached(provider, n.Id, out _)).ToList();
+        if (pending.Count == 0) return;
+
+        var cts = _resolveCts = new CancellationTokenSource();
+        var token = cts.Token;
+        var index = _index;
+
+        if (pending.Count > HeaderReadWarningThreshold)
+        {
+            Log.Warning("Ref-graph: resolving types for {Count} packages ({Uncached} uncached header reads)", graph.Nodes.Count, pending.Count);
+            ResolveMessage = $"Reading {pending.Count} package headers to resolve asset types…";
+        }
+
+        Task.Run(() =>
+        {
+            var stopwatch = Stopwatch.StartNew();
+            var lastNotify = 0L;
+            var reads = 0;
+            foreach (var node in pending)
+            {
+                if (token.IsCancellationRequested) break;
+                if (!index.TryGetFile(node.Id, out var file)) continue;
+
+                Apply(node, AssetClassResolver.Resolve(provider, node.Id, file));
+                reads++;
+
+                if (stopwatch.ElapsedMilliseconds - lastNotify > 150)
+                {
+                    lastNotify = stopwatch.ElapsedMilliseconds;
+                    _scene.NotifyNodesChanged();
+                }
+            }
+
+            _scene.NotifyNodesChanged();
+            Log.Information("Ref-graph: resolved {Reads} package headers in {Elapsed} ms{Stopped}",
+                reads, stopwatch.ElapsedMilliseconds, token.IsCancellationRequested ? " (stopped)" : "");
+        }, token).ContinueWith(_ =>
+        {
+            Application.Current.Dispatcher.BeginInvoke(() =>
+            {
+                if (ReferenceEquals(_resolveCts, cts)) ResolveMessage = null;
+            });
+        }, TaskScheduler.Default);
+    }
+}

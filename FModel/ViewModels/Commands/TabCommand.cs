@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using AdonisUI.Controls;
+using FModel.ViewModels.Viewers;
 using FModel.Framework;
 using FModel.Services;
 using FModel.Views.Resources.Controls;
@@ -37,6 +38,9 @@ public class TabCommand : ViewModelCommand<TabItem>
                 break;
             case "Find_References":
                 _applicationView.CUE4Parse.FindReferences(tabViewModel.Entry);
+                break;
+            case "Show_RefGraph":
+                tabViewModel.SetViewer(new RefGraphViewerViewModel(tabViewModel.Entry));
                 break;
             case "Viewer_OpenInNewTab":
                 _applicationView.CUE4Parse.TabControl.OpenViewerInNewTab(tabViewModel);

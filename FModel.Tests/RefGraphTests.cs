@@ -1,0 +1,228 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using CUE4Parse.UE4.IO.Objects;
+using FModel.Viewers.Core;
+using FModel.Viewers.RefGraph;
+using SkiaSharp;
+using Xunit;
+
+namespace FModel.Tests;
+
+/// <summary>In-memory package graph: "A imports B" edges plus which packages are mounted.</summary>
+internal sealed class FakeRefSource : IPackageRefSource
+{
+    private readonly Dictionary<FPackageId, List<FPackageId>> _deps = new();
+    private readonly Dictionary<FPackageId, List<FPackageId>> _refs = new();
+    private readonly Dictionary<FPackageId, string> _paths = new();
+
+    public static FPackageId Id(string name) => FPackageId.FromName("/Game/" + name);
+
+    public FakeRefSource Package(string name, string directory = "Game/Content/Test")
+    {
+        _paths[Id(name)] = $"{directory}/{name}.uasset";
+        return this;
+    }
+
+    public FakeRefSource Imports(string from, params string[] to)
+    {
+        foreach (var target in to)
+        {
+            Get(_deps, Id(from)).Add(Id(target));
+            Get(_refs, Id(target)).Add(Id(from));
+        }
+        return this;
+    }
+
+    private static List<FPackageId> Get(Dictionary<FPackageId, List<FPackageId>> map, FPackageId id) =>
+        map.TryGetValue(id, out var list) ? list : map[id] = new List<FPackageId>();
+
+    public IReadOnlyList<FPackageId> GetDependencies(FPackageId id) => _deps.TryGetValue(id, out var d) ? d : [];
+    public IReadOnlyList<FPackageId> GetReferencers(FPackageId id) => _refs.TryGetValue(id, out var r) ? r : [];
+    public bool TryGetPath(FPackageId id, out string path) => _paths.TryGetValue(id, out path);
+    public string PathOf(string name) => _paths[Id(name)];
+}
+
+public class RefGraphTests
+{
+    // Level → BP_Hero → (M_Hero → T_Hero, SK_Hero) ; BP_Enemy → M_Hero ; BP_Hero → /Engine thing not mounted
+    private static FakeRefSource Sample()
+    {
+        var s = new FakeRefSource();
+        foreach (var n in new[] { "Map_Level", "BP_Hero", "BP_Enemy", "M_Hero", "T_Hero", "SK_Hero", "WBP_Hud" }) s.Package(n);
+        s.Imports("Map_Level", "BP_Hero", "BP_Enemy");
+        s.Imports("BP_Hero", "M_Hero", "SK_Hero", "NotMounted");
+        s.Imports("BP_Enemy", "M_Hero");
+        s.Imports("M_Hero", "T_Hero");
+        s.Imports("WBP_Hud", "BP_Hero");
+        return s;
+    }
+
+    private static RefGraphModel Build(FakeRefSource s, string root, RefDirection direction, int depth, int maxNodes = 2000) =>
+        RefGraphBuilder.Build(s, FakeRefSource.Id(root), s.PathOf(root), direction, depth, maxNodes);
+
+    private static string[] Names(RefGraphModel g) => g.Nodes.Select(n => n.Name).OrderBy(x => x).ToArray();
+
+    [Fact]
+    public void Dependencies_Depth1_AreDirectImportsOnly()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Dependencies, 1);
+        Assert.Equal(["BP_Hero", "M_Hero", "SK_Hero"], Names(g));
+        Assert.All(g.Edges, e => Assert.Equal("BP_Hero", e.From.Name));
+    }
+
+    [Fact]
+    public void Referencers_Depth1_MatchFindReferences()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Referencers, 1);
+        Assert.Equal(["BP_Hero", "Map_Level", "WBP_Hud"], Names(g));
+        Assert.All(g.Edges, e => Assert.Equal("BP_Hero", e.To.Name)); // edges still point importer → imported
+    }
+
+    [Fact]
+    public void Both_Depth2_GoesBothWays()
+    {
+        // Each side walks one direction only: BP_Enemy merely shares M_Hero, so it isn't part of BP_Hero's graph.
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        Assert.Equal(["BP_Hero", "M_Hero", "Map_Level", "SK_Hero", "T_Hero", "WBP_Hud"], Names(g));
+    }
+
+    [Fact]
+    public void UnmountedImports_AreCountedNotDrawn()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Dependencies, 1);
+        Assert.Equal(1, g.Root.UnresolvedCount);
+        Assert.DoesNotContain(g.Nodes, n => n.Name == "NotMounted");
+    }
+
+    [Fact]
+    public void FrontierNodes_ReportHiddenNeighbours()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Dependencies, 1);
+        g.TryGetNode(FakeRefSource.Id("M_Hero"), out var material);
+        Assert.Equal(1, material.HiddenDependencies); // T_Hero beyond depth
+        Assert.Equal(1, material.HiddenReferencers);  // BP_Enemy not on the dependency side
+        Assert.Equal(2, g.Root.HiddenReferencers);    // Map_Level, WBP_Hud
+    }
+
+    [Fact]
+    public void NodeCap_TruncatesTheGraph()
+    {
+        var s = new FakeRefSource().Package("Hub");
+        var targets = Enumerable.Range(0, 50).Select(i => $"T_{i}").ToArray();
+        foreach (var t in targets) s.Package(t);
+        s.Imports("Hub", targets);
+
+        var g = Build(s, "Hub", RefDirection.Dependencies, 1, maxNodes: 10);
+        Assert.True(g.Truncated);
+        Assert.Equal(10, g.Nodes.Count);
+        Assert.Equal(41, g.Root.HiddenDependencies);
+    }
+
+    [Fact]
+    public void Cycles_Terminate()
+    {
+        var s = new FakeRefSource().Package("A").Package("B").Package("C");
+        s.Imports("A", "B").Imports("B", "C").Imports("C", "A");
+        var g = Build(s, "A", RefDirection.Both, 5);
+        Assert.Equal(3, g.Nodes.Count);
+        Assert.Equal(3, g.Edges.Count);
+    }
+
+    [Fact]
+    public void Expand_AddsOneLevelForThatNode()
+    {
+        var s = Sample();
+        var g = Build(s, "BP_Hero", RefDirection.Dependencies, 1);
+        g.TryGetNode(FakeRefSource.Id("M_Hero"), out var material);
+        var added = RefGraphBuilder.Expand(g, s, material, RefDirection.Both);
+        Assert.Equal(2, added); // T_Hero (dependency) and BP_Enemy (referencer)
+        Assert.Contains(g.Edges, e => e.From.Name == "BP_Enemy" && e.To.Name == "M_Hero");
+        Assert.Equal(0, material.HiddenDependencies);
+    }
+
+    [Theory]
+    [InlineData("T_Grass", AssetKind.Texture)]
+    [InlineData("MI_Rock", AssetKind.MaterialInstance)]
+    [InlineData("BP_Door", AssetKind.Blueprint)]
+    [InlineData("WBP_Menu", AssetKind.WidgetBlueprint)]
+    [InlineData("SM_Rock", AssetKind.StaticMesh)]
+    [InlineData("Whatever", AssetKind.Other)]
+    public void KindFromName(string name, AssetKind kind) => Assert.Equal(kind, AssetKinds.FromName(name, "Game/Content"));
+
+    [Theory]
+    [InlineData("Texture2D", AssetKind.Texture)]
+    [InlineData("MaterialInstanceConstant", AssetKind.MaterialInstance)]
+    [InlineData("WidgetBlueprintGeneratedClass", AssetKind.WidgetBlueprint)]
+    [InlineData("BlueprintGeneratedClass", AssetKind.Blueprint)]
+    [InlineData("SkeletalMesh", AssetKind.SkeletalMesh)]
+    [InlineData("DataTable", AssetKind.Data)]
+    [InlineData("World", AssetKind.Level)]
+    public void KindFromClass(string className, AssetKind kind) => Assert.Equal(kind, AssetKinds.FromClass(className));
+
+    [Fact]
+    public void Layout_FlowsFromImporterToImported()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 3);
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+
+        Assert.All(g.Nodes, n => Assert.True(n.Width >= RefGraphScene.MinNodeWidth && n.Height > 0));
+        Assert.True(g.Edges.Count(e => e.To.X > e.From.X) > g.Edges.Count / 2);
+
+        // Forward edges leave room for a readable curve between columns.
+        foreach (var e in g.Edges.Where(e => e.To.X > e.From.X))
+            Assert.True(e.To.X - (e.From.X + e.From.Width) >= RefGraphLayout.LayerSeparation * 0.8f, $"{e.From.Name} → {e.To.Name} gap {e.To.X - (e.From.X + e.From.Width)}");
+
+        // No overlapping cards.
+        foreach (var a in g.Nodes)
+        foreach (var b in g.Nodes.Where(b => b != a))
+            Assert.False(SKRect.Create(a.X, a.Y, a.Width, a.Height).IntersectsWith(SKRect.Create(b.X, b.Y, b.Width, b.Height)), $"{a.Name} overlaps {b.Name}");
+    }
+
+    [Fact]
+    public void Layout_LargeGraphFinishesQuickly()
+    {
+        var s = new FakeRefSource();
+        var rnd = new Random(1);
+        for (var i = 0; i < 1500; i++) s.Package($"P_{i}");
+        for (var i = 1; i < 1500; i++) s.Imports($"P_{rnd.Next(0, i)}", $"P_{i}");
+
+        var g = Build(s, "P_0", RefDirection.Dependencies, 5);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"layout took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void Scene_RendersHitTestsAndHovers()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+        var scene = new RefGraphScene(g);
+        var viewport = new SKSize(1200, 600);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(viewport) };
+        view.Fit(scene.GetContentBounds()!.Value, scene.UniformScale, scene.MaxScale);
+
+        var root = g.Root;
+        var center = view.ToScreen(root.X + root.Width / 2, root.Y + root.Height / 2);
+        Assert.Same(root, scene.HitTest(center, view));
+        Assert.Null(scene.HitTest(new SKPoint(2, 2), view));
+        Assert.True(scene.UpdateHover(center, view));
+
+        var png = SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport);
+        Assert.True(png.Length > 1000);
+        var dir = Path.Combine(AppContext.BaseDirectory, "TestResults", "refgraph-renders");
+        Directory.CreateDirectory(dir);
+        File.WriteAllBytes(Path.Combine(dir, "sample.png"), png);
+
+        // Hovered render, for eyeballing the highlight.
+        using var surface = SKSurface.Create(new SKImageInfo(2400, 1200));
+        surface.Canvas.Scale(2);
+        scene.UpdateHover(center, view);
+        scene.Render(surface.Canvas, viewport, view, ViewerTheme.Dark);
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        File.WriteAllBytes(Path.Combine(dir, "sample-hover.png"), data.ToArray());
+    }
+}

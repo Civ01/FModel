@@ -51,6 +51,12 @@ public class SkiaCanvasView : SKElement
 
     public SKSize ViewportSize => new((float) ActualWidth, (float) ActualHeight);
 
+    /// <summary>Raised when an item of an <see cref="IInteractiveScene"/> is double-clicked.</summary>
+    public event EventHandler<object> ItemActivated;
+
+    /// <summary>Item under the pointer when the context menu opened (null = empty space).</summary>
+    public object ContextItem { get; private set; }
+
     public SkiaCanvasView()
     {
         Focusable = true;
@@ -111,7 +117,7 @@ public class SkiaCanvasView : SKElement
 
         if ((_fitRequested || !view.HasBeenFitted) && Scene.GetContentBounds() is { } bounds)
         {
-            view.Fit(bounds, Scene.UniformScale);
+            view.Fit(bounds, Scene.UniformScale, Scene.MaxScale);
             _fitRequested = false;
         }
 
@@ -133,7 +139,7 @@ public class SkiaCanvasView : SKElement
         }
 
         var p = e.GetPosition(this);
-        View.ZoomAt(p.X, p.Y, fx, fy, Scene.MinZoom, Scene.MaxZoom);
+        View.ZoomAt(p.X, p.Y, fx, fy, Scene.MinZoom, Scene.MaxZoom, Scene.MaxScale);
         Scene.UpdateHover(ToSk(p), View);
         InvalidateVisual();
         e.Handled = true;
@@ -147,7 +153,9 @@ public class SkiaCanvasView : SKElement
 
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2)
         {
-            FitToView();
+            var item = HitTest(e.GetPosition(this));
+            if (item != null) ItemActivated?.Invoke(this, item);
+            else FitToView();
             e.Handled = true;
             return;
         }
@@ -212,8 +220,14 @@ public class SkiaCanvasView : SKElement
             e.Handled = true;
             return;
         }
+
+        // Runs before instance handlers, so they can pick a menu for ContextItem.
+        ContextItem = HitTest(Mouse.GetPosition(this));
         base.OnContextMenuOpening(e);
     }
+
+    /// <summary>Item at a point (DIPs) when the scene is interactive.</summary>
+    public object HitTest(Point p) => Scene is IInteractiveScene interactive ? interactive.HitTest(ToSk(p), View) : null;
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {

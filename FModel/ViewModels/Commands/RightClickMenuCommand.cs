@@ -31,6 +31,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         JSON,
         Metadata,
         References,
+        RefGraph,
         Decompile,
     }
 
@@ -61,6 +62,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
             "Assets_Extract_New_Tab" => (EAction.Show, EShowAssetType.JSON, EBulkType.None),
             "Assets_Show_Metadata" => (EAction.Show, EShowAssetType.Metadata, EBulkType.None),
             "Assets_Show_References" => (EAction.Show, EShowAssetType.References, EBulkType.None),
+            "Assets_Show_RefGraph" => (EAction.Show, EShowAssetType.RefGraph, EBulkType.None),
             "Assets_Decompile" => (EAction.Show, EShowAssetType.Decompile, EBulkType.Code),
 
             "Save_Data" => (EAction.Export, EShowAssetType.None, EBulkType.Raw),
@@ -82,7 +84,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         {
             if (action is EAction.Show)
             {
-                if (showtype is EShowAssetType.References)
+                if (showtype is EShowAssetType.References or EShowAssetType.RefGraph)
                     assets = [assets.FirstOrDefault()];
 
                 Action<GameFile> entryAction = showtype switch
@@ -91,6 +93,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
                     EShowAssetType.Metadata => entry => contextViewModel.CUE4Parse.ShowMetadata(entry),
                     EShowAssetType.Decompile => entry => contextViewModel.CUE4Parse.Decompile(entry),
                     EShowAssetType.References => entry => contextViewModel.CUE4Parse.FindReferences(entry),
+                    EShowAssetType.RefGraph => entry => contextViewModel.CUE4Parse.ShowRefGraph(cancellationToken, entry),
                     _ => throw new ArgumentOutOfRangeException("Unsupported asset action type."),
                 };
 

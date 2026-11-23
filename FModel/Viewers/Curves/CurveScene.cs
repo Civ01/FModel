@@ -34,6 +34,7 @@ public sealed class CurveScene : IViewerScene
     public bool PanWithLeftButton => true;
     public double MinZoom => 1e-3;
     public double MaxZoom => 1e5;
+    public double MaxScale => double.PositiveInfinity;
 
     private SKPoint? _pointer;
     private (CurveChannel Channel, CurveKeyInfo Key)? _hoveredKey;

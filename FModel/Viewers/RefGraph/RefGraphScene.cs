@@ -1,0 +1,320 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FModel.Viewers.Core;
+using SkiaSharp;
+
+namespace FModel.Viewers.RefGraph;
+
+/// <summary>
+/// Draws a laid-out <see cref="RefGraphModel"/>: kind-colored node cards, curved import edges with arrows,
+/// "+N" badges for hidden/unresolved references, hover highlighting and a legend. Pure Skia, no WPF.
+/// </summary>
+public sealed class RefGraphScene : IViewerScene, IInteractiveScene
+{
+    private const float CornerRadius = 6f;
+    private const float StripeWidth = 4f;
+    private const float Padding = 10f;
+    private const float NameSize = 12.5f;
+    private const float DetailSize = 10f;
+    public const float MinNodeWidth = 150f;
+    public const float MaxNodeWidth = 300f;
+
+    private RefGraphModel _graph;
+    private Dictionary<RefNode, HashSet<RefNode>> _neighbours = new();
+    private RefNode _hovered;
+
+    public event Action Changed;
+
+    public RefGraphModel Graph => _graph;
+    public RefNode HoveredNode => _hovered;
+
+    public bool FlipY => false;
+    public bool UniformScale => true;
+    public bool PanWithLeftButton => true;
+    public double MinZoom => 0.5;
+    public double MaxZoom => 1e4;
+    public double MaxScale => 3;
+
+    public RefGraphScene(RefGraphModel graph = null)
+    {
+        SetGraph(graph);
+    }
+
+    public void SetGraph(RefGraphModel graph)
+    {
+        _graph = graph;
+        _hovered = null;
+        _neighbours = new Dictionary<RefNode, HashSet<RefNode>>();
+        if (graph != null)
+        {
+            foreach (var node in graph.Nodes) _neighbours[node] = new HashSet<RefNode>();
+            foreach (var edge in graph.Edges)
+            {
+                _neighbours[edge.From].Add(edge.To);
+                _neighbours[edge.To].Add(edge.From);
+            }
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Call after node kinds/classes changed (async type resolution).</summary>
+    public void NotifyNodesChanged() => Changed?.Invoke();
+
+    /// <summary>Width for a node card that fits its name.</summary>
+    public static float MeasureNodeWidth(RefNode node, string fontFamily = "Segoe UI")
+    {
+        using var paint = new SKPaint { TextSize = NameSize, Typeface = Typefaces.Get(fontFamily) };
+        var width = paint.MeasureText(node.Name) + StripeWidth + Padding * 2 + 6;
+        return Math.Clamp(width, MinNodeWidth, MaxNodeWidth);
+    }
+
+    public SKRect GetPlotRect(SKSize viewport) => new(0, 0, Math.Max(1, viewport.Width), Math.Max(1, viewport.Height));
+
+    public WorldBounds? GetContentBounds()
+    {
+        if (_graph == null || _graph.Nodes.Count == 0) return null;
+        var minX = _graph.Nodes.Min(n => n.X);
+        var minY = _graph.Nodes.Min(n => n.Y);
+        var maxX = _graph.Nodes.Max(n => n.X + n.Width);
+        var maxY = _graph.Nodes.Max(n => n.Y + n.Height);
+        const float margin = 40;
+        return new WorldBounds(minX - margin, minY - margin, maxX + margin, maxY + margin);
+    }
+
+    public object HitTest(SKPoint pointer, ViewTransform view) => NodeAt(pointer, view);
+
+    public RefNode NodeAt(SKPoint pointer, ViewTransform view)
+    {
+        if (_graph == null) return null;
+        var wx = (float) view.ToWorldX(pointer.X);
+        var wy = (float) view.ToWorldY(pointer.Y);
+        for (var i = _graph.Nodes.Count - 1; i >= 0; i--)
+        {
+            var n = _graph.Nodes[i];
+            if (wx >= n.X && wx <= n.X + n.Width && wy >= n.Y && wy <= n.Y + n.Height)
+                return n;
+        }
+        return null;
+    }
+
+    public bool UpdateHover(SKPoint? pointer, ViewTransform view)
+    {
+        var hovered = pointer is { } p ? NodeAt(p, view) : null;
+        if (hovered == _hovered) return false;
+        _hovered = hovered;
+        return true;
+    }
+
+    public void Render(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme)
+    {
+        canvas.Clear(theme.Background);
+        if (_graph == null || _graph.Nodes.Count == 0) return;
+
+        var typeface = Typefaces.Get(theme.FontFamily);
+        var scale = (float) view.ScaleX;
+
+        var visible = new SKRect((float) view.VisibleMinX, (float) view.VisibleMinY, (float) view.VisibleMaxX, (float) view.VisibleMaxY);
+        visible.Inflate(20, 20);
+
+        canvas.Save();
+        canvas.Translate((float) (view.Plot.Left - view.OriginX * view.ScaleX), (float) (view.Plot.Top - view.OriginY * view.ScaleY));
+        canvas.Scale(scale);
+
+        var focus = _hovered != null ? _neighbours[_hovered] : null;
+        DrawEdges(canvas, theme, visible, focus, scale);
+        DrawNodes(canvas, theme, typeface, visible, focus, scale);
+
+        canvas.Restore();
+        DrawLegend(canvas, viewport, theme, typeface);
+    }
+
+    private void DrawEdges(SKCanvas canvas, ViewerTheme theme, SKRect visible, HashSet<RefNode> focus, float scale)
+    {
+        using var normal = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.4f / Math.Min(scale, 1f), Color = theme.TextDim.WithAlpha(focus == null ? (byte) 150 : (byte) 45) };
+        using var highlight = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f / Math.Min(scale, 1f), Color = theme.Accent };
+        using var arrowNormal = new SKPaint { IsAntialias = true, Color = normal.Color };
+        using var arrowHighlight = new SKPaint { IsAntialias = true, Color = theme.Accent };
+
+        foreach (var edge in _graph.Edges)
+        {
+            var from = edge.From;
+            var to = edge.To;
+            var bounds = SKRect.Create(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), Math.Abs(to.X - from.X) + Math.Max(from.Width, to.Width), Math.Abs(to.Y - from.Y) + from.Height);
+            if (!bounds.IntersectsWith(visible)) continue;
+
+            var lit = _hovered != null && (from == _hovered || to == _hovered);
+            using var path = EdgePath(from, to);
+            canvas.DrawPath(path, lit ? highlight : normal);
+            DrawArrow(canvas, to, lit ? arrowHighlight : arrowNormal, scale);
+        }
+    }
+
+    /// <summary>Cubic curve from the importer's right side to the imported node's left side; loops around for back edges.</summary>
+    private static SKPath EdgePath(RefNode from, RefNode to)
+    {
+        var start = new SKPoint(from.X + from.Width, from.Y + from.Height / 2);
+        var end = new SKPoint(to.X - 7, to.Y + to.Height / 2);
+        var path = new SKPath();
+        path.MoveTo(start);
+
+        var dx = end.X - start.X;
+        if (dx >= 20)
+        {
+            var c = Math.Max(dx * 0.5f, 30f);
+            path.CubicTo(start.X + c, start.Y, end.X - c, end.Y, end.X, end.Y);
+        }
+        else
+        {
+            // Back edge (cycle or same layer): swing out to the right and come back in from the left.
+            var bulge = 60f + Math.Abs(dx) * 0.2f;
+            var dy = end.Y - start.Y;
+            var midY = Math.Abs(dy) < 10 ? start.Y - from.Height : (start.Y + end.Y) / 2;
+            path.CubicTo(start.X + bulge, start.Y, start.X + bulge, midY, (start.X + end.X) / 2, midY);
+            path.CubicTo(end.X - bulge, midY, end.X - bulge, end.Y, end.X, end.Y);
+        }
+        return path;
+    }
+
+    private static void DrawArrow(SKCanvas canvas, RefNode to, SKPaint paint, float scale)
+    {
+        var size = 7f / Math.Min(scale, 1f);
+        var tip = new SKPoint(to.X - 1, to.Y + to.Height / 2);
+        using var arrow = new SKPath();
+        arrow.MoveTo(tip);
+        arrow.LineTo(tip.X - size, tip.Y - size * 0.55f);
+        arrow.LineTo(tip.X - size, tip.Y + size * 0.55f);
+        arrow.Close();
+        canvas.DrawPath(arrow, paint);
+    }
+
+    private void DrawNodes(SKCanvas canvas, ViewerTheme theme, SKTypeface typeface, SKRect visible, HashSet<RefNode> focus, float scale)
+    {
+        var drawText = scale * NameSize >= 5f;
+        using var fill = new SKPaint { IsAntialias = true };
+        using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke };
+        using var stripe = new SKPaint { IsAntialias = true };
+        using var name = new SKPaint { IsAntialias = true, TextSize = NameSize, Typeface = typeface, FakeBoldText = true };
+        using var detail = new SKPaint { IsAntialias = true, TextSize = DetailSize, Typeface = typeface };
+
+        foreach (var node in _graph.Nodes)
+        {
+            var rect = SKRect.Create(node.X, node.Y, node.Width, node.Height);
+            if (!rect.IntersectsWith(visible)) continue;
+
+            var dimmed = focus != null && node != _hovered && !focus.Contains(node);
+            var alpha = dimmed ? (byte) 90 : (byte) 255;
+            var kindColor = AssetKinds.Color(node.Kind);
+
+            fill.Color = (node == _hovered ? Lighten(theme.PlotBackground, 0.08f) : theme.PlotBackground).WithAlpha(alpha);
+            canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, fill);
+
+            // Kind stripe on the left edge.
+            canvas.Save();
+            canvas.ClipRoundRect(new SKRoundRect(rect, CornerRadius, CornerRadius), antialias: true);
+            stripe.Color = kindColor.WithAlpha(alpha);
+            canvas.DrawRect(SKRect.Create(rect.Left, rect.Top, StripeWidth, rect.Height), stripe);
+            canvas.Restore();
+
+            stroke.StrokeWidth = node.IsRoot ? 2.5f : 1f;
+            stroke.Color = (node.IsRoot ? theme.Accent : node == _hovered ? theme.Text.WithAlpha(160) : theme.Border).WithAlpha(node.IsRoot ? (byte) 255 : alpha);
+            canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, stroke);
+
+            if (drawText)
+            {
+                var textLeft = rect.Left + StripeWidth + Padding;
+                var textWidth = rect.Right - Padding - textLeft;
+                name.Color = theme.Text.WithAlpha(alpha);
+                canvas.DrawText(Ellipsize(node.Name, name, textWidth, middle: false), textLeft, rect.Top + 19, name);
+
+                var kindLabel = node.ClassName ?? AssetKinds.Label(node.Kind);
+                detail.Color = kindColor.WithAlpha(dimmed ? (byte) 90 : (byte) 230);
+                var kindText = node.Kind == AssetKind.Other && node.ClassName == null ? "" : kindLabel;
+                var kindWidth = kindText.Length > 0 ? detail.MeasureText(kindText + "  ") : 0;
+                if (kindText.Length > 0) canvas.DrawText(kindText, textLeft, rect.Top + 35, detail);
+
+                detail.Color = theme.TextDim.WithAlpha(alpha);
+                canvas.DrawText(Ellipsize(ShortDirectory(node.Directory), detail, textWidth - kindWidth, middle: true), textLeft + kindWidth, rect.Top + 35, detail);
+            }
+
+            DrawBadges(canvas, theme, typeface, node, rect, alpha);
+        }
+    }
+
+    private enum PillAnchor { Center, RightEdge }
+
+    private static void DrawBadges(SKCanvas canvas, ViewerTheme theme, SKTypeface typeface, RefNode node, SKRect rect, byte alpha)
+    {
+        // Hidden referencers on the bottom-left corner (they'd come in from the left), hidden dependencies bottom-right.
+        // Corners, not edge midpoints, so they don't cover where edges attach.
+        if (node.HiddenReferencers > 0)
+            DrawPill(canvas, typeface, $"+{node.HiddenReferencers}", new SKPoint(rect.Left, rect.Bottom), PillAnchor.Center, theme.Border, theme.Text, alpha);
+        if (node.HiddenDependencies > 0)
+            DrawPill(canvas, typeface, $"+{node.HiddenDependencies}", new SKPoint(rect.Right, rect.Bottom), PillAnchor.Center, theme.Border, theme.Text, alpha);
+        if (node.UnresolvedCount > 0)
+            DrawPill(canvas, typeface, $"{node.UnresolvedCount}?", new SKPoint(rect.Right - 6, rect.Top), PillAnchor.RightEdge,
+                new SKColor(0x8A, 0x6A, 0x1E), new SKColor(0xFF, 0xE8, 0xB0), alpha);
+    }
+
+    private static void DrawPill(SKCanvas canvas, SKTypeface typeface, string text, SKPoint anchor, PillAnchor mode, SKColor background, SKColor foreground, byte alpha)
+    {
+        using var paint = new SKPaint { IsAntialias = true, TextSize = 9.5f, Typeface = typeface, FakeBoldText = true };
+        var width = paint.MeasureText(text) + 8;
+        const float height = 14;
+        var left = mode == PillAnchor.Center ? anchor.X - width / 2 : anchor.X - width;
+        var rect = SKRect.Create(left, anchor.Y - height / 2, width, height);
+        paint.Color = background.WithAlpha(alpha);
+        canvas.DrawRoundRect(rect, height / 2, height / 2, paint);
+        paint.Color = foreground.WithAlpha(alpha);
+        canvas.DrawText(text, rect.Left + 4, rect.MidY + 3.5f, paint);
+    }
+
+    private void DrawLegend(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
+    {
+        var kinds = _graph.Nodes.Select(n => n.Kind).Distinct().OrderBy(k => k).ToList();
+        if (kinds.Count == 0) return;
+
+        using var text = new SKPaint { IsAntialias = true, TextSize = 10.5f, Typeface = typeface, Color = theme.TextDim };
+        using var dot = new SKPaint { IsAntialias = true };
+        var x = 10f;
+        var y = viewport.Height - 12f;
+        foreach (var kind in kinds)
+        {
+            var label = AssetKinds.Label(kind);
+            dot.Color = AssetKinds.Color(kind);
+            canvas.DrawCircle(x + 4, y - 4, 4, dot);
+            canvas.DrawText(label, x + 12, y, text);
+            x += 12 + text.MeasureText(label) + 14;
+        }
+    }
+
+    private static string ShortDirectory(string directory)
+    {
+        // "Game/Content/Characters/Hero" → "/Game/Characters/Hero"-ish: drop the Content folder for brevity.
+        var idx = directory.IndexOf("/Content/", StringComparison.OrdinalIgnoreCase);
+        return idx > 0 ? directory[..idx] + directory[(idx + 8)..] : directory;
+    }
+
+    private static string Ellipsize(string text, SKPaint paint, float maxWidth, bool middle)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 0) return string.Empty;
+        if (paint.MeasureText(text) <= maxWidth) return text;
+
+        const string ellipsis = "…";
+        int lo = 0, hi = text.Length;
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            var candidate = middle ? text[..(mid / 2)] + ellipsis + text[^(mid - mid / 2)..] : text[..mid] + ellipsis;
+            if (paint.MeasureText(candidate) <= maxWidth) lo = mid;
+            else hi = mid - 1;
+        }
+        return middle ? text[..(lo / 2)] + ellipsis + text[^(lo - lo / 2)..] : text[..lo] + ellipsis;
+    }
+
+    private static SKColor Lighten(SKColor color, float amount) => new(
+        (byte) Math.Min(255, color.Red + 255 * amount),
+        (byte) Math.Min(255, color.Green + 255 * amount),
+        (byte) Math.Min(255, color.Blue + 255 * amount),
+        color.Alpha);
+}

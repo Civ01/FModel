@@ -1,0 +1,106 @@
+using System.Collections.Generic;
+using System.Threading;
+using CUE4Parse.UE4.IO.Objects;
+
+namespace FModel.Viewers.RefGraph;
+
+/// <summary>Breadth-first traversal of the package import graph around a root package.</summary>
+public static class RefGraphBuilder
+{
+    public const int DefaultMaxNodes = 2000;
+    public const int MaxDepth = 5;
+
+    public static RefGraphModel Build(IPackageRefSource source, FPackageId rootId, string rootPath, RefDirection direction, int depth,
+        int maxNodes = DefaultMaxNodes, CancellationToken cancellationToken = default)
+    {
+        depth = System.Math.Clamp(depth, 1, MaxDepth);
+        var graph = new RefGraphModel { MaxNodes = maxNodes };
+        graph.Root = graph.AddNode(new RefNode(rootId, rootPath, true));
+
+        if (direction is RefDirection.Dependencies or RefDirection.Both)
+            Traverse(graph, source, graph.Root, depth, dependencies: true, cancellationToken);
+        if (direction is RefDirection.Referencers or RefDirection.Both)
+            Traverse(graph, source, graph.Root, depth, dependencies: false, cancellationToken);
+
+        UpdateHiddenCounts(graph, source);
+        return graph;
+    }
+
+    /// <summary>Adds one more level of references for <paramref name="node"/>. Returns the number of nodes added.</summary>
+    public static int Expand(RefGraphModel graph, IPackageRefSource source, RefNode node, RefDirection direction,
+        CancellationToken cancellationToken = default)
+    {
+        var before = graph.Nodes.Count;
+        if (direction is RefDirection.Dependencies or RefDirection.Both)
+            Traverse(graph, source, node, 1, dependencies: true, cancellationToken);
+        if (direction is RefDirection.Referencers or RefDirection.Both)
+            Traverse(graph, source, node, 1, dependencies: false, cancellationToken);
+
+        UpdateHiddenCounts(graph, source);
+        return graph.Nodes.Count - before;
+    }
+
+    private static void Traverse(RefGraphModel graph, IPackageRefSource source, RefNode start, int levels, bool dependencies,
+        CancellationToken cancellationToken)
+    {
+        var queue = new Queue<(RefNode Node, int Level)>();
+        queue.Enqueue((start, 0));
+        var visited = new HashSet<FPackageId> { start.Id };
+
+        while (queue.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (node, level) = queue.Dequeue();
+            if (level >= levels)
+                continue;
+
+            if (dependencies) node.DependenciesExpanded = true;
+            else node.ReferencersExpanded = true;
+
+            var neighbours = dependencies ? source.GetDependencies(node.Id) : source.GetReferencers(node.Id);
+            foreach (var id in neighbours)
+            {
+                if (!graph.TryGetNode(id, out var other))
+                {
+                    if (!source.TryGetPath(id, out var path))
+                        continue; // counted as unresolved in UpdateHiddenCounts
+
+                    if (graph.Nodes.Count >= graph.MaxNodes)
+                    {
+                        graph.Truncated = true;
+                        continue;
+                    }
+
+                    other = graph.AddNode(new RefNode(id, path, false) { Depth = start.Depth + level + 1 });
+                }
+
+                // Edges always point from the importer to the imported package.
+                if (dependencies) graph.AddEdge(node, other);
+                else graph.AddEdge(other, node);
+
+                if (visited.Add(id))
+                    queue.Enqueue((other, level + 1));
+            }
+        }
+    }
+
+    private static void UpdateHiddenCounts(RefGraphModel graph, IPackageRefSource source)
+    {
+        foreach (var node in graph.Nodes)
+        {
+            int hiddenDeps = 0, unresolved = 0, hiddenRefs = 0;
+            foreach (var id in source.GetDependencies(node.Id))
+            {
+                if (graph.TryGetNode(id, out _)) continue;
+                if (source.TryGetPath(id, out _)) hiddenDeps++;
+                else unresolved++;
+            }
+            foreach (var id in source.GetReferencers(node.Id))
+                if (!graph.TryGetNode(id, out _)) hiddenRefs++;
+
+            node.HiddenDependencies = hiddenDeps;
+            node.HiddenReferencers = hiddenRefs;
+            node.UnresolvedCount = unresolved;
+        }
+    }
+}

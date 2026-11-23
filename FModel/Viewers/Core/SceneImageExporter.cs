@@ -24,7 +24,7 @@ public static class SceneImageExporter
         var view = current.Clone();
         view.Plot = scene.GetPlotRect(viewportSize);
         if (area == Area.Content && scene.GetContentBounds() is { } bounds)
-            view.Fit(bounds, scene.UniformScale);
+            view.Fit(bounds, scene.UniformScale, scene.MaxScale);
 
         // The pointer isn't part of an export.
         scene.UpdateHover(null, view);

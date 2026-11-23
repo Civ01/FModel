@@ -492,6 +492,10 @@
         <viewerControls:CurveViewerView />
     </DataTemplate>
 
+    <DataTemplate DataType="{x:Type viewerModels:RefGraphViewerViewModel}">
+        <viewerControls:RefGraphViewerView />
+    </DataTemplate>
+
     <Style x:Key="GameFilesTabControl" TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
         <Setter Property="ItemsSource" Value="{Binding CUE4Parse.TabControl.TabsItems, IsAsync=True}" />
         <Setter Property="SelectedItem" Value="{Binding CUE4Parse.TabControl.SelectedTab}" />
@@ -972,6 +976,27 @@
                                         <Viewbox Width="16" Height="16">
                                             <Canvas Width="24" Height="24">
                                                 <Path Fill="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" Data="{StaticResource SearchIcon}" />
+                                            </Canvas>
+                                        </Viewbox>
+                                    </MenuItem.Icon>
+                                    <MenuItem.IsEnabled>
+                                        <Binding Path="PlacementTarget.DataContext" RelativeSource="{RelativeSource AncestorType=ContextMenu}">
+                                            <Binding.Converter>
+                                                <converters:GameFileMeetsConditionConverter>
+                                                    <converters:GameFileMeetsConditionConverter.Conditions>
+                                                        <converters:GameFileIsUePackageCondition />
+                                                        <converters:GameFileIsIoStoreCondition />
+                                                    </converters:GameFileMeetsConditionConverter.Conditions>
+                                                </converters:GameFileMeetsConditionConverter>
+                                            </Binding.Converter>
+                                        </Binding>
+                                    </MenuItem.IsEnabled>
+                                </MenuItem>
+                                <MenuItem Header="Show Ref-Graph" Command="{Binding TabCommand}"  CommandParameter="Show_RefGraph">
+                                    <MenuItem.Icon>
+                                        <Viewbox Width="16" Height="16">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Fill="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" Data="{StaticResource RefGraphIcon}" />
                                             </Canvas>
                                         </Viewbox>
                                     </MenuItem.Icon>

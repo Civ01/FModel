@@ -91,20 +91,20 @@ public sealed class ViewTransform
     /// Zooms around a screen point so the world point under it stays fixed.
     /// <paramref name="minZoom"/>/<paramref name="maxZoom"/> are relative to the last fit scale.
     /// </summary>
-    public void ZoomAt(double sx, double sy, double factorX, double factorY, double minZoom, double maxZoom)
+    public void ZoomAt(double sx, double sy, double factorX, double factorY, double minZoom, double maxZoom, double maxScale = double.PositiveInfinity)
     {
         var wx = ToWorldX(sx);
         var wy = ToWorldY(sy);
 
-        ScaleX = Math.Clamp(ScaleX * factorX, FitScaleX * minZoom, FitScaleX * maxZoom);
-        ScaleY = Math.Clamp(ScaleY * factorY, FitScaleY * minZoom, FitScaleY * maxZoom);
+        ScaleX = Math.Clamp(ScaleX * factorX, FitScaleX * minZoom, Math.Max(FitScaleX * minZoom, Math.Min(FitScaleX * maxZoom, maxScale)));
+        ScaleY = Math.Clamp(ScaleY * factorY, FitScaleY * minZoom, Math.Max(FitScaleY * minZoom, Math.Min(FitScaleY * maxZoom, maxScale)));
 
         OriginX = wx - (sx - Plot.Left) / ScaleX;
         OriginY = FlipY ? wy - (Plot.Bottom - sy) / ScaleY : wy - (sy - Plot.Top) / ScaleY;
     }
 
     /// <summary>Fits <paramref name="bounds"/> into the current plot rectangle.</summary>
-    public void Fit(WorldBounds bounds, bool uniform)
+    public void Fit(WorldBounds bounds, bool uniform, double maxScale = double.PositiveInfinity)
     {
         var plotW = Math.Max(Plot.Width, 1);
         var plotH = Math.Max(Plot.Height, 1);
@@ -114,6 +114,8 @@ public sealed class ViewTransform
         var sx = plotW / bw;
         var sy = plotH / bh;
         if (uniform) sx = sy = Math.Min(sx, sy);
+        sx = Math.Min(sx, maxScale);
+        sy = Math.Min(sy, maxScale);
 
         ScaleX = FitScaleX = sx;
         ScaleY = FitScaleY = sy;
@@ -125,6 +127,9 @@ public sealed class ViewTransform
         OriginY = cy - plotH * 0.5 / ScaleY;
         HasBeenFitted = true;
     }
+
+    /// <summary>Makes the next paint fit the content again (e.g. after the scene got new content).</summary>
+    public void RequestFit() => HasBeenFitted = false;
 
     public ViewTransform Clone() => (ViewTransform) MemberwiseClone();
 }
