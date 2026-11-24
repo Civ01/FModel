@@ -22,7 +22,32 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
 
     private RefGraphModel _graph;
     private Dictionary<RefNode, HashSet<RefNode>> _neighbours = new();
+    private Dictionary<RefNode, List<int>> _edgesOf = new();
     private RefNode _hovered;
+
+    // Edge geometry is static per graph: built once, drawn as one path (thousands of edges per frame otherwise).
+    private SKPath[] _edgePaths = [];
+    private SKPath _allEdges = new();
+    private SKPath _primaryEdges = new();
+
+    /// <summary>Above this many edges only the discovery (primary) edges are drawn unless <see cref="ShowAllEdges"/>.</summary>
+    public const int DenseEdgeThreshold = 1500;
+
+    private bool _showAllEdges;
+    /// <summary>Draw every edge even for dense graphs. Hovering a node always shows all of its edges.</summary>
+    public bool ShowAllEdges
+    {
+        get => _showAllEdges;
+        set
+        {
+            if (_showAllEdges == value) return;
+            _showAllEdges = value;
+            Changed?.Invoke();
+        }
+    }
+
+    public bool IsDense => _graph != null && _graph.Edges.Count > DenseEdgeThreshold;
+    public bool DrawsAllEdges => !IsDense || _showAllEdges;
 
     public event Action Changed;
 
@@ -46,16 +71,51 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
         _graph = graph;
         _hovered = null;
         _neighbours = new Dictionary<RefNode, HashSet<RefNode>>();
+        _edgesOf = new Dictionary<RefNode, List<int>>();
+        BuildEdgeGeometry();
         if (graph != null)
         {
-            foreach (var node in graph.Nodes) _neighbours[node] = new HashSet<RefNode>();
-            foreach (var edge in graph.Edges)
+            foreach (var node in graph.Nodes)
             {
+                _neighbours[node] = new HashSet<RefNode>();
+                _edgesOf[node] = new List<int>();
+            }
+            for (var i = 0; i < graph.Edges.Count; i++)
+            {
+                var edge = graph.Edges[i];
                 _neighbours[edge.From].Add(edge.To);
                 _neighbours[edge.To].Add(edge.From);
+                _edgesOf[edge.From].Add(i);
+                _edgesOf[edge.To].Add(i);
             }
         }
         Changed?.Invoke();
+    }
+
+    private void BuildEdgeGeometry()
+    {
+        foreach (var path in _edgePaths) path.Dispose();
+        _allEdges.Dispose();
+        _primaryEdges.Dispose();
+
+        _allEdges = new SKPath();
+        _primaryEdges = new SKPath();
+        if (_graph == null)
+        {
+            _edgePaths = [];
+            return;
+        }
+
+        _edgePaths = new SKPath[_graph.Edges.Count];
+        for (var i = 0; i < _graph.Edges.Count; i++)
+        {
+            var edge = _graph.Edges[i];
+            var path = EdgePath(edge.From, edge.To);
+            AddArrow(path, edge.To);
+            _edgePaths[i] = path;
+            _allEdges.AddPath(path);
+            if (edge.IsPrimary || edge.From.IsRoot || edge.To.IsRoot) _primaryEdges.AddPath(path);
+        }
     }
 
     /// <summary>Call after node kinds/classes changed (async type resolution).</summary>
@@ -131,30 +191,23 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
 
     private void DrawEdges(SKCanvas canvas, ViewerTheme theme, SKRect visible, HashSet<RefNode> focus, float scale)
     {
-        using var normal = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1.4f / Math.Min(scale, 1f), Color = theme.TextDim.WithAlpha(focus == null ? (byte) 150 : (byte) 45) };
+        // Hairlines (StrokeWidth 0): always 1 device pixel and no stroking/tessellation, which matters with
+        // thousands of curves. A real width only when zoomed in enough for it to show.
+        var width = scale >= 1f ? 1.4f : 0f;
+        using var normal = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = theme.TextDim.WithAlpha(focus == null ? (byte) 150 : (byte) 40) };
+        canvas.DrawPath(DrawsAllEdges ? _allEdges : _primaryEdges, normal);
+
+        if (_hovered == null || !_edgesOf.TryGetValue(_hovered, out var lit)) return;
         using var highlight = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f / Math.Min(scale, 1f), Color = theme.Accent };
-        using var arrowNormal = new SKPaint { IsAntialias = true, Color = normal.Color };
-        using var arrowHighlight = new SKPaint { IsAntialias = true, Color = theme.Accent };
-
-        foreach (var edge in _graph.Edges)
-        {
-            var from = edge.From;
-            var to = edge.To;
-            var bounds = SKRect.Create(Math.Min(from.X, to.X), Math.Min(from.Y, to.Y), Math.Abs(to.X - from.X) + Math.Max(from.Width, to.Width), Math.Abs(to.Y - from.Y) + from.Height);
-            if (!bounds.IntersectsWith(visible)) continue;
-
-            var lit = _hovered != null && (from == _hovered || to == _hovered);
-            using var path = EdgePath(from, to);
-            canvas.DrawPath(path, lit ? highlight : normal);
-            DrawArrow(canvas, to, lit ? arrowHighlight : arrowNormal, scale);
-        }
+        foreach (var i in lit)
+            canvas.DrawPath(_edgePaths[i], highlight);
     }
 
     /// <summary>Cubic curve from the importer's right side to the imported node's left side; loops around for back edges.</summary>
     private static SKPath EdgePath(RefNode from, RefNode to)
     {
         var start = new SKPoint(from.X + from.Width, from.Y + from.Height / 2);
-        var end = new SKPoint(to.X - 7, to.Y + to.Height / 2);
+        var end = new SKPoint(to.X - 1, to.Y + to.Height / 2);
         var path = new SKPath();
         path.MoveTo(start);
 
@@ -176,16 +229,14 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
         return path;
     }
 
-    private static void DrawArrow(SKCanvas canvas, RefNode to, SKPaint paint, float scale)
+    /// <summary>Open arrowhead at the target, stroked together with the edge.</summary>
+    private static void AddArrow(SKPath path, RefNode to)
     {
-        var size = 7f / Math.Min(scale, 1f);
+        const float size = 7f;
         var tip = new SKPoint(to.X - 1, to.Y + to.Height / 2);
-        using var arrow = new SKPath();
-        arrow.MoveTo(tip);
-        arrow.LineTo(tip.X - size, tip.Y - size * 0.55f);
-        arrow.LineTo(tip.X - size, tip.Y + size * 0.55f);
-        arrow.Close();
-        canvas.DrawPath(arrow, paint);
+        path.MoveTo(tip.X - size, tip.Y - size * 0.6f);
+        path.LineTo(tip);
+        path.LineTo(tip.X - size, tip.Y + size * 0.6f);
     }
 
     private void DrawNodes(SKCanvas canvas, ViewerTheme theme, SKTypeface typeface, SKRect visible, HashSet<RefNode> focus, float scale)

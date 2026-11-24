@@ -65,6 +65,27 @@ public class RefGraphViewerViewModel : ViewerViewModel
         }
     }
 
+    /// <summary>Draw every edge of a dense graph (otherwise only each node's discovery edge; hover shows the rest).</summary>
+    public bool ShowAllEdges
+    {
+        get => _scene.ShowAllEdges;
+        set
+        {
+            if (_scene.ShowAllEdges == value) return;
+            _scene.ShowAllEdges = value;
+            RaisePropertyChanged(nameof(ShowAllEdges));
+            UpdateStatus();
+        }
+    }
+
+    private bool _isDense;
+    /// <summary>The graph has more edges than <see cref="RefGraphScene.DenseEdgeThreshold"/>; the "All edges" toggle shows.</summary>
+    public bool IsDense
+    {
+        get => _isDense;
+        private set => SetProperty(ref _isDense, value);
+    }
+
     private string _rootName;
     public string RootName
     {
@@ -156,10 +177,13 @@ public class RefGraphViewerViewModel : ViewerViewModel
         {
             var provider = Provider;
             var stopwatch = Stopwatch.StartNew();
+            var phase = Stopwatch.StartNew();
             if (!PackageRefIndex.TryGetPackageId(root, out var rootId))
                 throw new InvalidOperationException("The ref-graph needs an IoStore package (.uasset in a .utoc/.ucas container).");
 
             var index = provider.GetPackageRefIndex();
+            var indexMs = phase.ElapsedMilliseconds;
+            phase.Restart();
             var source = new PackageRefIndexSource(index);
             var graph = RefGraphBuilder.Build(source, rootId, root.Path, direction, depth, cancellationToken: token);
             foreach (var id in expansions)
@@ -168,13 +192,20 @@ public class RefGraphViewerViewModel : ViewerViewModel
                     RefGraphBuilder.Expand(graph, source, node, direction, token);
             }
 
+            var traverseMs = phase.ElapsedMilliseconds;
+            phase.Restart();
+
             foreach (var node in graph.Nodes)
                 ApplyCachedClass(provider, node);
 
             var font = SystemFonts.MessageFontFamily.Source;
             RefGraphLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
-            Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges in {Elapsed} ms",
-                root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, stopwatch.ElapsedMilliseconds);
+            var layoutMs = phase.ElapsedMilliseconds;
+
+            Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges{Truncated} in {Elapsed} ms " +
+                            "(index {IndexMs} ms for {Packages} packages, traverse {TraverseMs} ms, layout {LayoutMs} ms)",
+                root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, graph.Truncated ? " (truncated)" : "",
+                stopwatch.ElapsedMilliseconds, indexMs, index.PackageCount, traverseMs, layoutMs);
             return (graph, index);
         }, token).ContinueWith(task =>
         {
@@ -195,10 +226,13 @@ public class RefGraphViewerViewModel : ViewerViewModel
 
                 var (graph, index) = task.Result;
                 _index = index;
+                var sceneTimer = Stopwatch.StartNew();
                 _scene.SetGraph(graph);
+                Log.Debug("Ref-graph: scene geometry for {Edges} edges built in {Elapsed} ms", graph.Edges.Count, sceneTimer.ElapsedMilliseconds);
                 if (fit) View.RequestFit();
 
-                Status = $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}";
+                IsDense = _scene.IsDense;
+                UpdateStatus();
                 TruncatedMessage = graph.Truncated
                     ? $"Graph truncated at {graph.MaxNodes} nodes. Lower the depth or re-root on a node to see the rest."
                     : null;
@@ -206,6 +240,16 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 ResolveTypes(graph);
             });
         }, TaskScheduler.Default);
+    }
+
+    private void UpdateStatus()
+    {
+        var graph = _scene.Graph;
+        if (graph == null) return;
+        var nodes = $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")}";
+        Status = _scene.DrawsAllEdges
+            ? $"{nodes} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}"
+            : $"{nodes} · showing {graph.PrimaryEdgeCount} of {graph.Edges.Count} edges (hover a node for all of its edges)";
     }
 
     private static void ApplyCachedClass(AbstractVfsFileProvider provider, RefNode node)

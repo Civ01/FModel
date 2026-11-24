@@ -121,8 +121,21 @@ public class SkiaCanvasView : SKElement
             _fitRequested = false;
         }
 
+        var frame = System.Diagnostics.Stopwatch.StartNew();
         Scene.Render(canvas, size, view, theme);
+        frame.Stop();
+
+        // Slow frames make panning/zooming laggy; log them (rate limited) so user logs show it.
+        if (frame.ElapsedMilliseconds >= SlowFrameMs && Environment.TickCount64 - _lastSlowFrameLog > 5000)
+        {
+            _lastSlowFrameLog = Environment.TickCount64;
+            Serilog.Log.Information("Viewer: slow frame {Elapsed} ms ({Scene}, {Width}x{Height} px, scale {Scale:F3})",
+                frame.ElapsedMilliseconds, Scene.GetType().Name, e.Info.Width, e.Info.Height, view.ScaleX);
+        }
     }
+
+    private const int SlowFrameMs = 100;
+    private long _lastSlowFrameLog;
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {

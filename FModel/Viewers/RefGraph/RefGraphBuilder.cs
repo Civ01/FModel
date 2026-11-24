@@ -60,6 +60,7 @@ public static class RefGraphBuilder
             var neighbours = dependencies ? source.GetDependencies(node.Id) : source.GetReferencers(node.Id);
             foreach (var id in neighbours)
             {
+                var discovered = false;
                 if (!graph.TryGetNode(id, out var other))
                 {
                     if (!source.TryGetPath(id, out var path))
@@ -71,12 +72,13 @@ public static class RefGraphBuilder
                         continue;
                     }
 
-                    other = graph.AddNode(new RefNode(id, path, false) { Depth = start.Depth + level + 1 });
+                    other = graph.AddNode(new RefNode(id, path, false) { Layer = node.Layer + (dependencies ? 1 : -1) });
+                    discovered = true;
                 }
 
                 // Edges always point from the importer to the imported package.
-                if (dependencies) graph.AddEdge(node, other);
-                else graph.AddEdge(other, node);
+                if (dependencies) graph.AddEdge(node, other, discovered);
+                else graph.AddEdge(other, node, discovered);
 
                 if (visited.Add(id))
                     queue.Enqueue((other, level + 1));

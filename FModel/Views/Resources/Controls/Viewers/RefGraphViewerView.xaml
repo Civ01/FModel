@@ -87,8 +87,11 @@
                               ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Depth"
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
-                    <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11"
+                    <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
                               ItemsSource="{Binding Depths}" SelectedItem="{Binding Depth}" />
+                    <CheckBox VerticalAlignment="Center" FontSize="11" Content="All edges" IsChecked="{Binding ShowAllEdges}"
+                              ToolTip="Dense graph: by default only the edge that brought each node into the graph is drawn. Hovering a node always shows all of its edges."
+                              Visibility="{Binding IsDense, Converter={StaticResource BoolToVisibilityConverter}}" />
                 </StackPanel>
             </DockPanel>
         </Border>

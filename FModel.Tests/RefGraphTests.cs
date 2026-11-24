@@ -191,7 +191,63 @@ public class RefGraphTests
         var g = Build(s, "P_0", RefDirection.Dependencies, 5);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(20), $"layout took {sw.Elapsed}");
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"layout took {sw.Elapsed}");
+    }
+
+    [Fact]
+    public void BigLayers_WrapIntoSubColumns()
+    {
+        var s = new FakeRefSource().Package("Hub");
+        var targets = Enumerable.Range(0, 400).Select(i => $"T_{i}").ToArray();
+        foreach (var t in targets) s.Package(t);
+        s.Imports("Hub", targets);
+
+        var g = Build(s, "Hub", RefDirection.Dependencies, 1);
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+        var layer = g.Nodes.Where(n => n.Layer == 1).ToList();
+        var columns = layer.Select(n => n.X).Distinct().Count();
+        var height = layer.Max(n => n.Y + n.Height) - layer.Min(n => n.Y);
+        var width = layer.Max(n => n.X + n.Width) - layer.Min(n => n.X);
+
+        Assert.True(columns > 1, "400-node layer should wrap");
+        Assert.True(height < 400 * RefGraphLayout.NodeHeight / 3, $"wrapped layer is {height}px tall");
+        Assert.InRange(width / height, 0.3, 3.5); // roughly square block
+        Assert.True(layer.Min(n => n.X) > g.Root.X + g.Root.Width, "dependencies stay right of the root");
+    }
+
+    [Fact]
+    public void PrimaryEdges_FormASpanningTree()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 3);
+        Assert.Equal(g.Nodes.Count - 1, g.PrimaryEdgeCount);
+        foreach (var node in g.Nodes.Where(n => !n.IsRoot))
+            Assert.Single(g.Edges, e => e.IsPrimary && (e.From == node && e.To.Depth < node.Depth || e.To == node && e.From.Depth < node.Depth));
+    }
+
+    [Fact]
+    public void DenseGraph_LaysOutQuickly()
+    {
+        // Shape of TheIsle's MI_Trim_Metal_003 (Referencers, depth 2): ~280 referencers, ~800 second-level
+        // referencers, ~11,700 edges. MSAGL needed ~11 s for this.
+        var s = new FakeRefSource().Package("Root");
+        var rnd = new Random(7);
+        var level1 = Enumerable.Range(0, 280).Select(i => $"SM_{i}").ToArray();
+        var level2 = Enumerable.Range(0, 800).Select(i => $"BP_{i}").ToArray();
+        foreach (var n in level1.Concat(level2)) s.Package(n);
+        foreach (var n in level1) s.Imports(n, "Root");
+        foreach (var n in level2) s.Imports(n, Enumerable.Range(0, 14).Select(_ => level1[rnd.Next(level1.Length)]).Distinct().ToArray());
+
+        var g = Build(s, "Root", RefDirection.Referencers, 2);
+        Assert.True(g.Edges.Count > 10000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"layout took {sw.Elapsed}");
+
+        var scene = new RefGraphScene(g);
+        Assert.True(scene.IsDense);
+        Assert.False(scene.DrawsAllEdges);
+        scene.ShowAllEdges = true;
+        Assert.True(scene.DrawsAllEdges);
     }
 
     [Fact]

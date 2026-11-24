@@ -51,8 +51,14 @@ public sealed class RefNode
     public string Directory { get; }
     public bool IsRoot { get; }
 
-    /// <summary>Traversal distance from the root (referencer side and dependency side both count up).</summary>
-    public int Depth { get; internal set; }
+    /// <summary>
+    /// Layout column: 0 for the root, +n for dependencies n levels away, -n for referencers n levels away.
+    /// Set from the node that discovered this one.
+    /// </summary>
+    public int Layer { get; internal set; }
+
+    /// <summary>Traversal distance from the root.</summary>
+    public int Depth => System.Math.Abs(Layer);
 
     /// <summary>Imports that don't map to a mounted package (e.g. a container that isn't loaded).</summary>
     public int UnresolvedCount { get; internal set; }
@@ -90,8 +96,11 @@ public sealed class RefNode
     public override string ToString() => Path;
 }
 
-/// <summary>Edge from an importing package to the package it imports.</summary>
-public sealed record RefEdge(RefNode From, RefNode To);
+/// <summary>
+/// Edge from an importing package to the package it imports. <see cref="IsPrimary"/> marks the edge through which the
+/// traversal discovered a node (one per node, a spanning tree); dense graphs draw only those by default.
+/// </summary>
+public sealed record RefEdge(RefNode From, RefNode To, bool IsPrimary);
 
 public sealed class RefGraphModel
 {
@@ -115,11 +124,14 @@ public sealed class RefGraphModel
         return node;
     }
 
-    internal bool AddEdge(RefNode from, RefNode to)
+    public int PrimaryEdgeCount { get; private set; }
+
+    internal bool AddEdge(RefNode from, RefNode to, bool primary)
     {
         if (from == to || !_edgeKeys.Add((from.Id, to.Id)))
             return false;
-        Edges.Add(new RefEdge(from, to));
+        Edges.Add(new RefEdge(from, to, primary));
+        if (primary) PrimaryEdgeCount++;
         return true;
     }
 }
