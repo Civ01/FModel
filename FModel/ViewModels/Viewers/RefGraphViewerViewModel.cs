@@ -48,10 +48,29 @@ public class RefGraphViewerViewModel : ViewerViewModel
         set
         {
             if (!SetProperty(ref _direction, value)) return;
+            RaisePropertyChanged(nameof(CanUseRadialLayout));
             _expansions.Clear();
             Rebuild(fit: true);
         }
     }
+
+    private bool _radialLayout;
+    /// <summary>
+    /// Spread a single-direction graph in rings around the root instead of columns on one side. Kept while Show is
+    /// Both, but only applied in Referencers or Dependencies (see <see cref="CanUseRadialLayout"/>).
+    /// </summary>
+    public bool RadialLayout
+    {
+        get => _radialLayout;
+        set
+        {
+            if (!SetProperty(ref _radialLayout, value)) return;
+            if (CanUseRadialLayout) Rebuild(fit: true);
+        }
+    }
+
+    /// <summary>Radial spread only makes sense for one direction; Both keeps referencers left and dependencies right.</summary>
+    public bool CanUseRadialLayout => _direction != RefDirection.Both;
 
     private int _depth = 1;
     public int Depth
@@ -168,6 +187,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
         var direction = _direction;
         var depth = _depth;
         var expansions = _expansions.ToArray();
+        var radial = _radialLayout && CanUseRadialLayout;
 
         IsBusy = true;
         Status = "Building graph…";
@@ -199,13 +219,14 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 ApplyCachedClass(provider, node);
 
             var font = SystemFonts.MessageFontFamily.Source;
-            RefGraphLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
+            if (radial) RefGraphRadialLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
+            else RefGraphLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
             var layoutMs = phase.ElapsedMilliseconds;
 
             Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges{Truncated} in {Elapsed} ms " +
-                            "(index {IndexMs} ms for {Packages} packages, traverse {TraverseMs} ms, layout {LayoutMs} ms)",
+                            "(index {IndexMs} ms for {Packages} packages, traverse {TraverseMs} ms, {Layout} layout {LayoutMs} ms)",
                 root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, graph.Truncated ? " (truncated)" : "",
-                stopwatch.ElapsedMilliseconds, indexMs, index.PackageCount, traverseMs, layoutMs);
+                stopwatch.ElapsedMilliseconds, indexMs, index.PackageCount, traverseMs, graph.LayoutKind.ToString().ToLowerInvariant(), layoutMs);
             return (graph, index);
         }, token).ContinueWith(task =>
         {

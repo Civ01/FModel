@@ -102,6 +102,15 @@ public sealed class RefNode
 /// </summary>
 public sealed record RefEdge(RefNode From, RefNode To, bool IsPrimary);
 
+/// <summary>Which layout produced the node positions; the scene draws edges to match.</summary>
+public enum RefGraphLayoutKind
+{
+    /// <summary>Columns left → right (<see cref="RefGraphLayout"/>).</summary>
+    Layered,
+    /// <summary>Rings around the root (<see cref="RefGraphRadialLayout"/>), single direction only.</summary>
+    Radial
+}
+
 public sealed class RefGraphModel
 {
     private readonly Dictionary<FPackageId, RefNode> _byId = new();
@@ -114,6 +123,9 @@ public sealed class RefGraphModel
     /// <summary>The node cap stopped the traversal.</summary>
     public bool Truncated { get; internal set; }
     public int MaxNodes { get; internal set; }
+
+    /// <summary>Set by the layout that positioned the nodes.</summary>
+    public RefGraphLayoutKind LayoutKind { get; internal set; }
 
     public bool TryGetNode(FPackageId id, out RefNode node) => _byId.TryGetValue(id, out node);
 

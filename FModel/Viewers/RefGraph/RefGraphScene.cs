@@ -7,7 +7,8 @@ using SkiaSharp;
 namespace FModel.Viewers.RefGraph;
 
 /// <summary>
-/// Draws a laid-out <see cref="RefGraphModel"/>: kind-colored node cards, curved import edges with arrows,
+/// Draws a laid-out <see cref="RefGraphModel"/>: kind-colored node cards, import edges with arrows (curves for the
+/// layered layout, straight spokes for the radial one),
 /// "+N" badges for hidden/unresolved references, hover highlighting and a legend. Pure Skia, no WPF.
 /// </summary>
 public sealed class RefGraphScene : IViewerScene, IInteractiveScene
@@ -110,8 +111,16 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
         for (var i = 0; i < _graph.Edges.Count; i++)
         {
             var edge = _graph.Edges[i];
-            var path = EdgePath(edge.From, edge.To);
-            AddArrow(path, edge.To);
+            SKPath path;
+            if (_graph.LayoutKind == RefGraphLayoutKind.Radial)
+            {
+                path = RadialEdgePath(edge.From, edge.To);
+            }
+            else
+            {
+                path = EdgePath(edge.From, edge.To);
+                AddArrow(path, edge.To);
+            }
             _edgePaths[i] = path;
             _allEdges.AddPath(path);
             if (edge.IsPrimary || edge.From.IsRoot || edge.To.IsRoot) _primaryEdges.AddPath(path);
@@ -227,6 +236,49 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
             path.CubicTo(end.X - bulge, midY, end.X - bulge, end.Y, end.X, end.Y);
         }
         return path;
+    }
+
+    /// <summary>
+    /// Radial layout: straight line between the two cards along the line joining their centers, from the border of one
+    /// to the border of the other, with an open arrowhead at the target.
+    /// </summary>
+    private static SKPath RadialEdgePath(RefNode from, RefNode to)
+    {
+        var a = new SKPoint(from.X + from.Width / 2, from.Y + from.Height / 2);
+        var b = new SKPoint(to.X + to.Width / 2, to.Y + to.Height / 2);
+        var path = new SKPath();
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        var length = MathF.Sqrt(dx * dx + dy * dy);
+        if (length < 1e-3f) return path;
+
+        var ux = dx / length;
+        var uy = dy / length;
+        var start = BorderDistance(from, ux, uy);
+        var end = length - BorderDistance(to, ux, uy) - 1;
+        if (end <= start) return path;
+
+        var tail = new SKPoint(a.X + ux * start, a.Y + uy * start);
+        var tip = new SKPoint(a.X + ux * end, a.Y + uy * end);
+        path.MoveTo(tail);
+        path.LineTo(tip);
+
+        const float size = 7f;
+        // Chevron: back along the edge, then out to either side.
+        var bx = tip.X - ux * size;
+        var by = tip.Y - uy * size;
+        path.MoveTo(bx - uy * size * 0.6f, by + ux * size * 0.6f);
+        path.LineTo(tip);
+        path.LineTo(bx + uy * size * 0.6f, by - ux * size * 0.6f);
+        return path;
+
+        // Distance from a card's center to its border along (ux, uy).
+        static float BorderDistance(RefNode node, float ux, float uy)
+        {
+            var tx = MathF.Abs(ux) > 1e-6f ? node.Width / 2 / MathF.Abs(ux) : float.MaxValue;
+            var ty = MathF.Abs(uy) > 1e-6f ? node.Height / 2 / MathF.Abs(uy) : float.MaxValue;
+            return MathF.Min(tx, ty);
+        }
     }
 
     /// <summary>Open arrowhead at the target, stroked together with the edge.</summary>

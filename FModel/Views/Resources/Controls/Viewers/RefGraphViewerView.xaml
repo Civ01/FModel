@@ -42,6 +42,9 @@
 
         <ContextMenu x:Key="CanvasMenu">
             <MenuItem Header="Fit to View" InputGestureText="F" Click="OnFitClick" />
+            <MenuItem Header="Radial Spread" IsCheckable="True" IsChecked="{Binding RadialLayout}" IsEnabled="{Binding CanUseRadialLayout}"
+                      ToolTip="Arrange the graph in rings around the root (Referencers or Dependencies only)"
+                      ToolTipService.ShowOnDisabled="True" />
             <Separator />
             <MenuItem Header="Export Visible Area as PNG" Click="OnExportViewportClick" />
             <MenuItem Header="Export Whole Graph as PNG" Click="OnExportContentClick" />
@@ -89,6 +92,16 @@
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
                     <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
                               ItemsSource="{Binding Depths}" SelectedItem="{Binding Depth}" />
+                    <ToggleButton Height="22" Padding="6 0" Margin="0 0 12 0" FontSize="11" Cursor="Hand"
+                                  IsChecked="{Binding RadialLayout}" IsEnabled="{Binding CanUseRadialLayout}"
+                                  ToolTip="Radial spread: rings around the root instead of columns on one side. Available when Show is Referencers or Dependencies."
+                                  ToolTipService.ShowOnDisabled="True">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="12" Height="12" Margin="0 0 5 0" Stretch="Uniform" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"
+                                  Data="M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M12,2A2,2 0 0,0 10,4A2,2 0 0,0 12,6A2,2 0 0,0 14,4A2,2 0 0,0 12,2M12,18A2,2 0 0,0 10,20A2,2 0 0,0 12,22A2,2 0 0,0 14,20A2,2 0 0,0 12,18M4,10A2,2 0 0,0 2,12A2,2 0 0,0 4,14A2,2 0 0,0 6,12A2,2 0 0,0 4,10M20,10A2,2 0 0,0 18,12A2,2 0 0,0 20,14A2,2 0 0,0 22,12A2,2 0 0,0 20,10M6.3,4.9A1.5,1.5 0 0,0 4.8,6.4A1.5,1.5 0 0,0 6.3,7.9A1.5,1.5 0 0,0 7.8,6.4A1.5,1.5 0 0,0 6.3,4.9M17.7,4.9A1.5,1.5 0 0,0 16.2,6.4A1.5,1.5 0 0,0 17.7,7.9A1.5,1.5 0 0,0 19.2,6.4A1.5,1.5 0 0,0 17.7,4.9M6.3,16.1A1.5,1.5 0 0,0 4.8,17.6A1.5,1.5 0 0,0 6.3,19.1A1.5,1.5 0 0,0 7.8,17.6A1.5,1.5 0 0,0 6.3,16.1M17.7,16.1A1.5,1.5 0 0,0 16.2,17.6A1.5,1.5 0 0,0 17.7,19.1A1.5,1.5 0 0,0 19.2,17.6A1.5,1.5 0 0,0 17.7,16.1Z" />
+                            <TextBlock VerticalAlignment="Center" Text="Radial" />
+                        </StackPanel>
+                    </ToggleButton>
                     <CheckBox VerticalAlignment="Center" FontSize="11" Content="All edges" IsChecked="{Binding ShowAllEdges}"
                               ToolTip="Dense graph: by default only the edge that brought each node into the graph is drawn. Hovering a node always shows all of its edges."
                               Visibility="{Binding IsDense, Converter={StaticResource BoolToVisibilityConverter}}" />

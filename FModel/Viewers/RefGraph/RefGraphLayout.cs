@@ -25,6 +25,7 @@ public static class RefGraphLayout
 
     public static void Apply(RefGraphModel graph, Func<RefNode, float> measureWidth, CancellationToken cancellationToken = default)
     {
+        graph.LayoutKind = RefGraphLayoutKind.Layered;
         foreach (var node in graph.Nodes)
         {
             node.Width = measureWidth(node);
