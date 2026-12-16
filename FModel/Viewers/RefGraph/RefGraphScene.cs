@@ -13,6 +13,9 @@ namespace FModel.Viewers.RefGraph;
 /// </summary>
 public sealed class RefGraphScene : IViewerScene, IInteractiveScene
 {
+    /// <summary>Outline for nodes circular with the root.</summary>
+    public static readonly SKColor CircularColor = new(0xE5, 0x48, 0x4D);
+
     private const float CornerRadius = 6f;
     private const float StripeWidth = 4f;
     private const float Padding = 10f;
@@ -322,6 +325,15 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
             stroke.StrokeWidth = node.IsRoot ? 2.5f : 1f;
             stroke.Color = (node.IsRoot ? theme.Accent : node == _hovered ? theme.Text.WithAlpha(160) : theme.Border).WithAlpha(node.IsRoot ? (byte) 255 : alpha);
             canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, stroke);
+            if (node.IsCircular)
+            {
+                // Outside the normal border so it stays visible on hover and at low zoom.
+                stroke.StrokeWidth = Math.Max(2f, 1.5f / scale);
+                stroke.Color = CircularColor.WithAlpha(alpha);
+                var ring = rect;
+                ring.Inflate(1.5f, 1.5f);
+                canvas.DrawRoundRect(ring, CornerRadius + 1.5f, CornerRadius + 1.5f, stroke);
+            }
 
             if (drawText)
             {
@@ -388,6 +400,13 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
             canvas.DrawCircle(x + 4, y - 4, 4, dot);
             canvas.DrawText(label, x + 12, y, text);
             x += 12 + text.MeasureText(label) + 14;
+        }
+
+        if (_graph.CircularDrawn > 0)
+        {
+            using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2f, Color = CircularColor };
+            canvas.DrawRoundRect(SKRect.Create(x, y - 8, 12, 8), 2, 2, ring);
+            canvas.DrawText("Circular with root", x + 18, y, text);
         }
     }
 

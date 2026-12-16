@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:viewers="clr-namespace:FModel.Views.Resources.Controls.Viewers"
              xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
+             xmlns:refGraph="clr-namespace:FModel.Viewers.RefGraph"
              xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI">
     <UserControl.Resources>
         <Style x:Key="ViewerToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -92,6 +93,17 @@
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
                     <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
                               ItemsSource="{Binding Depths}" SelectedItem="{Binding Depth}" />
+                    <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Circular"
+                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                    <ComboBox Width="84" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                              SelectedValuePath="Tag" SelectedValue="{Binding CircularMode}"
+                              ToolTip="Outline nodes that are circular with the root, in any Show mode">
+                        <ComboBoxItem Content="None" Tag="{x:Static refGraph:CircularMode.None}" />
+                        <ComboBoxItem Content="Direct" Tag="{x:Static refGraph:CircularMode.Direct}"
+                                      ToolTip="The node imports the root and the root imports the node" />
+                        <ComboBoxItem Content="Full chain" Tag="{x:Static refGraph:CircularMode.FullChain}" IsEnabled="False"
+                                      ToolTip="Cycles through any number of packages (not available yet)" ToolTipService.ShowOnDisabled="True" />
+                    </ComboBox>
                     <ToggleButton Height="22" Padding="6 0" Margin="0 0 12 0" FontSize="11" Cursor="Hand"
                                   IsChecked="{Binding RadialLayout}" IsEnabled="{Binding CanUseRadialLayout}"
                                   ToolTip="Radial spread: rings around the root instead of columns on one side. Available when Show is Referencers or Dependencies."

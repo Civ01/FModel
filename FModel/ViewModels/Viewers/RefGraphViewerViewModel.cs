@@ -72,6 +72,37 @@ public class RefGraphViewerViewModel : ViewerViewModel
     /// <summary>Radial spread only makes sense for one direction; Both keeps referencers left and dependencies right.</summary>
     public bool CanUseRadialLayout => _direction != RefDirection.Both;
 
+    private CircularMode _circularMode = CircularMode.None;
+    /// <summary>
+    /// Outline nodes that are circular with the root. Independent of direction and layout. Checked against the whole
+    /// index, so it needs no rebuild: only the flags and the redraw change.
+    /// </summary>
+    public CircularMode CircularMode
+    {
+        get => _circularMode;
+        set
+        {
+            if (!CircularReferences.IsSupported(value)) value = CircularMode.None;
+            if (!SetProperty(ref _circularMode, value)) return;
+            ApplyCircular();
+        }
+    }
+
+    private void ApplyCircular()
+    {
+        var graph = _scene.Graph;
+        if (graph == null || _index == null) return;
+
+        var timer = Stopwatch.StartNew();
+        var circular = CircularReferences.Find(new PackageRefIndexSource(_index), graph.Root.Id, _circularMode);
+        CircularReferences.Apply(graph, _circularMode, circular);
+        if (_circularMode != CircularMode.None)
+            Log.Debug("Ref-graph: {Mode} circular check -> {Total} packages ({Drawn} drawn) in {Elapsed} ms",
+                _circularMode, graph.CircularTotal, graph.CircularDrawn, timer.Elapsed.TotalMilliseconds);
+        _scene.NotifyNodesChanged();
+        UpdateStatus();
+    }
+
     private int _depth = 1;
     public int Depth
     {
@@ -249,6 +280,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 _index = index;
                 var sceneTimer = Stopwatch.StartNew();
                 _scene.SetGraph(graph);
+                ApplyCircular();
                 Log.Debug("Ref-graph: scene geometry for {Edges} edges built in {Elapsed} ms", graph.Edges.Count, sceneTimer.ElapsedMilliseconds);
                 if (fit) View.RequestFit();
 
@@ -268,9 +300,15 @@ public class RefGraphViewerViewModel : ViewerViewModel
         var graph = _scene.Graph;
         if (graph == null) return;
         var nodes = $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")}";
-        Status = _scene.DrawsAllEdges
+        var status = _scene.DrawsAllEdges
             ? $"{nodes} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}"
             : $"{nodes} · showing {graph.PrimaryEdgeCount} of {graph.Edges.Count} edges (hover a node for all of its edges)";
+        if (graph.CircularMode != CircularMode.None)
+        {
+            status += $" · {graph.CircularTotal} circular";
+            if (graph.CircularDrawn < graph.CircularTotal) status += $" ({graph.CircularTotal - graph.CircularDrawn} not drawn)";
+        }
+        Status = status;
     }
 
     private static void ApplyCachedClass(AbstractVfsFileProvider provider, RefNode node)

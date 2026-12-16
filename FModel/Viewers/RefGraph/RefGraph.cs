@@ -74,6 +74,9 @@ public sealed class RefNode
     /// <summary>Main export class once resolved from the package header; null until then.</summary>
     public string ClassName { get; set; }
 
+    /// <summary>Circular with the root under the graph's <see cref="RefGraphModel.CircularMode"/>; drawn with a red outline.</summary>
+    public bool IsCircular { get; set; }
+
     // Layout output (world units, top-left origin; Y grows down).
     public float X { get; set; }
     public float Y { get; set; }
@@ -126,6 +129,13 @@ public sealed class RefGraphModel
 
     /// <summary>Set by the layout that positioned the nodes.</summary>
     public RefGraphLayoutKind LayoutKind { get; internal set; }
+
+    /// <summary>Set by <see cref="CircularReferences.Apply"/>.</summary>
+    public CircularMode CircularMode { get; internal set; }
+    /// <summary>Packages circular with the root in the whole index, drawn or not.</summary>
+    public int CircularTotal { get; internal set; }
+    /// <summary>How many of those are nodes in this graph.</summary>
+    public int CircularDrawn { get; internal set; }
 
     public bool TryGetNode(FPackageId id, out RefNode node) => _byId.TryGetValue(id, out node);
 
