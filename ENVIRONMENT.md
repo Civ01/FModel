@@ -34,7 +34,7 @@ its own new, empty folder.
 | `/home/claude/games/evrima/TheIsle/Content/Paks` | The Isle (evrima) dedicated server archives |
 | `/home/claude/games/app2430930/ShooterGame/Content/Paks` | ARK: Survival Ascended dedicated server archives |
 | `/home/claude/jmapz/` | jmaps: `TheIsle.jmap` (2026-10-30), `client/TheIsle_Client.jmap` (2026-12-17, use this one) |
-| `/tmp/paks/Content/Paks` | user's small IoStore test paks ("Moadra" mod, from `Content.7z`) |
+| `/tmp/paks/Content/Paks` | user's small IoStore test paks ("Moadra" mod). **In /tmp.** Re-extract from the upload `/mnt/user-data/uploads/*-Content.7z` with `py7zr` into `/tmp/paks`. |
 | `/tmp/wp12` | Wine prefix. **In /tmp: lost on purge**; `setup.sh prefix` recreates it. |
 | `/home/claude/docs/` | local copies of the claude.ai project docs |
 
