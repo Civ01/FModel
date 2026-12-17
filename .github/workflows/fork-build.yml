@@ -22,7 +22,12 @@ jobs:
       - name: GIT Checkout
         uses: actions/checkout@v6
         with:
-          submodules: 'recursive'
+          submodules: 'true'
+
+      # CUE4Parse needs its nested native submodules. Snooper's only nested submodule is its own
+      # CUE4Parse copy, which isn't built (Directory.Build.props points Snooper at ours), so skip it.
+      - name: Fetch CUE4Parse submodules
+        run: git submodule update --init --recursive CUE4Parse
 
       - name: .NET 10 Setup
         uses: actions/setup-dotnet@v5
@@ -51,7 +56,12 @@ jobs:
       - name: GIT Checkout
         uses: actions/checkout@v6
         with:
-          submodules: 'recursive'
+          submodules: 'true'
+
+      # CUE4Parse needs its nested native submodules. Snooper's only nested submodule is its own
+      # CUE4Parse copy, which isn't built (Directory.Build.props points Snooper at ours), so skip it.
+      - name: Fetch CUE4Parse submodules
+        run: git submodule update --init --recursive CUE4Parse
 
       - name: .NET 10 Setup
         uses: actions/setup-dotnet@v5
