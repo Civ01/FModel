@@ -24,10 +24,10 @@ its own new, empty folder.
 
 | Path | What |
 |---|---|
-| `/home/claude/src/FModel` | Civ01/FModel clone (symlink `/home/claude/fmodel`). Current branch `feature/ref-graph`. |
+| `/home/claude/src/FModel` | Civ01/FModel clone (symlink `/home/claude/fmodel`). Current branch `feature/bp-graph` (built on `feature/ref-graph`). |
 | `/home/claude/src/FModel/CUE4Parse` | submodule → Civ01/CUE4Parse `feature/fmodel-viewers` (symlink `/home/claude/cue4parse`). Remote `civ01` is the one to push to. |
 | `/home/claude/src/FModel/Snooper` | upstream submodule (3D preview). Its nested `CUE4Parse` stays deinitialized (unused). |
-| `/home/claude/src/UEBlueprintGraphViewer` | Civ01/UEBlueprintGraphViewer (BP graph decompiler source) |
+| `/home/claude/src/UEBlueprintGraphViewer` | Civ01/UEBlueprintGraphViewer working clone (`feature/fmodel-core`), push from here. FModel also has it as the submodule `UEBlueprintGraphViewer`. |
 | `/home/claude/src/jmap` | trumank/jmap (format + `jmap_dumper`) |
 | `/home/claude/unrealengine` | Civ01/UnrealEngine, blobless + sparse (`git sparse-checkout add <dir>` for more source). Reference only. |
 | `/home/claude/tools/dd` | DepotDownloader build |
@@ -165,8 +165,9 @@ FModel only saves settings on a clean exit, so seed them once:
 
 - Depot 412682 is The Isle's **Linux** server (1.5 GB) and 412683 another Windows one. The Linux one isn't useful for
   jmaps (see §8).
-- The server archives don't contain the client's UI widget Blueprints, so calls on widgets can't be resolved (6 BP graphs
-  fail with "failed to find function … in object " with an empty object name).
+- The server archives don't contain the client's UI widget Blueprints, so calls on widgets can't be resolved
+  ("failed to find function … in object", e.g. `RemoveFromParent`). The graph still renders with a warnings banner.
+  Against the client jmap: 723 graphs, 673 clean, 50 with warnings, 0 failed.
 
 ### jmap (engine reflection data, needed for the BP graph)
 - Use `/home/claude/jmapz/client/TheIsle_Client.jmap` (client dump, 2026-12-17, 120 MB, UE 5.6, includes `interfaces`).
@@ -178,9 +179,9 @@ FModel only saves settings on a clean exit, so seed them once:
 - **`tools/rgprof`** (ref-graph): FModel's WPF-free viewer code against real archives. Modes are listed at the top of
   `Program.cs` (`survey`, `types`, `cycles`, `direct`, and `<asset> Dir:depth[:maxNodes[:r]]`).
   `dotnet run -c Release -- /home/claude/games/app2430930/ShooterGame/Content/Paks GAME_UE5_6 - types 400`
-- **`bpprobe`** (BP decompiler benchmark): decompiles and lays out every `BP_`/`WBP_`/`ABP_` package, reports
-  clean/warning/failed graphs, timings and memory. Currently in `/home/claude/work/bpprobe`; moves into `tools/` with
-  the BP graph library.
+- **BP graph:** the opt-in `BlueprintGraphGameTests` (§4) decompiles, lays out and renders every Blueprint and prints
+  counts; per-page decompile/layout times are in the viewer status bar and the `Blueprint graph:` log lines. The old
+  standalone `bpprobe` (`/home/claude/work/bpprobe`, not in the repo) adds timing percentiles and memory.
 - **Cold vs warm cache:** ARK's archives (~9 GB) don't fit in the page cache. The first header reads after other disk
   work cost ~150–180 ms each vs 2.2–2.7 ms warm (2026-12-17). Run a pass once to warm up, and never compare a cold run
   with a warm one. Under Wine the first type pass showed 35–66 ms per header for the same reason.
