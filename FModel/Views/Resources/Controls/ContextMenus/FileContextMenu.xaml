@@ -110,9 +110,14 @@
             <MenuItem.IsEnabled>
                 <Binding Path="PlacementTarget.SelectedItems" RelativeSource="{RelativeSource AncestorType=ContextMenu}">
                     <Binding.Converter>
-                        <converters:AnyItemMeetsConditionConverter>
+                        <converters:AnyItemMeetsConditionConverter ConditionMode="Or">
+                            <!-- Same source as Decompile Blueprint: the asset type the explorer resolves from the package header.
+                                 Only classes with Kismet bytecode (not RigVM, user-defined structs/enums or worlds). -->
                             <converters:AnyItemMeetsConditionConverter.Conditions>
-                                <converters:ItemIsUePackageCondition />
+                                <converters:ItemCategoryCondition Category="BlueprintGeneratedClass" />
+                                <converters:ItemCategoryCondition Category="WidgetBlueprintGeneratedClass" />
+                                <converters:ItemCategoryCondition Category="AnimBlueprintGeneratedClass" />
+                                <converters:ItemCategoryCondition Category="Blueprint" />
                             </converters:AnyItemMeetsConditionConverter.Conditions>
                         </converters:AnyItemMeetsConditionConverter>
                     </Binding.Converter>
