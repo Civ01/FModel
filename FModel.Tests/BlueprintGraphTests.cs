@@ -15,6 +15,7 @@ using SkiaSharp;
 using UEBlueprintGraphViewer.Nodes;
 using Xunit;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
+using static UEBlueprintGraphViewer.Engine.EngineEnums;
 
 namespace FModel.Tests;
 
@@ -81,6 +82,124 @@ public class BlueprintGraphColorTests
         // Backward: 2·min(|dx|,200) + 1.5·min(|dy|,200) → loops out to the right of the source.
         using var backward = BlueprintGraphScene.WirePath(500, 0, 100, 100);
         Assert.Equal(500f + (400f + 150f) / 3f, backward.Points[1].X, 0.01f);
+    }
+}
+
+public class BlueprintGraphTooltipTests
+{
+    private static GraphPinType T(PinType category, string obj = "", EPinContainerType container = EPinContainerType.None, PinType sub = PinType.Unknown, bool byRef = false) =>
+        new() { PinCategory = category, PinSubCategoryObject = obj, ContainerType = container, PinSubCategory = sub, IsReference = byRef };
+
+    [Theory]
+    [InlineData(PinType.Bool, "", EPinContainerType.None, PinType.Unknown, false, "Boolean")]
+    [InlineData(PinType.Object, "/Script/Engine.Actor", EPinContainerType.None, PinType.Unknown, false, "Actor Object Reference")]
+    [InlineData(PinType.Class, "/Script/Engine.Pawn", EPinContainerType.None, PinType.Unknown, false, "Pawn Class Reference")]
+    [InlineData(PinType.Name, "None", EPinContainerType.Array, PinType.Unknown, false, "Array of Name")]
+    [InlineData(PinType.Name, "", EPinContainerType.Map, PinType.Int, false, "Map of Name to Integer")]
+    [InlineData(PinType.Struct, "/Script/CoreUObject.Vector2D", EPinContainerType.Set, PinType.Unknown, true, "Set of Vector2D (Structure), by ref")]
+    [InlineData(PinType.Double, "", EPinContainerType.None, PinType.Unknown, false, "Float (double-precision)")]
+    [InlineData(PinType.Byte, "/Game/Enums/E_Slot.E_Slot", EPinContainerType.None, PinType.Unknown, false, "E_Slot (Enum, Byte)")]
+    public void TypeNames_UseEditorWording(PinType category, string obj, EPinContainerType container, PinType sub, bool byRef, string expected)
+    {
+        Assert.Equal(expected, BlueprintGraphTooltips.TypeName(T(category, obj, container, sub, byRef)));
+    }
+
+    private static (BPNode Node, GraphPin In, GraphPin Out) TwoPinNode()
+    {
+        var node = new BPNode { NodeType = "K2Node_CallFunction", Name = "Set Text", X = 100, Y = 100, NodeWidth = 240, NodeHeight = 120 };
+        var input = new GraphPin("InText", "a very long default " + new string('x', 200), EEdGraphPinDirection.EGPD_Input, T(PinType.Text));
+        var output = new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, T(PinType.Bool));
+        node.AddInputPin(input);
+        node.AddOutputPin(output);
+        return (node, input, output);
+    }
+
+    [Fact]
+    public void PinAt_FindsTheRowOnThePointersSide()
+    {
+        var (node, input, output) = TwoPinNode();
+        Assert.Equal(147f, input.Y);
+        Assert.Same(input, BlueprintGraphScene.PinAt(node, node.X + 30, input.Y + 5));
+        Assert.Same(output, BlueprintGraphScene.PinAt(node, node.Right - 30, output.Y - 5));
+        Assert.Null(BlueprintGraphScene.PinAt(node, node.X + 30, node.Y + 10));   // title bar → node tooltip
+        Assert.Null(BlueprintGraphScene.PinAt(node, node.X + 30, input.Y + 40));  // below the last row
+    }
+
+    [Fact]
+    public void PinTooltip_ShowsTypeFullValueAndConnections()
+    {
+        var (node, input, output) = TwoPinNode();
+        var target = new BPNode { NodeType = "K2Node_IfThenElse", Name = "Branch" };
+        var condition = new GraphPin("Condition", EEdGraphPinDirection.EGPD_Input, T(PinType.Bool));
+        target.AddInputPin(condition);
+        output.Connect(condition);
+
+        var outLines = BlueprintGraphTooltips.ForPin(output).Select(l => l.Text).ToList();
+        Assert.Equal("ReturnValue", outLines[0]);
+        Assert.Contains("Output  ·  Boolean", outLines);
+        Assert.Contains("  Branch  ·  Condition", outLines);
+
+        var inLines = BlueprintGraphTooltips.ForPin(input).Select(l => l.Text).ToList();
+        Assert.Contains("Default value:", inLines);
+        Assert.Contains("Not connected", inLines);
+        // 220 characters wrapped at 90, nothing cut
+        Assert.Equal(input.Value, string.Concat(inLines.SkipWhile(l => l != "Default value:").Skip(1).TakeWhile(l => l.StartsWith("  ")).Select(l => l[2..])));
+    }
+
+    [Fact]
+    public void NodeTooltip_ShowsFunctionOwnerAndPurity()
+    {
+        var call = new K2Node_CallFunction("PrintString", "/Script/Engine.KismetSystemLibrary", [], null, false) { NodeType = "K2Node_CallFunction" };
+        var lines = BlueprintGraphTooltips.ForNode(call).Select(l => l.Text).ToList();
+        Assert.Contains("Class: K2Node_CallFunction", lines);
+        Assert.Contains("Function: PrintString", lines);
+        Assert.Contains("Owner: KismetSystemLibrary  (/Script/Engine)", lines);
+        Assert.Contains("Impure", lines);
+
+        var pure = new K2Node_CallFunction("GetActorLocation", "/Script/Engine.Actor", [], null, true) { NodeType = "K2Node_CallFunction" };
+        Assert.Contains("Pure (no execution pins)", BlueprintGraphTooltips.ForNode(pure).Select(l => l.Text));
+    }
+
+    [Fact]
+    public void Scene_DrawsTheCardOnlyWhileHovering()
+    {
+        var (node, input, _) = TwoPinNode();
+        var graph = new UEBlueprintGraphViewer.BPGraph();
+        graph.Nodes.Add(node);
+        var scene = new BlueprintGraphScene();
+        scene.SetGraph(graph);
+        var viewport = new SKSize(800, 500);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(viewport), ScaleX = 1, ScaleY = 1, OriginX = 0, OriginY = 0 };
+
+        byte[] Render()
+        {
+            // Not SceneImageExporter: it clears the hover on purpose (no pointer in exports).
+            using var surface = SKSurface.Create(new SKImageInfo((int) viewport.Width, (int) viewport.Height));
+            scene.Render(surface.Canvas, viewport, view, ViewerTheme.Dark);
+            using var image = surface.Snapshot();
+            using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
+        }
+
+        var plain = Render();
+        var plainExport = SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f);
+        Assert.True(scene.UpdateHover(view.ToScreen(node.X + 40, input.Y), view));
+        Assert.Same(input, scene.HoveredPin);
+        var hovered = Render();
+        Assert.NotEqual(plain, hovered);
+
+        Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-renders"));
+        File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-renders", "tooltip-pin.png"), hovered);
+
+        scene.ShowTooltips = false;
+        var noCard = Render();
+        scene.ShowTooltips = true;
+        Assert.NotEqual(hovered, noCard);
+
+        // Exports never show the card.
+        Assert.Equal(plainExport, SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f));
+        Assert.Null(scene.HoveredNode);
+        Assert.Null(scene.HoveredNode);
     }
 }
 

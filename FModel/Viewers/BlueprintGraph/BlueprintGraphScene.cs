@@ -57,11 +57,17 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
     private Dictionary<BPNode, List<Wire>> _wiresOf = new();
     private WorldBounds? _bounds;
     private BPNode _hovered;
+    private GraphPin _hoveredPin;
+    private SKPoint? _pointer;
 
     public event Action Changed;
 
     public BPGraph Graph => _graph;
     public BPNode HoveredNode => _hovered;
+    public GraphPin HoveredPin => _hoveredPin;
+
+    /// <summary>Draw the hover tooltip card (off for PNG export).</summary>
+    public bool ShowTooltips { get; set; } = true;
     public int NodeCount => _nodes.Count;
     public int WireCount => _wires.Count;
 
@@ -77,6 +83,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
         foreach (var wire in _wires) wire.Path.Dispose();
         _graph = graph;
         _hovered = null;
+        _hoveredPin = null;
         _nodes = graph?.Nodes.Where(n => n != null).ToList() ?? [];
         _wires = [];
         _wiresOf = new Dictionary<BPNode, List<Wire>>();
@@ -168,12 +175,40 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
         return null;
     }
 
+    /// <summary>
+    /// Pin under the pointer: the nearest visible pin row (within half a 32 px row) on the pointer's side of the node,
+    /// inputs on the left half and outputs on the right. Null over the title or between rows.
+    /// </summary>
+    public static GraphPin PinAt(BPNode node, float wx, float wy)
+    {
+        if (node == null || !node.HeaderHidden && wy < node.Y + HeaderHeight) return null;
+        var pins = wx < node.X + node.NodeWidth / 2f ? node.Input : node.Output;
+        GraphPin best = null;
+        var bestDistance = 16f;
+        foreach (var pin in pins)
+        {
+            if (pin.IsHidden) continue;
+            var distance = Math.Abs(pin.Y - wy);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                best = pin;
+            }
+        }
+        return best;
+    }
+
     public bool UpdateHover(SKPoint? pointer, ViewTransform view)
     {
         var node = pointer is { } p ? NodeAt(p, view) : null;
-        if (node == _hovered) return false;
+        var pin = pointer is { } q && node != null ? PinAt(node, (float) view.ToWorldX(q.X), (float) view.ToWorldY(q.Y)) : null;
+        var moved = _pointer != pointer;
+        _pointer = node != null ? pointer : null;
+        var changed = node != _hovered || pin != _hoveredPin;
         _hovered = node;
-        return true;
+        _hoveredPin = pin;
+        // The card follows the pointer, so redraw on every move while something is hovered.
+        return changed || (moved && node != null && ShowTooltips);
     }
 
     public void Render(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme)
@@ -202,6 +237,62 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
             DrawNode(canvas, node, rect, scale, text, fill, stroke);
         }
 
+        canvas.Restore();
+
+        if (ShowTooltips) DrawTooltip(canvas, viewport, theme, typeface);
+    }
+
+    private void DrawTooltip(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
+    {
+        if (_pointer is not { } p || _hovered == null) return;
+        var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin) : BlueprintGraphTooltips.ForNode(_hovered);
+        if (lines.Count == 0) return;
+
+        using var paint = new SKPaint { IsAntialias = true, TextSize = theme.FontSize, Typeface = typeface };
+        var metrics = paint.FontMetrics;
+        var lineHeight = metrics.Descent - metrics.Ascent + 2;
+        const float pad = 7f, swatch = 10f;
+
+        float LineWidth(TooltipLine line)
+        {
+            paint.FakeBoldText = line.Kind == TooltipLineKind.Title;
+            return paint.MeasureText(line.Text) + (line.Swatch != null ? swatch + 6 : 0);
+        }
+
+        var width = Math.Min(lines.Max(LineWidth) + pad * 2, Math.Max(120, viewport.Width - 8));
+        var height = lineHeight * lines.Count + pad * 2 - 2;
+
+        var x = p.X + 16;
+        var y = p.Y + 18;
+        if (x + width > viewport.Width - 4) x = p.X - 12 - width;
+        if (y + height > viewport.Height - 4) y = p.Y - 12 - height;
+        x = Math.Max(4, x);
+        y = Math.Max(4, y);
+
+        var rect = SKRect.Create(x, y, width, height);
+        using (var bg = new SKPaint { IsAntialias = true, Color = theme.CardBackground })
+            canvas.DrawRoundRect(rect, 4, 4, bg);
+        using (var border = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1, Color = theme.CardBorder })
+            canvas.DrawRoundRect(rect, 4, 4, border);
+
+        canvas.Save();
+        canvas.ClipRect(SKRect.Inflate(rect, -2, -2));
+        using var dot = new SKPaint { IsAntialias = true };
+        var baseline = y + pad - metrics.Ascent;
+        foreach (var line in lines)
+        {
+            var tx = x + pad;
+            if (line.Swatch is { } color)
+            {
+                dot.Color = color;
+                canvas.DrawCircle(tx + swatch / 2, baseline - (metrics.CapHeight > 0 ? metrics.CapHeight : -metrics.Ascent * 0.7f) / 2, swatch / 2, dot);
+                tx += swatch + 6;
+            }
+            paint.FakeBoldText = line.Kind == TooltipLineKind.Title;
+            paint.Color = line.Kind == TooltipLineKind.Dim ? theme.TextDim : theme.Text;
+            canvas.DrawText(line.Text, tx, baseline, paint);
+            baseline += lineHeight;
+        }
         canvas.Restore();
     }
 
