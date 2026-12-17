@@ -1,13 +1,13 @@
 using System;
 using System.Collections;
 using System.ComponentModel;
-using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using FModel.Extensions;
 using FModel.Services;
 using FModel.Settings;
@@ -15,6 +15,9 @@ using FModel.ViewModels;
 using FModel.Views;
 using FModel.Views.Resources.Controls;
 using ICSharpCode.AvalonEdit.Editing;
+using FormsCursor = System.Windows.Forms.Cursor;
+using RectangleF = System.Drawing.RectangleF;
+using Screen = System.Windows.Forms.Screen;
 
 namespace FModel;
 
@@ -27,6 +30,7 @@ public partial class MainWindow
     private ThreadWorkerViewModel _threadWorkerView => ApplicationService.ThreadWorkerView;
     private ApplicationViewModel _applicationView => ApplicationService.ApplicationView;
     private DiscordHandler _discordHandler => DiscordService.DiscordHandler;
+    private readonly AssetExplorerPreviewResolver _previewResolver;
 
     public MainWindow()
     {
@@ -34,7 +38,7 @@ public partial class MainWindow
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Find, (_, _) => OnOpenAvalonFinder()));
         CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack, (_, _) =>
         {
-            if (UserSettings.Default.FeaturePreviewNewAssetExplorer && !_applicationView.IsAssetsExplorerVisible)
+            if (!_applicationView.IsAssetsExplorerVisible)
             {
                 // back browsing the json view will reopen the assets explorer
                 _applicationView.IsAssetsExplorerVisible = true;
@@ -55,14 +59,46 @@ public partial class MainWindow
         DataContext = _applicationView;
         InitializeComponent();
 
-        AssetsExplorer.ItemContainerGenerator.StatusChanged += ItemContainerGenerator_StatusChanged;
-        AssetsListExplorer.ItemContainerGenerator.StatusChanged += ItemContainerGenerator_StatusChanged;
-        AssetsListName.ItemContainerGenerator.StatusChanged += ItemContainerGenerator_StatusChanged;
+        if (!TryRestoreWindowPlacement())
+        {
+            var workArea = Screen.FromPoint(FormsCursor.Position).WorkingArea;
+            var dpi = VisualTreeHelper.GetDpi(this);
+            Width = workArea.Width / dpi.DpiScaleX * 0.90;
+            Height = workArea.Height / dpi.DpiScaleY * 0.95;
+        }
+
+        _previewResolver = new AssetExplorerPreviewResolver(_applicationView, AssetsExplorer, AssetsListExplorer, AssetsListName);
+
         AssetsExplorer.SelectionChanged += (_, e) => SyncSelection(AssetsListName, e);
         AssetsListExplorer.SelectionChanged += (_, e) => SyncSelection(AssetsListName, e);
         AssetsListName.SelectionChanged += (_, e) => SyncSelection(AssetsExplorer, e);
 
         FLogger.Logger = LogRtbName;
+    }
+
+    private bool TryRestoreWindowPlacement()
+    {
+        var settings = UserSettings.Default;
+        if (settings.MainWindowBounds is not { IsEmpty: false } bounds || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height))
+            return false;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var captionHeight = Math.Min(bounds.Height, SystemParameters.WindowCaptionHeight);
+        var titleBarX = (float)((bounds.Left + bounds.Width / 2) * dpi.DpiScaleX);
+        var titleBarY = (float)((bounds.Top + captionHeight / 2) * dpi.DpiScaleY);
+        if (!Screen.AllScreens.Any(screen => ((RectangleF) screen.WorkingArea).Contains(titleBarX, titleBarY)))
+            return false;
+
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = bounds.Width;
+        Height = bounds.Height;
+
+        if (settings.MainWindowMaximized)
+            WindowState = WindowState.Maximized;
+
+        return true;
     }
 
     // Hack to sync selection between packages tab and explorer
@@ -83,6 +119,13 @@ public partial class MainWindow
 
     private void OnClosing(object sender, CancelEventArgs e)
     {
+        if (RestoreBounds is { IsEmpty: false } bounds)
+        {
+            UserSettings.Default.MainWindowBounds = bounds;
+            UserSettings.Default.MainWindowMaximized = WindowState == WindowState.Maximized;
+        }
+
+        _previewResolver.Dispose();
         _discordHandler.Dispose();
     }
 
@@ -201,7 +244,7 @@ public partial class MainWindow
             OnExportHotkey("Save_Audio");
         else if (_applicationView.Status.IsReady && UserSettings.Default.ExportCode.IsTriggered(e.Key))
             OnExportHotkey("Save_Code");
-        else if (_applicationView.Status.IsReady && UserSettings.Default.FeaturePreviewNewAssetExplorer && UserSettings.Default.SwitchAssetExplorer.IsTriggered(e.Key))
+        else if (_applicationView.Status.IsReady && UserSettings.Default.SwitchAssetExplorer.IsTriggered(e.Key))
             _applicationView.IsAssetsExplorerVisible = !_applicationView.IsAssetsExplorerVisible;
         else if (UserSettings.Default.AssetAddTab.IsTriggered(e.Key))
             _applicationView.CUE4Parse.TabControl.AddTab();
@@ -255,6 +298,7 @@ public partial class MainWindow
     private async void OnMappingsReload(object sender, ExecutedRoutedEventArgs e)
     {
         await _applicationView.CUE4Parse.InitMappings(true);
+        _applicationView.RefreshAssetResolution();
     }
 
     private void OnOpenAvalonFinder()
@@ -274,28 +318,6 @@ public partial class MainWindow
 
     private void OnFolderOpenAssets(object sender, EventArgs e) => _applicationView.SelectedLeftTabIndex = 2;
 
-    private void OnPreviewTexturesToggled(object sender, RoutedEventArgs e) => ItemContainerGenerator_StatusChanged(AssetsExplorer.ItemContainerGenerator, EventArgs.Empty);
-    private void ItemContainerGenerator_StatusChanged(object sender, EventArgs e)
-    {
-        if (sender is not ItemContainerGenerator { Status: GeneratorStatus.ContainersGenerated } generator)
-            return;
-
-        var list = ReferenceEquals(generator, AssetsExplorer.ItemContainerGenerator) ? AssetsExplorer
-            : ReferenceEquals(generator, AssetsListExplorer.ItemContainerGenerator) ? AssetsListExplorer
-            : AssetsListName;
-
-        if (!list.IsVisible || list.FindVisualChild<VirtualizingPanel>() is not { } panel)
-            return;
-
-        foreach (var container in panel.Children.OfType<ListBoxItem>())
-        {
-            if (container is FrameworkElement { IsVisible: true, DataContext: GameFileViewModel file })
-            {
-                file.OnIsVisible();
-            }
-        }
-    }
-
     private void OnAssetsTreeSelectedItemChanged(object sender, SelectionChangedEventArgs e)
     {
         if (sender is not ListBox { SelectedItem: TreeItem })
@@ -314,15 +336,10 @@ public partial class MainWindow
 
     public void SelectAsset(GameFileViewModel asset)
     {
-        var useExplorer = UserSettings.Default.FeaturePreviewNewAssetExplorer;
+        _applicationView.SelectedLeftTabIndex = 1;
+        _applicationView.IsAssetsExplorerVisible = true;
 
-        _applicationView.SelectedLeftTabIndex = useExplorer ? 1 : 2;
-        if (useExplorer)
-        {
-            _applicationView.IsAssetsExplorerVisible = true;
-        }
-
-        var list = useExplorer ? UserSettings.Default.ExplorerViewMode == EExplorerViewMode.List ? AssetsListExplorer : AssetsExplorer : AssetsListName;
+        var list = UserSettings.Default.ExplorerViewMode == EExplorerViewMode.List ? AssetsListExplorer : AssetsExplorer;
         list.GetBindingExpression(ItemsControl.ItemsSourceProperty)?.UpdateTarget();
         list.UnselectAll();
         list.SelectedItem = asset;
@@ -389,11 +406,6 @@ public partial class MainWindow
                 SelectFolder(childFolder);
                 break;
         }
-    }
-
-    private void FeaturePreviewOnUnchecked(object sender, RoutedEventArgs e)
-    {
-        _applicationView.IsAssetsExplorerVisible = false;
     }
 
     private void OnExportHotkey(string trigger)

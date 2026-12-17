@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using CUE4Parse.MappingsProvider.Usmap;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Versions;
 using CUE4Parse_Conversion.Options;
@@ -85,12 +86,21 @@ public sealed class UserSettings : ViewModel
         set => SetProperty(ref _showChangelog, value);
     }
 
+    public Rect? MainWindowBounds { get; set; }
+    public bool MainWindowMaximized { get; set; }
+
     private string _outputDirectory;
     public string OutputDirectory
     {
         get => _outputDirectory;
         set => SetProperty(ref _outputDirectory, value);
     }
+
+    [JsonIgnore] public string ExportsDirectory => Path.Combine(OutputDirectory, "Exports");
+    [JsonIgnore] public string BackupsDirectory => Path.Combine(OutputDirectory, "Backups");
+    [JsonIgnore] public string LogsDirectory => Path.Combine(OutputDirectory, "Logs");
+    [JsonIgnore] public string MappingsDirectory => Path.Combine(OutputDirectory, "Mappings");
+    [JsonIgnore] public string CacheDirectory => Path.Combine(OutputDirectory, ".data");
 
     private string _rawDataDirectory;
     public string RawDataDirectory
@@ -146,6 +156,16 @@ public sealed class UserSettings : ViewModel
     {
         get => _lastOpenedSettingTab;
         set => SetProperty(ref _lastOpenedSettingTab, value);
+    }
+
+    // Without Oodle
+    private EUsmapCompressionMethod _mappingCompression = EUsmapCompressionMethod.ZStandard;
+    public EUsmapCompressionMethod MappingCompression
+    {
+        get => _mappingCompression;
+        set => SetProperty(ref _mappingCompression, value is not (EUsmapCompressionMethod.Oodle or EUsmapCompressionMethod.Unknown) && Enum.IsDefined(value)
+            ? value
+            : EUsmapCompressionMethod.ZStandard);
     }
 
     private bool _isLoggerExpanded = true;
@@ -675,18 +695,11 @@ public sealed class UserSettings : ViewModel
         set => SetProperty(ref _saveHdrTexturesAsHdr, value);
     }
 
-    private bool _featurePreviewNewAssetExplorer = true;
-    public bool FeaturePreviewNewAssetExplorer
+    private EExplorerPreviewMode _explorerPreviewMode = EExplorerPreviewMode.All;
+    public EExplorerPreviewMode ExplorerPreviewMode
     {
-        get => _featurePreviewNewAssetExplorer;
-        set => SetProperty(ref _featurePreviewNewAssetExplorer, value);
-    }
-
-    private bool _previewTexturesAssetExplorer = true;
-    public bool PreviewTexturesAssetExplorer
-    {
-        get => _previewTexturesAssetExplorer;
-        set => SetProperty(ref _previewTexturesAssetExplorer, value);
+        get => _explorerPreviewMode;
+        set => SetProperty(ref _explorerPreviewMode, value);
     }
 
     private EExplorerViewMode _explorerViewMode = EExplorerViewMode.Grid;
