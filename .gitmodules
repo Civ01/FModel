@@ -4,3 +4,7 @@
 [submodule "Snooper"]
 	path = Snooper
 	url = https://github.com/FModel/Snooper
+[submodule "UEBlueprintGraphViewer"]
+	path = UEBlueprintGraphViewer
+	url = https://github.com/Civ01/UEBlueprintGraphViewer
+	branch = feature/fmodel-core

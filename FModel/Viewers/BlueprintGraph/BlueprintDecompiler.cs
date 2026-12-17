@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.Objects.UObject;
+using UEBlueprintGraphViewer;
+using UEBlueprintGraphViewer.Assets;
+using UEBlueprintGraphViewer.Decompiler;
+using BpSettings = UEBlueprintGraphViewer.Settings;
+
+namespace FModel.Viewers.BlueprintGraph;
+
+public enum BlueprintPageKind { EventGraph, Function }
+
+/// <summary>One graph of a Blueprint: the event graph (ubergraph) or a function.</summary>
+public sealed record BlueprintPage(string Name, BlueprintPageKind Kind, UFunction Function)
+{
+    public override string ToString() => Kind == BlueprintPageKind.EventGraph ? "Event Graph" : Name;
+}
+
+/// <summary>A Blueprint opened for graph decompilation: its class and graph pages.</summary>
+public sealed class BlueprintDocument
+{
+    public required Asset Asset { get; init; }
+    public required string ClassName { get; init; }
+    public required IReadOnlyList<BlueprintPage> Pages { get; init; }
+}
+
+public sealed record BlueprintProblem(string Message, bool IsCritical);
+
+/// <summary>Outcome of decompiling one page. <see cref="Graph"/> may be set even with critical problems (partial graph).</summary>
+public sealed class BlueprintPageResult
+{
+    public BPGraph Graph { get; init; }
+    public IReadOnlyList<BlueprintProblem> Problems { get; init; } = [];
+    /// <summary>Set when the decompiler threw, timed out or the page couldn't be decompiled at all.</summary>
+    public string Error { get; init; }
+    public Exception Exception { get; init; }
+    public TimeSpan DecompileTime { get; init; }
+    public TimeSpan LayoutTime { get; init; }
+
+    public bool HasCritical => Error != null || Problems.Any(p => p.IsCritical);
+}
+
+/// <summary>Thrown by <see cref="BlueprintDecompiler"/> for expected, user-facing failures (not a bug).</summary>
+public sealed class BlueprintGraphException(string message, Exception inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Runs UEBlueprintGraphViewer's decompiler for FModel. Every call is isolated so a bad Blueprint can't take FModel
+/// down: it runs on its own thread with a large stack (the decompiler and layout recurse), under a time limit, and
+/// any exception becomes an error result. A stack overflow is the one failure .NET can't catch, which is why the
+/// stack is large.
+/// <para>
+/// The decompiler reads global settings (<see cref="BpSettings.Instance"/>: macros, layout flags), so calls are
+/// serialized. jmap data (engine function signatures, required) is parsed once per file and cached.
+/// </para>
+/// </summary>
+public static class BlueprintDecompiler
+{
+    public const int StackSize = 256 * 1024 * 1024;
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
+
+    private static readonly object Gate = new();
+    private static bool _macrosLoaded;
+    private static (string Path, DateTime Stamp, JmapData Data) _jmap;
+
+    /// <summary>True for a mappings file the decompiler can use (.jmap or .jmap.gz).</summary>
+    public static bool IsJmapPath(string path) =>
+        !string.IsNullOrEmpty(path) &&
+        (path.EndsWith(".jmap", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".jmap.gz", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Parses (or returns the cached) jmap. Throws <see cref="BlueprintGraphException"/> with a readable message.</summary>
+    public static JmapData GetJmap(string path, out TimeSpan loadTime)
+    {
+        loadTime = TimeSpan.Zero;
+        if (!IsJmapPath(path))
+            throw new BlueprintGraphException("The Blueprint graph needs a .jmap as the mappings file (Settings → mappings, local file).");
+        if (!File.Exists(path))
+            throw new BlueprintGraphException($"Mappings file not found: {path}");
+
+        var stamp = File.GetLastWriteTimeUtc(path);
+        lock (Gate)
+        {
+            if (_jmap.Data != null && string.Equals(_jmap.Path, path, StringComparison.OrdinalIgnoreCase) && _jmap.Stamp == stamp)
+                return _jmap.Data;
+        }
+
+        var timer = Stopwatch.StartNew();
+        var data = Isolated(() => new JmapData(path), DefaultTimeout * 4, out var error, out var exception);
+        if (data == null)
+            throw new BlueprintGraphException($"Couldn't read the jmap ({error})", exception);
+        loadTime = timer.Elapsed;
+
+        lock (Gate) _jmap = (path, stamp, data);
+        return data;
+    }
+
+    /// <summary>Opens <paramref name="package"/> as a Blueprint. Throws <see cref="BlueprintGraphException"/> if it isn't one or fails.</summary>
+    public static BlueprintDocument Open(IPackage package, string fileName)
+    {
+        var document = Isolated(() =>
+        {
+            lock (Gate)
+            {
+                EnsureMacros();
+                var asset = new Asset(package, fileName);
+                if (!asset.IsBP) return null;
+
+                var pages = new List<BlueprintPage>();
+                if (asset.SortedEvents.Count > 0)
+                    pages.Add(new BlueprintPage("EventGraph", BlueprintPageKind.EventGraph, asset.SortedEvents[0]));
+                pages.AddRange(asset.Functions
+                    .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(f => new BlueprintPage(f.Name, BlueprintPageKind.Function, f)));
+
+                return new BlueprintDocument
+                {
+                    Asset = asset,
+                    ClassName = asset.GeneratedClass?.Name ?? fileName,
+                    Pages = pages,
+                };
+            }
+        }, DefaultTimeout, out var error, out var exception);
+
+        if (exception != null || error != null)
+            throw new BlueprintGraphException($"Couldn't read the Blueprint ({error})", exception);
+        if (document == null)
+            throw new BlueprintGraphException("This package has no Blueprint class (BlueprintGeneratedClass) to decompile.");
+        if (document.Pages.Count == 0)
+            throw new BlueprintGraphException("This Blueprint has no event graph or functions with bytecode.");
+        return document;
+    }
+
+    /// <summary>Decompiles and lays out one page. Never throws: failures come back as <see cref="BlueprintPageResult.Error"/>.</summary>
+    public static BlueprintPageResult Decompile(BlueprintDocument document, BlueprintPage page, JmapData jmap, TimeSpan? timeout = null)
+    {
+        TimeSpan decompileTime = default, layoutTime = default;
+        List<BlueprintProblem> problems = [];
+
+        var graph = Isolated(() =>
+        {
+            lock (Gate)
+            {
+                EnsureMacros();
+                var game = new GameSettings { Jmap = jmap };
+                var timer = Stopwatch.StartNew();
+                var decompiler = new FunctionDecompiler(document.Asset, game, page.Function);
+                var result = decompiler.Decompile(null);
+                decompileTime = timer.Elapsed;
+                problems = result.Problems.Select(p => new BlueprintProblem(FirstLine(p.Message), p.IsCritical)).ToList();
+
+                timer.Restart();
+                decompiler.Graph.LayoutNodesMsagl(null); // the built-in layout while Settings.IsMSAGL is off
+                layoutTime = timer.Elapsed;
+                return decompiler.Graph;
+            }
+        }, timeout ?? DefaultTimeout, out var error, out var exception);
+
+        return new BlueprintPageResult
+        {
+            Graph = graph,
+            Problems = problems,
+            Error = error,
+            Exception = exception,
+            DecompileTime = decompileTime,
+            LayoutTime = layoutTime,
+        };
+    }
+
+    private static void EnsureMacros()
+    {
+        if (_macrosLoaded) return;
+        BpSettings.Instance.IsMSAGL = false;
+        BpSettings.LoadEmbeddedMacros(BpSettings.Instance);
+        _macrosLoaded = true;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on a dedicated background thread with <see cref="StackSize"/> and waits up to
+    /// <paramref name="timeout"/>. Returns default with <paramref name="error"/> set on exception or timeout. A timed-out
+    /// thread can't be aborted; it's left to finish in the background (it holds <see cref="Gate"/> until then).
+    /// </summary>
+    internal static T Isolated<T>(Func<T> work, TimeSpan timeout, out string error, out Exception exception)
+    {
+        T result = default;
+        Exception caught = null;
+        var thread = new Thread(() =>
+        {
+            try { result = work(); }
+            catch (Exception e) { caught = e; }
+        }, StackSize)
+        {
+            IsBackground = true,
+            Name = "BlueprintGraph",
+        };
+        thread.Start();
+
+        if (!thread.Join(timeout))
+        {
+            error = $"timed out after {timeout.TotalSeconds:0} s";
+            exception = null;
+            return default;
+        }
+
+        exception = caught;
+        error = caught == null ? null : $"{caught.GetType().Name}: {FirstLine(caught.Message)}";
+        return caught == null ? result : default;
+    }
+
+    private static string FirstLine(string message)
+    {
+        if (string.IsNullOrEmpty(message)) return string.Empty;
+        var end = message.IndexOfAny(['\r', '\n']);
+        return end < 0 ? message : message[..end];
+    }
+}

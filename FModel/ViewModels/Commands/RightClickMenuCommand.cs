@@ -32,6 +32,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         Metadata,
         References,
         RefGraph,
+        BlueprintGraph,
         Decompile,
     }
 
@@ -63,6 +64,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
             "Assets_Show_Metadata" => (EAction.Show, EShowAssetType.Metadata, EBulkType.None),
             "Assets_Show_References" => (EAction.Show, EShowAssetType.References, EBulkType.None),
             "Assets_Show_RefGraph" => (EAction.Show, EShowAssetType.RefGraph, EBulkType.None),
+            "Assets_Show_BlueprintGraph" => (EAction.Show, EShowAssetType.BlueprintGraph, EBulkType.None),
             "Assets_Decompile" => (EAction.Show, EShowAssetType.Decompile, EBulkType.Code),
 
             "Save_Data" => (EAction.Export, EShowAssetType.None, EBulkType.Raw),
@@ -84,7 +86,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         {
             if (action is EAction.Show)
             {
-                if (showtype is EShowAssetType.References or EShowAssetType.RefGraph)
+                if (showtype is EShowAssetType.References or EShowAssetType.RefGraph or EShowAssetType.BlueprintGraph)
                     assets = [assets.FirstOrDefault()];
 
                 Action<GameFile> entryAction = showtype switch
@@ -94,6 +96,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
                     EShowAssetType.Decompile => entry => contextViewModel.CUE4Parse.Decompile(entry),
                     EShowAssetType.References => entry => contextViewModel.CUE4Parse.FindReferences(entry),
                     EShowAssetType.RefGraph => entry => contextViewModel.CUE4Parse.ShowRefGraph(cancellationToken, entry),
+                    EShowAssetType.BlueprintGraph => entry => contextViewModel.CUE4Parse.ShowBlueprintGraph(cancellationToken, entry),
                     _ => throw new ArgumentOutOfRangeException("Unsupported asset action type."),
                 };
 

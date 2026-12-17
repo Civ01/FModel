@@ -42,6 +42,9 @@ public class TabCommand : ViewModelCommand<TabItem>
             case "Show_RefGraph":
                 tabViewModel.SetViewer(new RefGraphViewerViewModel(tabViewModel.Entry));
                 break;
+            case "Show_BlueprintGraph":
+                tabViewModel.SetViewer(new BlueprintGraphViewerViewModel(tabViewModel.Entry));
+                break;
             case "Viewer_OpenInNewTab":
                 _applicationView.CUE4Parse.TabControl.OpenViewerInNewTab(tabViewModel);
                 break;

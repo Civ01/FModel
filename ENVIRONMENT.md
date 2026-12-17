@@ -64,8 +64,19 @@ its own new, empty folder.
 - **`export CUE4PARSE_SKIP_NATIVE=1` for local builds.** CUE4Parse otherwise runs cmake on its native submodules (ACL,
   Alembic, Imath, UsmapGen): slow, and the Linux natives aren't used by anything we test. Also needed when building an
   old CUE4Parse commit in a worktree, where the cmake step fails.
-- Tests: `dotnet test FModel.Tests/FModel.Tests.csproj` (77 tests, ~35 s incl. build). Renders go to
-  `FModel.Tests/bin/Debug/net10.0/TestResults/refgraph-renders/`. `FModel.Tests` isn't in `FModel.slnx`.
+- Tests: `dotnet test FModel.Tests/FModel.Tests.csproj` (86 tests, ~35 s incl. build). Renders go to
+  `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`. `FModel.Tests` isn't in `FModel.slnx`.
+- Blueprint graph game test (`BlueprintGraphGameTests`) is skipped unless pointed at a game. Against The Isle it opens all
+  445 `BP_/WBP_/ABP_` packages, decompiles and renders all 723 graphs (~2 min, ~1 GB RAM):
+  ```bash
+  export BPGRAPH_PAKS=/home/claude/games/evrima/TheIsle/Content/Paks \
+         BPGRAPH_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap BPGRAPH_AES=$ISLE_AES_KEY   # BPGRAPH_GAME defaults to GAME_UE5_6
+  dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
+  ```
+  `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
+- Submodule `UEBlueprintGraphViewer` (branch `feature/fmodel-core` of our fork): FModel references its
+  `UEBlueprintGraphViewer.Core` project, which builds against FModel's CUE4Parse through `CUE4ParseDir`
+  (`Directory.Build.props`). Its own nested CUE4Parse submodule is never needed: don't init it.
 - FModel itself targets `net10.0-windows`. On Linux add `-p:EnableWindowsTargeting=true` to build or publish it.
 - CI: `.github/workflows/fork-build.yml` runs on pushes to `feature/**`, `fix/**`, on PRs and manually.
   - Linux job: tests, uploads renders (`viewer-test-renders`).
@@ -120,6 +131,20 @@ cd /tmp/fmpub-x && (wine FModel.exe > /tmp/fm-x.log 2>&1 &)
   Close the Search window afterwards (`xdotool search --name "Search For Packages" | head -1 | xargs xdotool windowclose`);
   left open it leaves a black redraw area.
 - Ref-graph toolbar: Show ≈ (720,336), Depth ≈ (845,336), Circular ≈ (1045,360 before the sync; check), Radial next to it.
+
+### The Isle in FModel under Wine (for the Blueprint graph)
+FModel only saves settings on a clean exit, so seed them once:
+1. Start FModel, in the Directory Selector type `Z:\home\claude\games\evrima\TheIsle\Content\Paks` in Directory,
+   click UE Versions and type `GAME_UE5_6` + Enter, OK. Close the update dialog, then close FModel with the window's X
+   (not `pkill`) so `AppSettings.json` is written.
+2. Edit `/tmp/wp12/drive_c/users/root/AppData/Roaming/FModel/AppSettings.json` → `PerDirectory["Z:\\home\\…\\Paks"]`.
+   The selector copies the *Fortnite* profile into it, so: `GameName` "The Isle", `IsManual` true, `Directories` [],
+   `Endpoints[0]` (AES) `Url`/`Path` null, `Endpoints[1]` (mappings) `Overwrite` true and `FilePath`
+   `Z:\home\claude\jmapz\client\TheIsle_Client.jmap`, `AesKeys` = `{"mainKey": "<ISLE_AES_KEY>", "dynamicKeys": []}`.
+   Top-level `ReadScriptData` is Serialize Script Bytecode (the BP graph banner can turn it on).
+3. Start again: archives show green (decrypted). Load ≈ (280,153). `ctrl+shift+f` → `BP_TestHuman` → right-click the
+   result (480,211) → Show Blueprint Graph ≈ (566,367). Viewer toolbar: Graph combobox ≈ (750,336).
+   The jmap takes ~2 s to load the first time (cached afterwards).
 
 ### Known Wine-only noise
 - `GLFW` / `WGL: Failed to create OpenGL context` (no GPU). ALSA errors (no sound card).

@@ -1,0 +1,468 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FModel.Viewers.Core;
+using SkiaSharp;
+using UEBlueprintGraphViewer;
+using UEBlueprintGraphViewer.Nodes;
+using static UEBlueprintGraphViewer.Engine.EngineBPData;
+using static UEBlueprintGraphViewer.Engine.EngineEnums;
+
+namespace FModel.Viewers.BlueprintGraph;
+
+/// <summary>
+/// Draws a decompiled, laid-out <see cref="BPGraph"/> the way the Unreal Editor does: node title colors by node class
+/// (blue impure calls, green pure calls, red events…), pin and wire colors by pin type (red bool, blue object, purple
+/// class…), exec wires white and thicker, Hermite splines with UE's tangent rules.
+/// <para>
+/// Geometry (node size, pin anchors) comes from the decompiler (<see cref="BPNode.CalculateSize"/> and the layout), so
+/// this class only paints: 34 px header area, 32 px pin rows, connectors 20 px inside the node edges.
+/// </para>
+/// </summary>
+public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
+{
+    // Graph panel and node body, close to the editor's default dark look.
+    public static readonly SKColor Background = new(38, 38, 38);
+    private static readonly SKColor GridMinor = new(46, 46, 46);
+    private static readonly SKColor GridMajor = new(24, 24, 24);
+    private static readonly SKColor NodeBody = new(18, 18, 18, 232);
+    private static readonly SKColor NodeBorder = new(0, 0, 0, 255);
+    private static readonly SKColor HoverBorder = new(255, 255, 255, 150);
+    private static readonly SKColor PinText = new(235, 235, 235);
+    private static readonly SKColor TitleShadow = new(0, 0, 0, 220);
+    private static readonly SKColor CompactText = new(255, 255, 255, 140);
+    private static readonly SKColor ValueBox = new(30, 30, 30);
+    private static readonly SKColor ValueBorder = new(110, 110, 110);
+
+    private const float CornerRadius = 6f;
+    private const float HeaderHeight = 25f;
+    private const float TextSize = 12.5f;          // matches the decompiler's 7 px/char size estimate
+    private const float BodyTextSize = 28f;        // operator nodes ("+", "==") show their name as the body
+    private const float TextLodScale = 0.35f;      // below this, no text
+    private const float DetailLodScale = 0.15f;    // below this, nodes are plain blocks
+
+    // Pin connector shapes (14×14 box, drawn at x-6, y-7), from UEBlueprintGraphViewer's PinConnectorRenderer.
+    private static readonly SKPath ExecConnector = SKPath.ParseSvgPathData("M1,1 L1,13 L4,13 L13,7 L4,1 Z");
+    private static readonly SKPath DelegateConnector = SKPath.ParseSvgPathData("M4,2 L2,4 L2,10 L4,12 L10,12 L12,10 L12,4 L10,2 Z");
+    private static readonly SKPath ArrayConnector = SKPath.ParseSvgPathData("M0,4H4V0H0Z M0,9H4V5H0Z M0,14H4V10H0Z M5,4H9V0H5Z M5,9H9V5H5Z M5,14H9V10H5Z M10,14H14V10H10Z M10,9H14V5H10Z M10,0V4H14V0Z");
+    private static readonly SKPath MapKeyConnector = SKPath.ParseSvgPathData("M0,4H4V0H0Z M0,9H4V5H0Z M0,14H4V10H0Z");
+    private static readonly SKPath MapValueConnector = SKPath.ParseSvgPathData("M5,4H14V0H5Z M5,9H14V5H5Z M5,14H14V10H5Z");
+    private static readonly SKPath SetConnector = SKPath.ParseSvgPathData("M8 1c2.6 0 1 5 3 6-2 1-.4 6-3 6v1c2 0 3 0 3.5-5 0-1 1.5-1 2.5-1V6c-1 0-2.5 0-2.5-1C11 0 10 0 8 0ZM6 1C3.4 1 5 6 3 7c2 1 .4 6 3 6v1c-2 0-3 0-3.5-5C2.5 8 0 8 0 8V6S2.5 6 2.5 5C3 0 4 0 6 0Z");
+
+    private sealed record Wire(GraphPin From, GraphPin To, SKPath Path, SKRect Bounds, SKColor Color, float Thickness);
+
+    private BPGraph _graph;
+    private List<BPNode> _nodes = [];
+    private List<Wire> _wires = [];
+    private Dictionary<BPNode, List<Wire>> _wiresOf = new();
+    private WorldBounds? _bounds;
+    private BPNode _hovered;
+
+    public event Action Changed;
+
+    public BPGraph Graph => _graph;
+    public BPNode HoveredNode => _hovered;
+    public int NodeCount => _nodes.Count;
+    public int WireCount => _wires.Count;
+
+    public bool FlipY => false;
+    public bool UniformScale => true;
+    public bool PanWithLeftButton => true;
+    public double MinZoom => 0.25;
+    public double MaxZoom => 1e4;
+    public double MaxScale => 2.5;
+
+    public void SetGraph(BPGraph graph)
+    {
+        foreach (var wire in _wires) wire.Path.Dispose();
+        _graph = graph;
+        _hovered = null;
+        _nodes = graph?.Nodes.Where(n => n != null).ToList() ?? [];
+        _wires = [];
+        _wiresOf = new Dictionary<BPNode, List<Wire>>();
+
+        if (_nodes.Count > 0)
+        {
+            var minX = _nodes.Min(n => n.X);
+            var minY = _nodes.Min(n => n.Y);
+            var maxX = _nodes.Max(n => n.Right);
+            var maxY = _nodes.Max(n => n.Bottom);
+            _bounds = new WorldBounds(minX, minY, maxX, maxY).EnsureSize(200, 120).Inflate(0.03, 0.05);
+            BuildWires();
+        }
+        else
+        {
+            _bounds = null;
+        }
+
+        Changed?.Invoke();
+    }
+
+    private void BuildWires()
+    {
+        var nodeSet = _nodes.ToHashSet();
+        foreach (var node in _nodes)
+        {
+            foreach (var from in node.Output)
+            {
+                if (from.IsHidden) continue;
+                foreach (var to in from.LinkedTo)
+                {
+                    if (to == null || to.IsHidden || !nodeSet.Contains(to.ParentNode)) continue;
+                    var isExec = from.PinType.PinCategory == PinType.exec;
+                    var path = WirePath(from.X, from.Y, to.X, to.Y);
+                    var wire = new Wire(from, to, path, path.Bounds, BlueprintGraphColors.PinColor(from.PinType),
+                        isExec ? BlueprintGraphColors.ExecWireThickness : BlueprintGraphColors.DataWireThickness);
+                    _wires.Add(wire);
+                    Add(node, wire);
+                    Add(to.ParentNode, wire);
+                }
+            }
+        }
+
+        void Add(BPNode node, Wire wire)
+        {
+            if (!_wiresOf.TryGetValue(node, out var list)) _wiresOf[node] = list = [];
+            list.Add(wire);
+        }
+    }
+
+    /// <summary>
+    /// UE's connection spline: a Hermite curve whose tangent grows with the pin distance
+    /// (<c>UGraphEditorSettings::ComputeSplineTangent</c>), drawn here as the equivalent cubic Bézier (control = P ± T/3).
+    /// Backward wires (target left of source) get stronger tangents so they loop around.
+    /// </summary>
+    public static SKPath WirePath(float x0, float y0, float x1, float y1)
+    {
+        var dx = x1 - x0;
+        var dy = Math.Abs(y1 - y0);
+        float tangent;
+        if (dx >= 0)
+            tangent = Math.Min(dx, BlueprintGraphColors.ForwardSplineDeltaRange) + Math.Min(dy, BlueprintGraphColors.ForwardSplineDeltaRange);
+        else
+            tangent = Math.Min(-dx, BlueprintGraphColors.BackwardSplineHorizontalDeltaRange) * BlueprintGraphColors.BackwardSplineTangentFromHorizontalDelta +
+                      Math.Min(dy, BlueprintGraphColors.BackwardSplineVerticalDeltaRange) * BlueprintGraphColors.BackwardSplineTangentFromVerticalDelta;
+
+        var path = new SKPath();
+        path.MoveTo(x0, y0);
+        path.CubicTo(x0 + tangent / 3f, y0, x1 - tangent / 3f, y1, x1, y1);
+        return path;
+    }
+
+    public SKRect GetPlotRect(SKSize viewport) => new(0, 0, Math.Max(1, viewport.Width), Math.Max(1, viewport.Height));
+
+    public WorldBounds? GetContentBounds() => _bounds;
+
+    public object HitTest(SKPoint pointer, ViewTransform view) => NodeAt(pointer, view);
+
+    public BPNode NodeAt(SKPoint pointer, ViewTransform view)
+    {
+        var wx = (float) view.ToWorldX(pointer.X);
+        var wy = (float) view.ToWorldY(pointer.Y);
+        // Topmost first: nodes are drawn in list order.
+        for (var i = _nodes.Count - 1; i >= 0; i--)
+        {
+            var n = _nodes[i];
+            if (wx >= n.X && wx <= n.Right && wy >= n.Y && wy <= n.Bottom) return n;
+        }
+        return null;
+    }
+
+    public bool UpdateHover(SKPoint? pointer, ViewTransform view)
+    {
+        var node = pointer is { } p ? NodeAt(p, view) : null;
+        if (node == _hovered) return false;
+        _hovered = node;
+        return true;
+    }
+
+    public void Render(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme)
+    {
+        canvas.Clear(Background);
+        var scale = (float) view.ScaleX;
+        DrawGrid(canvas, view, scale);
+        if (_graph == null) return;
+
+        var typeface = Typefaces.Get(theme.FontFamily);
+        var visible = new SKRect((float) view.VisibleMinX, (float) view.VisibleMinY, (float) view.VisibleMaxX, (float) view.VisibleMaxY);
+
+        canvas.Save();
+        canvas.Translate((float) (view.Plot.Left - view.OriginX * view.ScaleX), (float) (view.Plot.Top - view.OriginY * view.ScaleY));
+        canvas.Scale(scale);
+
+        DrawWires(canvas, visible, scale);
+
+        using var text = new SKPaint { IsAntialias = true, TextSize = TextSize, Typeface = typeface, Color = PinText };
+        using var fill = new SKPaint { IsAntialias = scale > DetailLodScale, Style = SKPaintStyle.Fill };
+        using var stroke = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1f };
+        foreach (var node in _nodes)
+        {
+            var rect = SKRect.Create(node.X, node.Y, node.NodeWidth, node.NodeHeight);
+            if (!rect.IntersectsWith(visible)) continue;
+            DrawNode(canvas, node, rect, scale, text, fill, stroke);
+        }
+
+        canvas.Restore();
+    }
+
+    private void DrawGrid(SKCanvas canvas, ViewTransform view, float scale)
+    {
+        using var paint = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 1f };
+        if (scale > 0.4f) Lines(16, GridMinor);
+        if (scale > 0.12f) Lines(128, GridMajor);
+        return;
+
+        void Lines(double cell, SKColor color)
+        {
+            paint.Color = color;
+            var step = cell * scale;
+            var startX = Math.Floor(view.VisibleMinX / cell) * cell;
+            var startY = Math.Floor(view.VisibleMinY / cell) * cell;
+            for (var x = startX; x <= view.VisibleMaxX; x += cell)
+            {
+                var sx = view.ToScreenX(x);
+                canvas.DrawLine(sx, view.Plot.Top, sx, view.Plot.Bottom, paint);
+            }
+            for (var y = startY; y <= view.VisibleMaxY; y += cell)
+            {
+                var sy = view.ToScreenY(y);
+                canvas.DrawLine(view.Plot.Left, sy, view.Plot.Right, sy, paint);
+            }
+            _ = step;
+        }
+    }
+
+    private void DrawWires(SKCanvas canvas, SKRect visible, float scale)
+    {
+        using var paint = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round };
+        HashSet<Wire> highlighted = null;
+        if (_hovered != null && _wiresOf.TryGetValue(_hovered, out var hoveredWires)) highlighted = hoveredWires.ToHashSet();
+
+        foreach (var wire in _wires)
+        {
+            if (!wire.Bounds.IntersectsWith(visible)) continue;
+            var lit = highlighted?.Contains(wire) == true;
+            paint.Color = highlighted == null || lit ? wire.Color : wire.Color.WithAlpha(110);
+            // Keep wires visible when zoomed out: at least ~1 screen pixel.
+            paint.StrokeWidth = Math.Max(wire.Thickness * (lit ? 1.8f : 1f), 1f / scale);
+            canvas.DrawPath(wire.Path, paint);
+        }
+    }
+
+    private void DrawNode(SKCanvas canvas, BPNode node, SKRect rect, float scale, SKPaint text, SKPaint fill, SKPaint stroke)
+    {
+        var title = BlueprintGraphColors.TitleColor(node);
+
+        if (scale < DetailLodScale)
+        {
+            fill.Color = node.HeaderHidden ? NodeBody : title.WithAlpha(200);
+            canvas.DrawRect(rect, fill);
+            return;
+        }
+
+        // Body.
+        fill.Shader = null;
+        fill.Color = NodeBody;
+        canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, fill);
+
+        // Variable / compact nodes: body tinted with the variable's type color (UE's colored "Get" pills).
+        if (node.TintPin != null)
+        {
+            var tint = BlueprintGraphColors.PinColor(node.TintPin.PinType);
+            var tintRect = node.TintHeaderOnly ? SKRect.Create(rect.Left, rect.Top, rect.Width, Math.Min(34f, rect.Height)) : rect;
+            using var shader = SKShader.CreateLinearGradient(new SKPoint(tintRect.Left, 0), new SKPoint(tintRect.Right, 0),
+                [NodeBody, tint.WithAlpha(120), NodeBody], [0f, 0.5f, 1f], SKShaderTileMode.Clamp);
+            fill.Shader = shader;
+            DrawTopRounded(canvas, tintRect, node.TintHeaderOnly, fill);
+            fill.Shader = null;
+        }
+
+        // Title bar: the class color fading out to the right, like the editor's color spill.
+        if (!node.HeaderHidden)
+        {
+            var header = SKRect.Create(rect.Left, rect.Top, rect.Width, Math.Min(HeaderHeight, rect.Height));
+            using var shader = SKShader.CreateLinearGradient(new SKPoint(header.Left, 0), new SKPoint(header.Right, 0),
+                [Shade(title, 0.85f).WithAlpha(235), Shade(title, 0.45f).WithAlpha(150), Shade(title, 0.3f).WithAlpha(60)],
+                [0f, 0.55f, 1f], SKShaderTileMode.Clamp);
+            fill.Shader = shader;
+            DrawTopRounded(canvas, header, true, fill);
+            fill.Shader = null;
+        }
+
+        // Border (white-ish when hovered).
+        stroke.StrokeWidth = node == _hovered ? Math.Max(1.5f, 1.5f / scale) : 1f;
+        stroke.Color = node == _hovered ? HoverBorder : NodeBorder;
+        canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, stroke);
+
+        var showText = scale >= TextLodScale;
+        if (showText)
+        {
+            if (!node.HeaderHidden)
+            {
+                text.Color = PinText;
+                text.FakeBoldText = true;
+                text.TextAlign = node.HeaderCenter ? SKTextAlign.Center : SKTextAlign.Left;
+                var titleText = Clip(node.Name, rect.Width - 14, text);
+                var tx = node.HeaderCenter ? rect.MidX : rect.Left + 7;
+                text.Color = TitleShadow; // UE draws titles with a drop shadow so they read on white/yellow headers
+                canvas.DrawText(titleText, tx + 1, rect.Top + 18, text);
+                text.Color = PinText;
+                canvas.DrawText(titleText, tx, rect.Top + 17, text);
+                text.FakeBoldText = false;
+            }
+            if (node.CompactTitle)
+            {
+                text.Color = CompactText;
+                text.TextAlign = SKTextAlign.Center;
+                text.FakeBoldText = true;
+                canvas.DrawText(node.Name, rect.MidX, rect.Top + 22, text);
+                text.FakeBoldText = false;
+            }
+            if (node.ShowNameAsBody)
+            {
+                var size = text.TextSize;
+                text.TextSize = BodyTextSize;
+                text.Color = CompactText;
+                text.TextAlign = SKTextAlign.Center;
+                canvas.DrawText(node.Name, rect.MidX, rect.MidY + 10, text);
+                text.TextSize = size;
+            }
+            text.TextAlign = SKTextAlign.Left;
+            text.Color = PinText;
+        }
+
+        foreach (var pin in node.Input) DrawPin(canvas, node, pin, showText, text, fill, stroke);
+        foreach (var pin in node.Output) DrawPin(canvas, node, pin, showText, text, fill, stroke);
+    }
+
+    private static void DrawTopRounded(SKCanvas canvas, SKRect rect, bool squareBottom, SKPaint paint)
+    {
+        if (!squareBottom)
+        {
+            canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, paint);
+            return;
+        }
+        using var rr = new SKRoundRect();
+        rr.SetRectRadii(rect, [new SKPoint(CornerRadius, CornerRadius), new SKPoint(CornerRadius, CornerRadius), SKPoint.Empty, SKPoint.Empty]);
+        canvas.DrawRoundRect(rr, paint);
+    }
+
+    private static void DrawPin(SKCanvas canvas, BPNode node, GraphPin pin, bool showText, SKPaint text, SKPaint fill, SKPaint stroke)
+    {
+        if (pin.IsHidden) return;
+        var x = pin.IsOutput ? node.Right - 20 : node.X + 20;
+        var y = pin.Y;
+        var type = pin.PinType;
+        var color = BlueprintGraphColors.PinColor(type);
+        var connected = pin.IsConnected || pin.LinkedTo.Count > 0;
+
+        SKPath shape = null, second = null;
+        var forceFill = false;
+        if (type.PinCategory == PinType.exec) shape = ExecConnector;
+        else if (type.PinCategory == PinType.Delegate) shape = DelegateConnector;
+        else
+        {
+            shape = type.ContainerType switch
+            {
+                EPinContainerType.Array => ArrayConnector,
+                EPinContainerType.Set => SetConnector,
+                EPinContainerType.Map => MapKeyConnector,
+                _ => null,
+            };
+            forceFill = shape != null;
+            if (type.ContainerType == EPinContainerType.Map) second = MapValueConnector;
+        }
+
+        fill.Shader = null;
+        if (shape != null)
+        {
+            canvas.Save();
+            canvas.Translate(x - 6, y - 7);
+            if (connected || forceFill)
+            {
+                fill.Color = color;
+                canvas.DrawPath(shape, fill);
+            }
+            else
+            {
+                stroke.Color = color;
+                stroke.StrokeWidth = 1.5f;
+                canvas.DrawPath(shape, stroke);
+            }
+            if (second != null)
+            {
+                fill.Color = BlueprintGraphColors.PinColor(type.PinSubCategory);
+                canvas.DrawPath(second, fill);
+            }
+            canvas.Restore();
+        }
+        else if (type.IsReference)
+        {
+            // By-reference pins are diamonds in the editor.
+            using var diamond = new SKPath();
+            diamond.MoveTo(x, y - 6); diamond.LineTo(x + 6, y); diamond.LineTo(x, y + 6); diamond.LineTo(x - 6, y); diamond.Close();
+            if (connected) { fill.Color = color; canvas.DrawPath(diamond, fill); }
+            else { stroke.Color = color; stroke.StrokeWidth = 1.5f; canvas.DrawPath(diamond, stroke); }
+        }
+        else if (connected)
+        {
+            fill.Color = color;
+            canvas.DrawCircle(x, y, 6f, fill);
+        }
+        else
+        {
+            stroke.Color = color;
+            stroke.StrokeWidth = 1.5f;
+            canvas.DrawCircle(x, y, 5.25f, stroke);
+        }
+
+        if (!showText) return;
+
+        var nameRight = pin.IsOutput ? node.Right - 35 : node.X + 35;
+        var nameWidth = 0f;
+        if (!pin.IsNameHidden && !string.IsNullOrEmpty(pin.PinFriendlyName))
+        {
+            text.TextAlign = pin.IsOutput ? SKTextAlign.Right : SKTextAlign.Left;
+            canvas.DrawText(pin.PinFriendlyName, nameRight, y + 4f, text);
+            nameWidth = text.MeasureText(pin.PinFriendlyName);
+            text.TextAlign = SKTextAlign.Left;
+        }
+
+        // Default value box for unconnected data inputs.
+        if (pin.IsInput && !connected && type.PinCategory != PinType.exec && !string.IsNullOrEmpty(pin.Value))
+        {
+            var value = Display(pin.Value);
+            var left = node.X + 35 + nameWidth + 5;
+            var width = Math.Clamp(text.MeasureText(value), 30f, 400f) + 10f;
+            var box = SKRect.Create(left, y - 10, Math.Min(width, Math.Max(20f, node.Right - 8 - left)), 20);
+            fill.Color = ValueBox;
+            canvas.DrawRoundRect(box, 4, 4, fill);
+            stroke.Color = ValueBorder;
+            stroke.StrokeWidth = 1f;
+            canvas.DrawRoundRect(box, 4, 4, stroke);
+            canvas.DrawText(Clip(value, box.Width - 10, text), box.Left + 5, y + 4f, text);
+        }
+    }
+
+    /// <summary>One-line, escaped, at most 55 characters (longer values get "...").</summary>
+    private static string Display(string value)
+    {
+        var s = value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+        return s.Length > 55 ? s[..55] + "..." : s;
+    }
+
+    private static string Clip(string s, float maxWidth, SKPaint paint)
+    {
+        if (string.IsNullOrEmpty(s) || maxWidth <= 0 || paint.MeasureText(s) <= maxWidth) return s ?? string.Empty;
+        var lo = 0;
+        var hi = s.Length;
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            if (paint.MeasureText(s.AsSpan(0, mid)) + paint.MeasureText("…") <= maxWidth) lo = mid; else hi = mid - 1;
+        }
+        return s[..lo] + "…";
+    }
+
+    private static SKColor Shade(SKColor c, float f) => new((byte) (c.Red * f), (byte) (c.Green * f), (byte) (c.Blue * f), c.Alpha);
+}

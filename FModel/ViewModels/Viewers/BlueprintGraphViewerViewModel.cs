@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using CUE4Parse.FileProvider.Objects;
+using CUE4Parse.UE4.Assets;
+using FModel.Services;
+using FModel.Settings;
+using FModel.Viewers.BlueprintGraph;
+using FModel.Viewers.Core;
+using Serilog;
+using UEBlueprintGraphViewer;
+using UEBlueprintGraphViewer.Nodes;
+
+namespace FModel.ViewModels.Viewers;
+
+/// <summary>
+/// Blueprint graph of one package, decompiled from its script bytecode with UEBlueprintGraphViewer's decompiler.
+/// One page (event graph or function) at a time; results are cached per page. Every failure ends up in
+/// <see cref="ErrorMessage"/>: the decompiler runs isolated (<see cref="BlueprintDecompiler"/>) and can't take FModel down.
+/// </summary>
+public class BlueprintGraphViewerViewModel : ViewerViewModel
+{
+    private readonly BlueprintGraphScene _scene = new();
+    private readonly Dictionary<BlueprintPage, BlueprintPageResult> _results = new();
+    private readonly GameFile _entry;
+    private BlueprintDocument _document;
+    private JmapData _jmap;
+    private int _generation;
+
+    public override string Title => "Blueprint";
+    public override IViewerScene Scene => _scene;
+    public BlueprintGraphScene GraphScene => _scene;
+
+    public string PackageName { get; }
+
+    private IReadOnlyList<BlueprintPage> _pages = [];
+    public IReadOnlyList<BlueprintPage> Pages
+    {
+        get => _pages;
+        private set
+        {
+            if (SetProperty(ref _pages, value)) RaisePropertyChanged(nameof(HasPages));
+        }
+    }
+
+    public bool HasPages => _pages.Count > 0;
+
+    private BlueprintPage _selectedPage;
+    public BlueprintPage SelectedPage
+    {
+        get => _selectedPage;
+        set
+        {
+            if (!SetProperty(ref _selectedPage, value) || value == null) return;
+            ShowPage(value);
+        }
+    }
+
+    private string _status;
+    public string Status
+    {
+        get => _status;
+        private set => SetProperty(ref _status, value);
+    }
+
+    private bool _isBusy;
+    public bool IsBusy
+    {
+        get => _isBusy;
+        private set => SetProperty(ref _isBusy, value);
+    }
+
+    private string _errorMessage;
+    /// <summary>Why nothing (or not everything) is shown; null hides the banner.</summary>
+    public string ErrorMessage
+    {
+        get => _errorMessage;
+        private set => SetProperty(ref _errorMessage, value);
+    }
+
+    private bool _canEnableScriptData;
+    /// <summary>The error is "bytecode isn't loaded": the banner offers to turn on Serialize Script Bytecode.</summary>
+    public bool CanEnableScriptData
+    {
+        get => _canEnableScriptData;
+        private set => SetProperty(ref _canEnableScriptData, value);
+    }
+
+    private string _problemsMessage;
+    /// <summary>Decompiler warnings for the current page, summarized; null hides the banner.</summary>
+    public string ProblemsMessage
+    {
+        get => _problemsMessage;
+        private set => SetProperty(ref _problemsMessage, value);
+    }
+
+    private string _problemsDetail;
+    /// <summary>All warnings of the current page, one per line (banner tooltip / copy).</summary>
+    public string ProblemsDetail
+    {
+        get => _problemsDetail;
+        private set => SetProperty(ref _problemsDetail, value);
+    }
+
+    public BlueprintGraphViewerViewModel(GameFile entry)
+    {
+        _entry = entry;
+        PackageName = entry.NameWithoutExtension;
+        Load();
+    }
+
+    /// <summary>Turns on Settings → Serialize Script Bytecode (saved) and reloads the package.</summary>
+    public void EnableScriptData()
+    {
+        UserSettings.Default.ReadScriptData = true;
+        ApplicationService.ApplicationView.CUE4Parse.Provider.ReadScriptData = true;
+        Load();
+    }
+
+    public void Reload() => Load();
+
+    private void Load()
+    {
+        var generation = ++_generation;
+        _results.Clear();
+        _document = null;
+        _scene.SetGraph(null);
+        Pages = [];
+        _selectedPage = null;
+        RaisePropertyChanged(nameof(SelectedPage));
+        ErrorMessage = null;
+        ProblemsMessage = null;
+        CanEnableScriptData = false;
+        IsBusy = true;
+        Status = "Loading Blueprint…";
+
+        var cue4Parse = ApplicationService.ApplicationView.CUE4Parse;
+        var provider = cue4Parse.Provider;
+        var mappingPath = cue4Parse.AppliedLocalMappingPath;
+        var entry = _entry;
+
+        Task.Run(() =>
+        {
+            if (!provider.ReadScriptData)
+                throw new ScriptDataDisabledException();
+
+            var jmap = BlueprintDecompiler.GetJmap(mappingPath, out var jmapTime);
+            if (jmapTime > TimeSpan.Zero) Log.Information("Blueprint graph: loaded jmap {Path} in {Elapsed} ms", mappingPath, (long) jmapTime.TotalMilliseconds);
+
+            var package = BlueprintDecompiler.Isolated(() => provider.LoadPackage(entry), BlueprintDecompiler.DefaultTimeout, out var error, out var exception);
+            if (package == null)
+                throw new BlueprintGraphException($"Couldn't load the package ({error ?? "no package"})", exception);
+
+            return (jmap, document: BlueprintDecompiler.Open(package, entry.NameWithoutExtension));
+        }).ContinueWith(task => Application.Current.Dispatcher.Invoke(() =>
+        {
+            if (generation != _generation) return;
+            IsBusy = false;
+
+            if (task.IsFaulted)
+            {
+                var error = task.Exception?.GetBaseException();
+                CanEnableScriptData = error is ScriptDataDisabledException;
+                if (error is BlueprintGraphException or ScriptDataDisabledException)
+                    Log.Warning("Blueprint graph: {Package}: {Message}", entry.Path, error.Message);
+                else
+                    Log.Error(error, "Blueprint graph failed for {Package}", entry.Path);
+                ErrorMessage = error?.Message ?? "Couldn't open the Blueprint.";
+                Status = null;
+                return;
+            }
+
+            (_jmap, _document) = task.Result;
+            Pages = _document.Pages;
+            SelectedPage = _document.Pages[0];
+        }), TaskScheduler.Default);
+    }
+
+    private void ShowPage(BlueprintPage page)
+    {
+        if (_document == null) return;
+        if (_results.TryGetValue(page, out var cached))
+        {
+            Apply(page, cached, fit: true);
+            return;
+        }
+
+        var generation = _generation;
+        var document = _document;
+        var jmap = _jmap;
+        IsBusy = true;
+        Status = $"Decompiling {page}…";
+
+        // Decompile never throws; the Task wrapper is just to stay off the UI thread.
+        Task.Run(() => BlueprintDecompiler.Decompile(document, page, jmap)).ContinueWith(task => Application.Current.Dispatcher.Invoke(() =>
+        {
+            if (generation != _generation) return;
+            var result = task.IsFaulted
+                ? new BlueprintPageResult { Error = task.Exception?.GetBaseException().Message ?? "failed", Exception = task.Exception?.GetBaseException() }
+                : task.Result;
+            _results[page] = result;
+            if (!ReferenceEquals(_selectedPage, page)) return;
+            IsBusy = false;
+            Apply(page, result, fit: true);
+        }), TaskScheduler.Default);
+    }
+
+    private void Apply(BlueprintPage page, BlueprintPageResult result, bool fit)
+    {
+        IsBusy = false;
+        if (result.Error != null)
+        {
+            if (result.Exception != null) Log.Error(result.Exception, "Blueprint graph: decompiling {Package}.{Page} failed", _entry.Path, page.Name);
+            else Log.Warning("Blueprint graph: decompiling {Package}.{Page} failed: {Error}", _entry.Path, page.Name, result.Error);
+            _scene.SetGraph(null);
+            ErrorMessage = $"Couldn't decompile {page}: {result.Error}";
+            ProblemsMessage = null;
+            Status = null;
+            return;
+        }
+
+        ErrorMessage = null;
+        _scene.SetGraph(result.Graph);
+        if (fit) View.RequestFit();
+
+        var problems = result.Problems;
+        if (problems.Count > 0)
+        {
+            var critical = problems.Count(p => p.IsCritical);
+            ProblemsMessage = (critical > 0 ? $"{critical} error{(critical == 1 ? "" : "s")}" : $"{problems.Count} warning{(problems.Count == 1 ? "" : "s")}") +
+                              $" while decompiling: {problems[0].Message}" + (problems.Count > 1 ? $" (+{problems.Count - 1} more, hover for all)" : "");
+            ProblemsDetail = string.Join(Environment.NewLine, problems.Select(p => (p.IsCritical ? "error: " : "warning: ") + p.Message));
+        }
+        else
+        {
+            ProblemsMessage = null;
+            ProblemsDetail = null;
+        }
+
+        Status = $"{_scene.NodeCount} node{(_scene.NodeCount == 1 ? "" : "s")} · {_scene.WireCount} wire{(_scene.WireCount == 1 ? "" : "s")} · " +
+                 $"decompiled in {result.DecompileTime.TotalMilliseconds:0} ms, layout {result.LayoutTime.TotalMilliseconds:0} ms";
+    }
+
+    /// <summary>Text for the node under the pointer: its title and class, for the status tooltip.</summary>
+    public static string Describe(BPNode node) => node == null ? null : $"{node.Name}  ({node.NodeType}{(node.Pure ? ", pure" : "")})";
+
+    private sealed class ScriptDataDisabledException() : Exception(
+        "Blueprint bytecode isn't loaded: turn on Settings → Serialize Script Bytecode, then reopen the package.");
+}

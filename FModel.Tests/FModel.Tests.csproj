@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CUE4Parse\CUE4Parse\CUE4Parse.csproj" />
+    <ProjectReference Include="..\UEBlueprintGraphViewer\UEBlueprintGraphViewer.Core\UEBlueprintGraphViewer.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

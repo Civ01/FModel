@@ -112,6 +112,8 @@ public class CUE4ParseViewModel : ViewModel
 
     private static readonly HttpClient _chunkClient = ManifestParseOptions.CreateDefaultClient();
     private string _appliedLocalMappingPath;
+    /// <summary>Local mappings file (.usmap/.jmap) currently applied, or null when mappings came from an endpoint or none.</summary>
+    public string AppliedLocalMappingPath => _appliedLocalMappingPath;
 
     public AbstractVfsFileProvider Provider { get; }
     public GameDirectoryViewModel GameDirectory { get; }
@@ -1738,6 +1740,14 @@ public class CUE4ParseViewModel : ViewModel
         Extract(cancellationToken, entry, true);
         var tab = TabControl.SelectedTab;
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new RefGraphViewerViewModel(entry)));
+    }
+
+    /// <summary>Opens <paramref name="entry"/> in a new tab and shows its Blueprint graph under the JSON.</summary>
+    public void ShowBlueprintGraph(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new BlueprintGraphViewerViewModel(entry)));
     }
 
     public bool Decompile(GameFile entry, bool AddTab = true)

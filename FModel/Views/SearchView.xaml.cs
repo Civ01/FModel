@@ -73,6 +73,16 @@ public partial class SearchView
         await _threadWorkerView.Begin(_ => _applicationView.CUE4Parse.FindReferences(entry));
     }
 
+    private async void OnShowBlueprintGraph(object sender, RoutedEventArgs e)
+    {
+        if (CurrentListView?.SelectedItem is not GameFile entry)
+            return;
+
+        WindowState = WindowState.Minimized;
+        await _threadWorkerView.Begin(cancellationToken => _applicationView.CUE4Parse.ShowBlueprintGraph(cancellationToken, entry));
+        MainWindow.Instance.Activate();
+    }
+
     private async void OnShowRefGraph(object sender, RoutedEventArgs e)
     {
         if (CurrentListView?.SelectedItem is not GameFile entry)

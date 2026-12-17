@@ -4,5 +4,6 @@
   <Project Path="../CUE4Parse/CUE4Parse/CUE4Parse.csproj" />
   <Project Path="../Snooper/Editor/Editor.csproj" />
   <Project Path="../Snooper/Snooper/Snooper.csproj" />
+  <Project Path="../UEBlueprintGraphViewer/UEBlueprintGraphViewer.Core/UEBlueprintGraphViewer.Core.csproj" />
   <Project Path="FModel.csproj" />
 </Solution>
