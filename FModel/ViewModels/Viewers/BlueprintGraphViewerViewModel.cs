@@ -148,7 +148,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         try
         {
             var game = ApplicationService.ApplicationView.CUE4Parse.Provider.Versions.Game;
-            var context = _document.ClipboardContext(_selectedPage, new BlueprintClipboardFormat(game));
+            var context = _document.ClipboardContext(_selectedPage, new BlueprintClipboardFormat(game), _jmap);
             var result = BlueprintClipboardExporter.Export(nodes, context);
             if (result.NodeCount == 0)
             {

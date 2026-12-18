@@ -257,11 +257,12 @@ public class BlueprintClipboardTests
         Assert.Contains("Begin Object Class=/Script/BlueprintGraph.K2Node_CustomEvent Name=\"K2Node_CustomEvent_0\" ExportPath=\"/Script/BlueprintGraph.K2Node_CustomEvent'/Game/Test/BP_Test.BP_Test:EventGraph.K2Node_CustomEvent_0'\"", text);
         Assert.Contains("CustomFunctionName=\"OnPing\"", text);
         Assert.Contains("FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.KismetSystemLibrary'\",MemberName=\"PrintString\")", text);
-        Assert.Contains("PinName=\"self\",PinType.PinCategory=\"object\",PinType.PinSubCategory=\"\",PinType.PinSubCategoryObject=\"/Script/CoreUObject.Class'/Script/Engine.KismetSystemLibrary'\"", text);
+        Assert.Contains("PinName=\"self\",PinFriendlyName=NSLOCTEXT(\"K2Node\", \"Target\", \"Target\"),PinType.PinCategory=\"object\",PinType.PinSubCategory=\"\",PinType.PinSubCategoryObject=\"/Script/CoreUObject.Class'/Script/Engine.KismetSystemLibrary'\"", text);
         Assert.Contains("DefaultObject=\"/Script/Engine.Default__KismetSystemLibrary\"", text);
         Assert.Contains("DefaultValue=\"say \\\"hi\\\"\\nnow\"", text);
         Assert.Contains("PinType.PinCategory=\"real\",PinType.PinSubCategory=\"float\"", text);
         Assert.Contains("PinType.bSerializeAsSinglePrecisionFloat=False", text);
+        Assert.Contains("DefaultValue=\"2.000000\"", text); // editor style: 6 decimals
         Assert.Contains("NodePosY=0", text); // 7 snaps to the 16 px grid
         Assert.Equal(1, clip.LinkCount);  // the link to the skipped Branch is dropped
         Assert.EndsWith("End Object\r\n", text);
@@ -288,6 +289,17 @@ public class BlueprintClipboardTests
         Assert.Contains("EventReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.Actor'\",MemberName=\"ReceiveBeginPlay\")", text);
         Assert.Contains("bOverrideFunction=True", text);
         Assert.Contains("PinName=\"then\",Direction=\"EGPD_Output\"", text);
+    }
+
+    [Theory]
+    [InlineData("/Script/CoreUObject.Vector", "(X=1.000 Y=2.300 Z=-4.000)", "1.000000,2.300000,-4.000000")]
+    [InlineData("/Script/CoreUObject.Rotator", "(P=0 Y=90 R=0)", "0.000000,90.000000,0.000000")]
+    [InlineData("/Script/CoreUObject.LinearColor", "(R=0.216667; G=0; B=0.03504; A=1)", "(R=0.216667,G=0.000000,B=0.035040,A=1.000000)")]
+    [InlineData("/Script/InputCore.Key", "(KeyName=Tilde)", "Tilde")]
+    [InlineData("/Script/CoreUObject.Transform", "(Rotation=(X=0 Y=0 Z=0 W=1) Translation=(X=1 Y=2 Z=3))", "(Rotation=(X=0 Y=0 Z=0 W=1) Translation=(X=1 Y=2 Z=3))")]
+    public void StructDefaults_UseEditorText(string type, string value, string expected)
+    {
+        Assert.Equal(expected, BlueprintClipboardExporter.StructDefault(type, value));
     }
 
     [Fact]
@@ -444,7 +456,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 if (result.Problems.Count > 0) warnings++; else clean++;
 
                 // UE clipboard text for the whole page: must be well-formed and self-consistent.
-                var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game)));
+                var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
                 BlueprintClipboardCheck.Validate(clip);
                 copiedNodes += clip.NodeCount;
                 copiedLinks += clip.LinkCount;

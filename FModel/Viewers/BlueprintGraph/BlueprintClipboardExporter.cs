@@ -56,6 +56,9 @@ public sealed record BlueprintClipboardContext
     /// </summary>
     public Func<string, string> OverriddenFunction { get; init; } = _ => null;
 
+    /// <summary>This Blueprint's class and its ancestors: a function or variable owned by one of them, used without a target, is "self".</summary>
+    public IReadOnlySet<string> SelfClasses { get; init; } = new HashSet<string>();
+
     public string AssetName => PackagePath[(PackagePath.LastIndexOf('/') + 1)..];
     public string ObjectPath => $"{PackagePath}.{AssetName}";
     public string GeneratedClassPath => $"{ObjectPath}_C";
@@ -153,7 +156,7 @@ public static class BlueprintClipboardExporter
                 var linked = linkMap.GetValueOrDefault(pin) ?? [];
                 links += linked.Count;
                 sb.Append(Indent).Append("CustomProperties Pin ")
-                    .Append(PinText(pin, writer.PinName(pin), pinIds[pin], linked.Select(l => $"{names[l.ParentNode]} {pinIds[l]}"), format, writer.SelfClass))
+                    .Append(PinText(pin, writer.PinName(pin), pinIds[pin], linked.Select(l => $"{names[l.ParentNode]} {pinIds[l]}"), format, writer))
                     .Append("\r\n");
             }
 
@@ -181,14 +184,16 @@ public static class BlueprintClipboardExporter
         return Convert.ToHexString(hash);
     }
 
-    private static string PinText(GraphPin pin, string name, string id, IEnumerable<string> links, BlueprintClipboardFormat format, string selfClass)
+    private static string PinText(GraphPin pin, string name, string id, IEnumerable<string> links, BlueprintClipboardFormat format, NodeWriter writer)
     {
+        var selfClass = writer.SelfClass;
         var t = pin.PinType;
         var sb = new StringBuilder("(");
         void Prop(string key, string value) => sb.Append(key).Append('=').Append(value).Append(',');
 
         Prop("PinId", id);
-        Prop("PinName", Quote(name));
+        if (!string.IsNullOrEmpty(name)) Prop("PinName", Quote(name)); // unnamed pins (FlipFlop's input) have no PinName
+        if (IsSelfPin(pin, name)) Prop("PinFriendlyName", "NSLOCTEXT(\"K2Node\", \"Target\", \"Target\")");
         if (pin.IsOutput) Prop("Direction", Quote("EGPD_Output"));
 
         var (category, subCategory, subObject) = Category(t.PinCategory, t.PinSubCategoryObject, format);
@@ -198,6 +203,10 @@ public static class BlueprintClipboardExporter
             // The target ("self") pin is typed as the class that owns the function/variable; for static library
             // calls it is hidden and defaults to the library's class default object.
             (category, subCategory, subObject) = string.IsNullOrEmpty(selfClass) ? ("object", "self", null) : ("object", "", selfClass);
+        }
+        else if (category == "wildcard" && writer.ResolvedWildcard is { } resolved)
+        {
+            (category, subCategory, subObject) = resolved;
         }
         Prop("PinType.PinCategory", Quote(category));
         Prop("PinType.PinSubCategory", Quote(subCategory));
@@ -226,8 +235,17 @@ public static class BlueprintClipboardExporter
         {
             switch (category)
             {
+                case "struct":
+                    Prop("DefaultValue", Quote(StructDefault(subObject, pin.Value)));
+                    break;
                 case "object" or "class" or "softobject" or "softclass" or "interface":
-                    if (pin.Value != None) Prop("DefaultObject", Quote(pin.Value));
+                    // Only real object paths: "self" and bare class names aren't something the editor can load.
+                    if (pin.Value != None && pin.Value.StartsWith('/')) Prop("DefaultObject", Quote(pin.Value));
+                    break;
+                case "real":
+                    Prop("DefaultValue", Quote(double.TryParse(pin.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+                        ? (subCategory == "float" ? ((float) real).ToString("F6", CultureInfo.InvariantCulture) : real.ToString("F6", CultureInfo.InvariantCulture))
+                        : pin.Value));
                     break;
                 case "text":
                     Prop("DefaultTextValue", $"INVTEXT({Quote(pin.Value)})");
@@ -252,6 +270,35 @@ public static class BlueprintClipboardExporter
     }
 
     private static bool IsSelfPin(GraphPin pin, string name) => !pin.IsOutput && name == "self";
+
+    private static readonly System.Text.RegularExpressions.Regex StructField = new(@"(\w+)=([^\s;,)]+)");
+
+    /// <summary>
+    /// Struct pin defaults in the editor's text: the decompiler gives "(X=1.000 Y=2.000 Z=3.000)", the editor wants
+    /// "1.000000,2.000000,3.000000" for vectors, "pitch,yaw,roll" for rotators, "(R=…,G=…,B=…,A=…)" for linear colors and
+    /// the bare key name for FKey. Other structs pass through.
+    /// </summary>
+    internal static string StructDefault(string structPath, string value)
+    {
+        // Nested structs (Transform's Rotation/Translation) repeat field names: the first one wins, and only the simple
+        // structs below are rewritten anyway.
+        var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (System.Text.RegularExpressions.Match m in StructField.Matches(value))
+            fields.TryAdd(m.Groups[1].Value, m.Groups[2].Value);
+        string F(string key) => double.TryParse(fields.GetValueOrDefault(key, "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+            ? d.ToString("F6", CultureInfo.InvariantCulture) : "0.000000";
+        var name = structPath?[(structPath.LastIndexOf('.') + 1)..];
+        return name switch
+        {
+            "Vector" when fields.ContainsKey("X") => $"{F("X")},{F("Y")},{F("Z")}",
+            "Vector2D" when fields.ContainsKey("X") => $"(X={F("X")},Y={F("Y")})",
+            "Rotator" when fields.ContainsKey("P") || fields.ContainsKey("Pitch") =>
+                fields.ContainsKey("P") ? $"{F("P")},{F("Y")},{F("R")}" : $"{F("Pitch")},{F("Yaw")},{F("Roll")}",
+            "LinearColor" when fields.ContainsKey("R") => $"(R={F("R")},G={F("G")},B={F("B")},A={F("A")})",
+            "Key" when fields.TryGetValue("KeyName", out var key) => key,
+            _ => value,
+        };
+    }
 
     /// <summary>K2 pin category, sub-category and sub-category object (path) for a decompiler pin type.</summary>
     internal static (string Category, string SubCategory, string SubObject) Category(PinType type, string subObject, BlueprintClipboardFormat format)
@@ -343,6 +390,9 @@ public static class BlueprintClipboardExporter
         /// <summary>Class the target ("self") pin is typed as: the function's or variable's owner.</summary>
         public string SelfClass { get; init; }
 
+        /// <summary>Type that replaces wildcard pins (macros whose wildcards the editor resolved from a connection).</summary>
+        public (string Category, string SubCategory, string SubObject)? ResolvedWildcard { get; init; }
+
         private static string DefaultPinName(GraphPin pin) => pin.PinName switch
         {
             "Target" when !pin.IsOutput && pin.PinType.PinCategory is PinType.Object or PinType.Interface or PinType.Class => "self",
@@ -358,17 +408,44 @@ public static class BlueprintClipboardExporter
                     // The node title is the operator symbol; the math function (e.g. Add_VectorVector) is kept separately.
                     if (string.IsNullOrEmpty(op.FunctionName)) return null;
                     var opOwner = string.IsNullOrEmpty(op.OuterName) ? "/Script/Engine.KismetMathLibrary" : op.OuterName;
+                    // Add/Multiply/… are commutative-associative nodes in every version (also what 4.27 graphs keep after an
+                    // upgrade); the rest are promotable operators from 5.0, plain calls before.
+                    var opCommutative = CommutativeOperators.Contains(op.FunctionName);
                     return new NodeWriter
                     {
-                        ClassName = format.PromotableOperator ? "K2Node_PromotableOperator" : "K2Node_CallFunction",
-                        Properties = () => [$"FunctionReference=(MemberParent={ObjectRef(ClassOfClass(opOwner), opOwner, format)},MemberName={Quote(op.FunctionName)})"],
+                        ClassName = opCommutative ? "K2Node_CommutativeAssociativeBinaryOperator"
+                            : format.PromotableOperator ? "K2Node_PromotableOperator" : "K2Node_CallFunction",
+                        Properties = () =>
+                        {
+                            var props = new List<string>();
+                            var extra = op.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
+                            if (opCommutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
+                            props.Add("bDefaultsToPureFunc=True");
+                            props.Add($"FunctionReference=(MemberParent={ObjectRef(ClassOfClass(opOwner), opOwner, format)},MemberName={Quote(op.FunctionName)})");
+                            return props;
+                        },
                     };
 
                 case K2Node_CallFunction call:
+                    // A call on self: the function belongs to this class or a parent, and the target pin (if any) isn't
+                    // wired to another object. Static library calls have their own owner and are never "self".
+                    var targetPin = call.Input.FirstOrDefault(p => p.PinName is "Target" or "self");
+                    var onSelf = (context.SelfClasses.Contains(call.OuterName ?? "") || string.IsNullOrEmpty(call.OuterName))
+                                 && (targetPin == null || targetPin.LinkedTo.Count == 0 && targetPin.Value is null or "" or "self");
+                    var commutative = CommutativeOperators.Contains(call.FunctionName);
                     return new NodeWriter
                     {
-                        ClassName = node is K2Node_CallArrayFunction ? "K2Node_CallArrayFunction" : "K2Node_CallFunction",
-                        Properties = () => [$"FunctionReference={MemberReference(call.OuterName, call.FunctionName, context)}"],
+                        ClassName = commutative ? "K2Node_CommutativeAssociativeBinaryOperator"
+                            : node is K2Node_CallArrayFunction ? "K2Node_CallArrayFunction" : "K2Node_CallFunction",
+                        Properties = () =>
+                        {
+                            var props = new List<string>();
+                            var extra = call.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
+                            if (commutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
+                            if (call.Pure) props.Add("bDefaultsToPureFunc=True");
+                            props.Add($"FunctionReference={(onSelf ? $"(MemberName={Quote(call.FunctionName)},bSelfContext=True)" : MemberReference(call.OuterName, call.FunctionName, context))}");
+                            return props;
+                        },
                         SelfClass = string.IsNullOrEmpty(call.OuterName) ? null : call.OuterName,
                     };
 
@@ -441,7 +518,12 @@ public static class BlueprintClipboardExporter
                     return new NodeWriter { ClassName = "K2Node_IfThenElse" };
 
                 case K2Node_ExecutionSequence:
-                    return new NodeWriter { ClassName = "K2Node_ExecutionSequence" };
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_ExecutionSequence",
+                        // "Then 0" → then_0
+                        PinName = pin => pin.IsOutput && pin.PinName.StartsWith("Then ", StringComparison.OrdinalIgnoreCase) ? $"then_{pin.PinName[5..]}" : DefaultPinName(pin),
+                    };
 
                 case K2Node_ClassDynamicCast classCast:
                     return Cast("K2Node_ClassDynamicCast", classCast, classCast.ExecPin == null);
@@ -453,13 +535,33 @@ public static class BlueprintClipboardExporter
                     var graph = StandardMacroGraph(macro.Name);
                     if (graph == null) return null;
                     const string macros = "/Engine/EditorBlueprintResources/StandardMacros.StandardMacros";
+                    var known = StandardMacros.GetValueOrDefault(graph);
+                    // Wildcards (ForEachLoop's element) take the type of the connected array.
+                    var arrayPin = macro.Input.FirstOrDefault(p => p.PinType.ContainerType == EPinContainerType.Array && p.PinType.PinCategory != PinType.Wildcard);
+                    (string, string, string)? wildcard = arrayPin == null ? null : Category(arrayPin.PinType.PinCategory, arrayPin.PinType.PinSubCategoryObject, format);
                     return new NodeWriter
                     {
                         ClassName = "K2Node_MacroInstance",
                         Properties = () =>
-                        [
-                            $"MacroGraphReference=(MacroGraph={ObjectRef("/Script/Engine.EdGraph", $"{macros}:{graph}", format)},GraphBlueprint={ObjectRef("/Script/Engine.Blueprint", macros, format)})",
-                        ],
+                        {
+                            var guid = known.Guid == null ? "" : $",GraphGuid={known.Guid}";
+                            var props = new List<string>
+                            {
+                                $"MacroGraphReference=(MacroGraph={ObjectRef("/Script/Engine.EdGraph", $"{macros}:{graph}", format)},GraphBlueprint={ObjectRef("/Script/Engine.Blueprint", macros, format)}{guid})",
+                            };
+                            if (wildcard is var (wc, _, wo))
+                                props.Add($"ResolvedWildcardType=(PinCategory={Quote(wc)}{(wo == null ? "" : $",PinSubCategoryObject={ObjectRef(TypeClassOf(wc, wo), wo, format)}")},ContainerType=Array)");
+                            return props;
+                        },
+                        // The editor's names by position (the decompiler's are display names: "Loop Body" → LoopBody).
+                        PinName = pin =>
+                        {
+                            var names = pin.IsOutput ? known.Outputs : known.Inputs;
+                            var list = pin.IsOutput ? macro.Output : macro.Input;
+                            var index = list.IndexOf(pin);
+                            return names != null && names.Length == list.Count && index >= 0 ? names[index] : pin.PinName.Replace(" ", "");
+                        },
+                        ResolvedWildcard = wildcard,
                     };
 
                 default:
@@ -478,8 +580,10 @@ public static class BlueprintClipboardExporter
                     Properties = () => pure
                         ? [$"TargetType={ObjectRef(ClassOfClass(path), path, format)}", "bIsPureCast=True"]
                         : [$"TargetType={ObjectRef(ClassOfClass(path), path, format)}"],
-                    // Output is "As <Class>" in the editor (UEdGraphSchema_K2::PN_CastedValuePrefix + display name).
-                    PinName = pin => pin == cast.AsObjectPin ? $"As {display}" : pin == cast.ObjectPin ? "Object" : DefaultPinName(pin),
+                    // Output is "As<Class>" (the display name with its spaces removed); the class cast's input is "Class".
+                    PinName = pin => pin == cast.AsObjectPin ? $"As{display.Replace(" ", "")}"
+                        : pin == cast.ObjectPin ? (cls == "K2Node_ClassDynamicCast" ? "Class" : "Object")
+                        : DefaultPinName(pin),
                 };
             }
         }
@@ -513,6 +617,9 @@ public static class BlueprintClipboardExporter
         private static string VariableReference(PropertyData property, bool self, BlueprintClipboardContext context)
         {
             var owner = property.Owner;
+            // A function's local variable: its owner is the function ("…Actor_C:MyFunction").
+            if (owner?.LastIndexOf(':') is > 0 and var colon)
+                return $"(MemberScope={Quote(owner[(colon + 1)..])},MemberName={Quote(property.Name)})";
             if (self && (string.IsNullOrEmpty(owner) || owner == context.GeneratedClassPath))
                 return $"(MemberName={Quote(property.Name)},bSelfContext=True)";
             var parent = $"MemberParent={ObjectRef(ClassOfClass(owner), owner, context.Format)}";
@@ -521,6 +628,37 @@ public static class BlueprintClipboardExporter
                 : $"({parent},MemberName={Quote(property.Name)})";
         }
     }
+
+    /// <summary>
+    /// Functions the editor places as <c>K2Node_CommutativeAssociativeBinaryOperator</c> (their UFUNCTION has the
+    /// <c>CommutativeAssociativeBinaryOperator</c> meta tag): A, B and optional extra inputs C, D, …
+    /// </summary>
+    internal static readonly HashSet<string> CommutativeOperators =
+    [
+        "Concat_StrStr", "Add_IntInt", "Add_Int64Int64", "Add_ByteByte", "Add_DoubleDouble", "Add_FloatFloat", "Add_VectorVector",
+        "Add_Vector2DVector2D", "Add_Vector4Vector4", "Add_LinearColorLinearColor", "Add_IntPointIntPoint",
+        "Multiply_IntInt", "Multiply_Int64Int64", "Multiply_ByteByte", "Multiply_DoubleDouble", "Multiply_FloatFloat",
+        "Multiply_VectorVector", "Multiply_Vector2DVector2D", "Multiply_LinearColorLinearColor",
+        "BooleanAND", "BooleanOR", "BooleanXOR", "And_IntInt", "Or_IntInt", "Xor_IntInt", "And_Int64Int64", "Or_Int64Int64", "Xor_Int64Int64",
+        "Max", "Min", "FMax", "FMin", "MaxInt64", "MinInt64", "BMax", "BMin",
+    ];
+
+    /// <summary>
+    /// The engine's standard macros: graph GUID (the same in 4.27 and 5.6) and pin names in order, from editor clipboard
+    /// samples. Inputs/outputs are null where no sample has shown them yet (names then fall back to the decompiler's,
+    /// spaces removed).
+    /// </summary>
+    internal static readonly Dictionary<string, (string Guid, string[] Inputs, string[] Outputs)> StandardMacros = new()
+    {
+        ["ForEachLoop"] = ("99DBFD5540A796041F72A5A9DA655026", ["Exec", "Array"], ["LoopBody", "Array Element", "Array Index", "Completed"]),
+        ["ForEachLoopWithBreak"] = ("F07560274C5742E391E84B8F394CFB36", ["Exec", "Array", "Break"], ["LoopBody", "Array Element", "Array Index", "Completed"]),
+        ["ForLoop"] = ("55C904AF4B45FE1761FB55A8DB9FB801", ["execute", "FirstIndex", "LastIndex"], ["LoopBody", "Index", "Completed"]),
+        ["WhileLoop"] = ("FA93B260444755CD702C21A123E9A987", ["execute", "Condition"], ["LoopBody", "Completed"]),
+        ["DoOnce"] = ("1281F54248A2ECB5B8B2C5B24AE6FDF4", ["execute", "Reset", "Start Closed"], ["Completed"]),
+        ["FlipFlop"] = ("BFFFAAE4434E166F549665AD1AA89B60", [""], ["A", "B", "IsA"]),
+        ["Gate"] = ("5FD0ADDB41B99E726A411F8E87B5F37C", ["Enter", "Open", "Close", "Toggle", "bStartClosed"], ["Exit"]),
+        ["IsValid"] = ("64422BCD430703FF5CAEA8B79A32AA65", ["exec", "InputObject"], ["Is Valid", "Is Not Valid"]),
+    };
 
     /// <summary>
     /// Graph name in <c>/Engine/EditorBlueprintResources/StandardMacros</c> for a decompiler macro title, or null if the

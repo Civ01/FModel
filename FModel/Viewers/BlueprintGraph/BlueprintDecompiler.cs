@@ -38,13 +38,27 @@ public sealed class BlueprintDocument
     public IReadOnlyDictionary<string, string> OverriddenFunctions { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Settings for copying nodes of <paramref name="page"/> to the editor's clipboard format.</summary>
-    public BlueprintClipboardContext ClipboardContext(BlueprintPage page, BlueprintClipboardFormat format) => new()
+    /// <param name="jmap">Used to walk native parent classes, so calls to inherited functions on self are recognised.</param>
+    public BlueprintClipboardContext ClipboardContext(BlueprintPage page, BlueprintClipboardFormat format, JmapData jmap = null)
     {
-        PackagePath = PackagePath ?? $"/Game/{ClassName}",
-        GraphName = page.Kind == BlueprintPageKind.EventGraph ? "EventGraph" : page.Name,
-        Format = format,
-        OverriddenFunction = name => OverriddenFunctions.GetValueOrDefault(name),
-    };
+        var selfClasses = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Asset?.GeneratedClass != null) selfClasses.Add(Asset.GeneratedClass.GetPathName());
+        var parent = Asset?.SuperStruct;
+        for (var guard = 0; !string.IsNullOrEmpty(parent) && parent != "None" && guard < 64; guard++)
+        {
+            if (!selfClasses.Add(parent)) break;
+            parent = jmap?.GetObjectData(parent)?.SuperStruct?.Name;
+        }
+
+        return new BlueprintClipboardContext
+        {
+            PackagePath = PackagePath ?? $"/Game/{ClassName}",
+            GraphName = page.Kind == BlueprintPageKind.EventGraph ? "EventGraph" : page.Name,
+            Format = format,
+            OverriddenFunction = name => OverriddenFunctions.GetValueOrDefault(name),
+            SelfClasses = selfClasses,
+        };
+    }
 }
 
 public sealed record BlueprintProblem(string Message, bool IsCritical);
