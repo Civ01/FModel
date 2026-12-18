@@ -74,17 +74,18 @@ its own new, empty folder.
   dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
   ```
   `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
-- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v4,
-  upload `*-BP_tests_v4.7z`) are in `/home/claude/samples/v4/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
+- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v5,
+  upload `*-BP_tests_v5.7z`) are in `/home/claude/samples/v5/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
   `/Game/Mods/UEGraphExport/Actor` + `jmap/` (4.27 `Sandfox.jmap`, 5.6 `TheIsle_Client.jmap`). Writes
   `TestResults/bp-samples/<version>/report.txt` (matched nodes, every property/pin difference) and our export per graph
   (`ours.<graph>.txt`); `BPSAMPLES_DUMPGRAPH=1` also writes the decompiled graph (`graph.<graph>.txt`):
   ```bash
-  export BPSAMPLES=/home/claude/samples/v4 BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/v4/4.27/jmap/Sandfox.jmap
+  export BPSAMPLES=/home/claude/samples/v5 BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/v5/4.27/jmap/Sandfox.jmap
   dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintClipboardSampleTests"
   ```
-  Scores (Dec 2026): 4.27 190/202, 5.6 187/202. What can't match and why:
-  - reroute Knots (compiled away); an unwired-Selection Switch on Enum (the cook keeps byte literals, not the enum);
+  Scores (Dec 2026): 4.27 197/210, 5.6 194/210. What can't match and why:
+  - reroute Knots (compiled away); a Switch on Enum whose Selection is unwired or an Enum Literal node (both compile
+    to a plain byte, MakeLiteralByte for the literal, so the enum is gone);
     a Branch on a pure cast's bSuccess (same bytecode as an impure cast);
   - 5.6 only: the cook is older than the 5.6 text in two places (a Switch on String case, and the function library
     called in Sample15).

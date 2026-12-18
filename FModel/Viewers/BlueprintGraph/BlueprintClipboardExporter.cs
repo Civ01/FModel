@@ -544,9 +544,14 @@ public static class BlueprintClipboardExporter
         return m.Groups["plugin"].Success ? $"/{m.Groups["plugin"].Value}/{m.Groups["rest"].Value}" : $"/Game/{m.Groups["rest"].Value}";
     }
 
-    internal static string ObjectRef(string classPath, string objectPath, BlueprintClipboardFormat format) => format.TopLevelAssetPaths
-        ? Quote($"{classPath}'{NormalizePath(objectPath)}'")
-        : $"{classPath[(classPath.LastIndexOf('.') + 1)..]}'{Quote(NormalizePath(objectPath))}'";
+    internal static string ObjectRef(string classPath, string objectPath, BlueprintClipboardFormat format)
+    {
+        // UserDefinedStruct moved from Engine to CoreUObject in 5.5 (UserDefinedEnum stayed in Engine).
+        if (classPath == "/Script/Engine.UserDefinedStruct" && format.Game >= EGame.GAME_UE5_5) classPath = "/Script/CoreUObject.UserDefinedStruct";
+        return format.TopLevelAssetPaths
+            ? Quote($"{classPath}'{NormalizePath(objectPath)}'")
+            : $"{classPath[(classPath.LastIndexOf('.') + 1)..]}'{Quote(NormalizePath(objectPath))}'";
+    }
 
     internal static string Quote(string s)
     {
@@ -666,6 +671,21 @@ public static class BlueprintClipboardExporter
                             return props;
                         },
                         SelfClass = string.IsNullOrEmpty(call.OuterName) ? null : call.OuterName,
+                    };
+
+                case K2Node_VariableGet structGet when structGet.TargetPin?.PinType.PinCategory == PinType.Struct:
+                    // A struct member read (EX_StructMemberContext) is a Break node in the editor. Its input pin is named
+                    // after the struct; outputs keep the member's full name (Blueprint structs: "MemberVar_0_<guid>").
+                    var structPath = structGet.TargetPin.PinType.PinSubCategoryObject;
+                    // The struct pin can come untyped (e.g. a member of a function's struct result); the member's owner is the struct.
+                    if (string.IsNullOrEmpty(structPath) || structPath == None) structPath = structGet.Property.Owner;
+                    if (string.IsNullOrEmpty(structPath) || structPath == None || !structPath.Contains('.')) return null;
+                    var structName = structPath[(structPath.LastIndexOf('.') + 1)..];
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_BreakStruct",
+                        Properties = () => [$"StructType={ObjectRef(TypeClassOf("struct", structPath), structPath, format)}", "bMadeAfterOverridePinRemoval=True"],
+                        PinName = pin => pin == structGet.TargetPin ? structName : pin.IsOutput ? structGet.Property.Name : DefaultPinName(pin),
                     };
 
                 case K2Node_VariableGet get:

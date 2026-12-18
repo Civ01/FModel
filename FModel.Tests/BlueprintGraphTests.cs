@@ -269,6 +269,15 @@ public class BlueprintClipboardTests
     }
 
     [Theory]
+    [InlineData(EGame.GAME_UE5_4, "\"/Script/Engine.UserDefinedStruct'/Game/S.S'\"")]
+    [InlineData(EGame.GAME_UE5_5, "\"/Script/CoreUObject.UserDefinedStruct'/Game/S.S'\"")]
+    [InlineData(EGame.GAME_UE4_27, "UserDefinedStruct'\"/Game/S.S\"'")]
+    public void UserDefinedStruct_MovedToCoreUObjectIn55(EGame game, string expected)
+    {
+        Assert.Equal(expected, BlueprintClipboardExporter.ObjectRef("/Script/Engine.UserDefinedStruct", "/Game/S.S", new BlueprintClipboardFormat(game)));
+    }
+
+    [Theory]
     [InlineData("Sandfox/Content/Mods/X/Actor.Actor_C", "/Game/Mods/X/Actor.Actor_C")]
     [InlineData("/Game/Mods/X/Actor.Actor_C", "/Game/Mods/X/Actor.Actor_C")]
     [InlineData("TheIsle/Plugins/Foo/Bar/Content/BP_A.BP_A_C", "/Bar/BP_A.BP_A_C")]
