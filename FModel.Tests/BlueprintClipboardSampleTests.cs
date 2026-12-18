@@ -229,7 +229,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
                         Diff($"pin field {k} extra", $"{s.Class}.{name}: {k}={op[k]}");
 
                     // Links: compare by (paired node, pin name).
-                    var want = ClipText.Links(sp, s, sample).Select(l => (sample.First(n => n.Name == l.Node), l.Pin)).ToList();
+                    var want = ClipText.Links(sp, s, sample).Select(l => (sample.FirstOrDefault(n => n.Name == l.Node), l.Pin)).Where(l => l.Item1 != null).ToList();
                     var got = ClipText.Links(op, o, ours).Select(l => (ours.FirstOrDefault(n => n.Name == l.Node), l.Pin)).ToList();
                     foreach (var (wn, wp) in want)
                     {

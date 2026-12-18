@@ -82,8 +82,11 @@ its own new, empty folder.
   export BPSAMPLES=/home/claude/samples/raw BPSAMPLES_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap  # BPSAMPLES_VERSION=5.6
   dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintClipboardSampleTests"
   ```
-  The Isle's jmap works for the 5.6 test project (same engine). There's no 4.27 jmap, so 4.27 samples are format
-  reference only.
+  The samples are v2 (upload `*-BP_tests_v2.7z`). For 5.6 use The Isle's jmap (same engine); for 4.27 run with
+  `BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/raw/4.27/jmap/Sandfox.jmap`.
+  The 5.6 cook is Shipping-stripped: Development-only `PrintString` and the pure nodes feeding it are gone (2 PrintString
+  calls vs 12 in 4.27), so 4.27 is the complete reference. Unwired nodes (e.g. 04's Switch on Enum) compile to nothing
+  and can never match. Scores (Dec 2026): 4.27 136/186, 5.6 110/187.
 - Submodule `UEBlueprintGraphViewer` (branch `feature/fmodel-core` of our fork): FModel references its
   `UEBlueprintGraphViewer.Core` project, which builds against FModel's CUE4Parse through `CUE4ParseDir`
   (`Directory.Build.props`). Its own nested CUE4Parse submodule is never needed: don't init it.

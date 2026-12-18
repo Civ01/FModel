@@ -268,6 +268,16 @@ public class BlueprintClipboardTests
         Assert.EndsWith("End Object\r\n", text);
     }
 
+    [Theory]
+    [InlineData(EGame.GAME_UE4_27, "bIsPureFunc")]
+    [InlineData(EGame.GAME_UE5_4, "bIsPureFunc")]
+    [InlineData(EGame.GAME_UE5_5, "bDefaultsToPureFunc")]
+    [InlineData(EGame.GAME_UE5_6, "bDefaultsToPureFunc")]
+    public void PureFuncFlag_RenamedIn55(EGame game, string flag)
+    {
+        Assert.Equal(flag, new BlueprintClipboardFormat(game).PureFuncFlag);
+    }
+
     [Fact]
     public void Ue427_UsesOldPathsAndFloatPins()
     {

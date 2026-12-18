@@ -36,6 +36,9 @@ public sealed record BlueprintClipboardFormat(EGame Game)
     /// <summary>Math operators are <c>K2Node_PromotableOperator</c> (5.0+); before that, plain function calls.</summary>
     public bool PromotableOperator => Game >= EGame.GAME_UE5_0;
 
+    /// <summary>Pure calls are flagged <c>bDefaultsToPureFunc</c> from 5.5; <c>bIsPureFunc</c> before.</summary>
+    public string PureFuncFlag => Game >= EGame.GAME_UE5_5 ? "bDefaultsToPureFunc" : "bIsPureFunc";
+
     public static BlueprintClipboardFormat Default { get; } = new(EGame.GAME_UE5_6);
 }
 
@@ -151,13 +154,25 @@ public static class BlueprintClipboardExporter
             sb.Append(Indent).Append("NodePosY=").Append(Snap(node.Y)).Append("\r\n");
             sb.Append(Indent).Append("NodeGuid=").Append(Guid(context, $"node/{i}/{node.NodeType}/{node.Name}")).Append("\r\n");
 
-            foreach (var pin in Pins(node))
+            foreach (var pin in Pins(node).Where(writer.IncludePin))
             {
                 var linked = linkMap.GetValueOrDefault(pin) ?? [];
                 links += linked.Count;
                 sb.Append(Indent).Append("CustomProperties Pin ")
                     .Append(PinText(pin, writer.PinName(pin), pinIds[pin], linked.Select(l => $"{names[l.ParentNode]} {pinIds[l]}"), format, writer))
                     .Append("\r\n");
+            }
+
+            foreach (var (hiddenName, library) in writer.HiddenFunctionPins)
+            {
+                sb.Append(Indent).Append("CustomProperties Pin (")
+                    .Append($"PinId={Guid(context, $"node/{i}/hidden/{hiddenName}")},PinName={Quote(hiddenName)},")
+                    .Append("PinType.PinCategory=\"object\",PinType.PinSubCategory=\"\",")
+                    .Append($"PinType.PinSubCategoryObject={ObjectRef("/Script/CoreUObject.Class", library, format)},")
+                    .Append("PinType.PinSubCategoryMemberReference=(),PinType.PinValueType=(),PinType.ContainerType=None,PinType.bIsReference=False,PinType.bIsConst=False,PinType.bIsWeakPointer=False,PinType.bIsUObjectWrapper=False,")
+                    .Append(format.SinglePrecisionFlag ? "PinType.bSerializeAsSinglePrecisionFloat=False," : "")
+                    .Append($"DefaultObject={Quote($"{library[..library.LastIndexOf('.')]}.Default__{library[(library.LastIndexOf('.') + 1)..]}")},")
+                    .Append("PersistentGuid=00000000000000000000000000000000,bHidden=True,bNotConnectable=True,bDefaultValueIsReadOnly=True,bDefaultValueIsIgnored=False,bAdvancedView=False,bOrphanedPin=False,)\r\n");
             }
 
             sb.Append("End Object\r\n");
@@ -193,7 +208,9 @@ public static class BlueprintClipboardExporter
 
         Prop("PinId", id);
         if (!string.IsNullOrEmpty(name)) Prop("PinName", Quote(name)); // unnamed pins (FlipFlop's input) have no PinName
-        if (IsSelfPin(pin, name)) Prop("PinFriendlyName", "NSLOCTEXT(\"K2Node\", \"Target\", \"Target\")");
+        var extras = writer.PinExtras(pin);
+        if (IsSelfPin(pin, name)) Prop("PinFriendlyName", writer.SelfFriendlyName);
+        else if (extras?.FriendlyName is { } friendly) Prop("PinFriendlyName", friendly);
         if (pin.IsOutput) Prop("Direction", Quote("EGPD_Output"));
 
         var (category, subCategory, subObject) = Category(t.PinCategory, t.PinSubCategoryObject, format);
@@ -211,7 +228,7 @@ public static class BlueprintClipboardExporter
         Prop("PinType.PinCategory", Quote(category));
         Prop("PinType.PinSubCategory", Quote(subCategory));
         Prop("PinType.PinSubCategoryObject", subObject == null ? "None" : ObjectRef(TypeClassOf(category, subObject), subObject, format));
-        Prop("PinType.PinSubCategoryMemberReference", "()");
+        Prop("PinType.PinSubCategoryMemberReference", extras?.MemberReference ?? "()");
         Prop("PinType.PinValueType", t.ContainerType == EPinContainerType.Map ? TerminalType(t.PinSubCategory, format) : "()");
         Prop("PinType.ContainerType", t.ContainerType switch
         {
@@ -220,8 +237,8 @@ public static class BlueprintClipboardExporter
             EPinContainerType.Map => "Map",
             _ => "None",
         });
-        Prop("PinType.bIsReference", Bool(t.IsReference));
-        Prop("PinType.bIsConst", "False");
+        Prop("PinType.bIsReference", Bool(t.IsReference || extras?.RefConst == true));
+        Prop("PinType.bIsConst", Bool(extras?.RefConst == true));
         Prop("PinType.bIsWeakPointer", "False");
         Prop("PinType.bIsUObjectWrapper", "False");
         if (format.SinglePrecisionFlag) Prop("PinType.bSerializeAsSinglePrecisionFloat", "False");
@@ -387,6 +404,18 @@ public static class BlueprintClipboardExporter
         public Func<IEnumerable<string>> Properties { get; init; } = () => [];
         public Func<GraphPin, string> PinName { get; init; } = DefaultPinName;
 
+        /// <summary>Pins the editor's node doesn't have (e.g. the library target of an <c>Array_Get</c> written as a GET node).</summary>
+        public Func<GraphPin, bool> IncludePin { get; init; } = _ => true;
+
+        /// <summary>Friendly name of the target pin (delegate nodes use their own text key).</summary>
+        public string SelfFriendlyName { get; init; } = "NSLOCTEXT(\"K2Node\", \"Target\", \"Target\")";
+
+        /// <summary>Per-pin overrides: friendly name, member reference (delegate signatures), reference/const flags.</summary>
+        public Func<GraphPin, (string FriendlyName, string MemberReference, bool RefConst)?> PinExtras { get; init; } = _ => null;
+
+        /// <summary>Hidden pins the editor keeps but the decompiler doesn't model: (name, owning library class).</summary>
+        public IReadOnlyList<(string Name, string Library)> HiddenFunctionPins { get; init; } = [];
+
         /// <summary>Class the target ("self") pin is typed as: the function's or variable's owner.</summary>
         public string SelfClass { get; init; }
 
@@ -420,10 +449,20 @@ public static class BlueprintClipboardExporter
                             var props = new List<string>();
                             var extra = op.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
                             if (opCommutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
-                            props.Add("bDefaultsToPureFunc=True");
+                            props.Add($"{format.PureFuncFlag}=True");
                             props.Add($"FunctionReference=(MemberParent={ObjectRef(ClassOfClass(opOwner), opOwner, format)},MemberName={Quote(op.FunctionName)})");
                             return props;
                         },
+                    };
+
+                case K2Node_CallArrayFunction arrayGet when arrayGet.FunctionName == "Array_Get":
+                    // The editor's GET node compiles to KismetArrayLibrary::Array_Get; paste it back as the GET node.
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_GetArrayItem",
+                        Properties = () => ["bReturnByRefDesired=False"],
+                        IncludePin = pin => pin.PinName is not ("Target" or "self"),
+                        PinName = pin => pin.PinName switch { "TargetArray" => "Array", "Index" => "Dimension 1", "Item" => "Output", _ => pin.PinName },
                     };
 
                 case K2Node_CallFunction call:
@@ -442,7 +481,7 @@ public static class BlueprintClipboardExporter
                             var props = new List<string>();
                             var extra = call.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
                             if (commutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
-                            if (call.Pure) props.Add("bDefaultsToPureFunc=True");
+                            if (call.Pure) props.Add($"{format.PureFuncFlag}=True");
                             props.Add($"FunctionReference={(onSelf ? $"(MemberName={Quote(call.FunctionName)},bSelfContext=True)" : MemberReference(call.OuterName, call.FunctionName, context))}");
                             return props;
                         },
@@ -465,9 +504,29 @@ public static class BlueprintClipboardExporter
                         SelfClass = set.Property.Owner,
                     };
 
+                case K2Node_InputKey key when !string.IsNullOrEmpty(key.InputEventName):
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_InputKey",
+                        Properties = () => [$"InputKey={key.InputEventName}"],
+                    };
+
+                case K2Node_InputAxisEvent axis when !string.IsNullOrEmpty(axis.InputAxisName):
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_InputAxisEvent",
+                        Properties = () =>
+                        [
+                            $"InputAxisName={Quote(AxisName(axis.InputAxisName))}",
+                            $"EventReference=(MemberParent={ObjectRef("/Script/CoreUObject.Package", "/Script/Engine", format)})",
+                            $"CustomFunctionName={Quote(axis.FunctionName)}",
+                        ],
+                        PinName = EventPinName,
+                    };
+
                 case K2Node_ComponentBoundEvent or K2Node_InputAction or K2Node_EnhancedInputAction or K2Node_InputAxisEvent
                     or K2Node_InputAxisKey or K2Node_WidgetAnimationEvent:
-                    return null; // need their delegate/input bindings; waiting for samples
+                    return null; // need delegate/component bindings or the input asset path, which the decompiler doesn't keep
 
                 case K2Node_Event evt:
                     var overridden = context.OverriddenFunction(evt.FunctionName);
@@ -516,6 +575,116 @@ public static class BlueprintClipboardExporter
 
                 case K2Node_IfThenElse:
                     return new NodeWriter { ClassName = "K2Node_IfThenElse" };
+
+                case K2Node_SwitchEnum switchEnum:
+                    var selection = switchEnum.Input.FirstOrDefault(p => p.PinName == "Selection");
+                    var enumPath = selection?.PinType.PinSubCategoryObject is { Length: > 0 } ep && ep != None ? ep : null;
+                    if (enumPath == null) return null; // the editor needs the enum
+                    var entries = switchEnum.Output.Where(p => p.PinName != "Default").Select(p => CaseName(p.PinName)).ToList();
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_SwitchEnum",
+                        Properties = () => [$"Enum={ObjectRef(TypeClassOf("byte", enumPath), enumPath, format)}", .. entries.Select((e, i) => $"EnumEntries({i})={Quote(e)}")],
+                        PinName = pin => pin.IsOutput && pin.PinType.PinCategory == PinType.exec && pin.PinName != "Default" ? CaseName(pin.PinName) : DefaultPinName(pin),
+                        HiddenFunctionPins = [("NotEqual_ByteByte", MathLibrary)],
+                    };
+
+                case K2Node_SwitchString or K2Node_SwitchName:
+                    var caseNames = node.Output.Where(p => p.PinName != "Default").Select(p => p.PinName).ToList();
+                    return new NodeWriter
+                    {
+                        ClassName = node is K2Node_SwitchString ? "K2Node_SwitchString" : "K2Node_SwitchName",
+                        Properties = () => [.. caseNames.Select((c, i) => $"PinNames({i})={Quote(c)}")],
+                        HiddenFunctionPins = [node is K2Node_SwitchString ? ("NotEqual_StriStri", "/Script/Engine.KismetStringLibrary") : ("NotEqual_NameName", MathLibrary)],
+                    };
+
+                case K2Node_SwitchInteger:
+                    return new NodeWriter { ClassName = "K2Node_SwitchInteger", HiddenFunctionPins = [("NotEqual_IntInt", MathLibrary)] };
+
+                case K2Node_Select select:
+                    var indexType = Category(select.IndexPin.PinType.PinCategory, select.IndexPin.PinType.PinSubCategoryObject, format);
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_Select",
+                        Properties = () =>
+                        {
+                            var props = new List<string>();
+                            if (select.Cases.Count != 2) props.Add($"NumOptionPins={select.Cases.Count}");
+                            props.Add($"IndexPinType=(PinCategory={Quote(indexType.Category)},PinSubCategory={Quote(indexType.SubCategory)}" +
+                                      (indexType.SubObject == null ? ")" : $",PinSubCategoryObject={ObjectRef(TypeClassOf(indexType.Category, indexType.SubObject), indexType.SubObject, format)})"));
+                            return props;
+                        },
+                        PinName = pin => pin == select.IndexPin ? "Index"
+                            : select.Cases.IndexOf(pin) is >= 0 and var i ? $"Option {i}"
+                            : pin.IsOutput ? "ReturnValue" : DefaultPinName(pin),
+                    };
+
+                case K2Node_MakeArray or K2Node_MakeSet:
+                    var elements = node.Input.Count;
+                    return new NodeWriter
+                    {
+                        ClassName = node is K2Node_MakeSet ? "K2Node_MakeSet" : "K2Node_MakeArray",
+                        Properties = () => [$"NumInputs={elements}"],
+                    };
+
+                case K2Node_MakeMap:
+                    var pairs = node.Input.Count / 2;
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_MakeMap",
+                        Properties = () => pairs == 1 ? [] : [$"NumInputs={pairs}"],
+                    };
+
+                case K2Node_GetArrayItem get:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_GetArrayItem",
+                        Properties = () => ["bReturnByRefDesired=False"],
+                        PinName = pin => pin == get.VarPin ? "Output" : pin == get.IndexPin ? "Dimension 1" : pin == get.ArrayPin ? "Array" : DefaultPinName(pin),
+                    };
+
+                case K2Node_CallDelegate or K2Node_AddDelegate or K2Node_RemoveDelegate or K2Node_ClearDelegate:
+                    var delegateName = node switch
+                    {
+                        K2Node_CallDelegate d => d.GetDelegateName(),
+                        K2Node_AddDelegate d => d.GetDelegateName(),
+                        K2Node_RemoveDelegate d => d.GetDelegateName(),
+                        K2Node_ClearDelegate d => d.GetDelegateName(),
+                        _ => null,
+                    };
+                    if (string.IsNullOrEmpty(delegateName)) return null;
+                    var delegateTarget = node.Input.FirstOrDefault(p => p.PinName is "Target" or "self");
+                    var delegateOnSelf = delegateTarget == null || delegateTarget.LinkedTo.Count == 0;
+                    var delegateOwner = delegateTarget?.PinType.PinSubCategoryObject is { Length: > 0 } dob && dob != None ? dob : null;
+                    if (delegateOnSelf) delegateOwner = context.GeneratedClassPath ?? delegateOwner;
+                    var signature = delegateOwner == null ? "()"
+                        : $"(MemberParent={ObjectRef(ClassOfClass(delegateOwner), delegateOwner, format)},MemberName={Quote(delegateName + "__DelegateSignature")})";
+                    return new NodeWriter
+                    {
+                        ClassName = node.GetType().Name,
+                        SelfClass = delegateOwner,
+                        SelfFriendlyName = "NSLOCTEXT(\"K2Node\", \"BaseMCDelegateSelfPinName\", \"Target\")",
+                        PinExtras = pin => pin.PinName == "Event"
+                            ? ("NSLOCTEXT(\"K2Node\", \"PinFriendlyDelegatetName\", \"Event\")", signature, true)
+                            : null,
+                        Properties = () =>
+                        [
+                            delegateOnSelf || delegateOwner == null
+                                ? $"DelegateReference=(MemberName={Quote(delegateName)},bSelfContext=True)"
+                                : $"DelegateReference=(MemberParent={ObjectRef(ClassOfClass(delegateOwner), delegateOwner, format)},MemberName={Quote(delegateName)})",
+                        ],
+                        PinName = pin => pin.PinName == "Event" ? "Delegate" : DefaultPinName(pin),
+                    };
+
+                case K2Node_Timeline timeline when !string.IsNullOrEmpty(timeline.Name):
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_Timeline",
+                        // A GUID no template has makes the editor create a new (empty) timeline for the pasted node.
+                        Properties = () => [$"TimelineName={Quote(timeline.Name)}", $"TimelineGuid={Guid(context, $"timeline/{timeline.Name}")}", "bCanRenameNode=True"],
+                        // "Play from Start" → PlayFromStart
+                        PinName = pin => string.Concat(pin.PinName.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..])),
+                    };
 
                 case K2Node_ExecutionSequence:
                     return new NodeWriter
@@ -603,6 +772,14 @@ public static class BlueprintClipboardExporter
 
         private static bool HasTarget(K2Node_VariableSet set) =>
             set.Input.Any(p => p != set.ValuePin && p.PinType.PinCategory != PinType.exec);
+
+        private const string MathLibrary = "/Script/Engine.KismetMathLibrary";
+
+        /// <summary>The decompiler titles axis events "InputAxis X"; the property holds just "X".</summary>
+        private static string AxisName(string name) => name.StartsWith("InputAxis ", StringComparison.Ordinal) ? name["InputAxis ".Length..] : name;
+
+        /// <summary>"ECollisionResponse::ECR_Block" → "ECR_Block".</summary>
+        private static string CaseName(string name) => name.Contains("::") ? name[(name.LastIndexOf("::", StringComparison.Ordinal) + 2)..] : name;
 
         /// <summary>Event/entry exec output is "then"; parameters keep their names.</summary>
         private static string EventPinName(GraphPin pin) => pin.PinType.PinCategory == PinType.exec && pin.IsOutput ? "then" : DefaultPinName(pin);
