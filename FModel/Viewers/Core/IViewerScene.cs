@@ -46,3 +46,22 @@ public interface IInteractiveScene
     /// <summary>Item under a screen point (DIPs), or null for empty space.</summary>
     object HitTest(SKPoint pointer, ViewTransform view);
 }
+
+/// <summary>
+/// A scene whose items can be selected: Ctrl+left-drag draws a marquee, Ctrl+click toggles one item, Esc clears.
+/// Screen coordinates are DIPs.
+/// </summary>
+public interface ISelectableScene
+{
+    /// <summary>Marquee rectangle being dragged (null when the drag ends). Returns true if a redraw is needed.</summary>
+    bool SetMarquee(SKRect? screenRect);
+
+    /// <summary>Selects the items inside <paramref name="screenRect"/>; replaces the selection unless <paramref name="additive"/>.</summary>
+    bool SelectInRect(SKRect screenRect, ViewTransform view, bool additive);
+
+    /// <summary>Adds or removes the item under the pointer; clicking empty space does nothing.</summary>
+    bool ToggleAt(SKPoint pointer, ViewTransform view);
+
+    bool ClearSelection();
+}
+

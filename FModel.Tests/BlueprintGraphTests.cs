@@ -203,6 +203,132 @@ public class BlueprintGraphTooltipTests
     }
 }
 
+public class BlueprintClipboardTests
+{
+    private static GraphPinType T(PinType category, string obj = "") => new() { PinCategory = category, PinSubCategoryObject = obj };
+
+    /// <summary>Custom event → PrintString("say \"hi\"") → Branch, laid out left to right.</summary>
+    private static (List<BPNode> Nodes, BPNode Event, BPNode Print, BPNode Branch) Graph()
+    {
+        var evt = new K2Node_Event("OnPing", [new GraphPin("Count", EEdGraphPinDirection.EGPD_Output, T(PinType.Int))], null) { NodeType = "K2Node_Event", X = 0, Y = 0 };
+        var target = new GraphPin("Target", "Default__KismetSystemLibrary", EEdGraphPinDirection.EGPD_Input, T(PinType.Class));
+        target.HidePin();
+        var print = new K2Node_CallFunction("PrintString", "/Script/Engine.KismetSystemLibrary",
+        [
+            target,
+            new GraphPin("InString", "say \"hi\"\nnow", EEdGraphPinDirection.EGPD_Input, T(PinType.String)),
+            new GraphPin("Duration", "2.000000", EEdGraphPinDirection.EGPD_Input, T(PinType.Float)),
+        ], null, false) { NodeType = "K2Node_CallFunction", X = 300, Y = 7 };
+        var branch = new K2Node_IfThenElse_ForTest();
+        evt.ExecOutPin!.Connect(print.ExecPin!);
+        print.ExecOutPin!.Connect(branch.Exec);
+        return ([evt, print, branch], evt, print, branch);
+    }
+
+    private sealed class K2Node_IfThenElse_ForTest : BPNode
+    {
+        public readonly GraphPin Exec = new("execute", EEdGraphPinDirection.EGPD_Input, new GraphPinType { PinCategory = PinType.exec });
+        public K2Node_IfThenElse_ForTest()
+        {
+            NodeType = "K2Node_IfThenElse";
+            Name = "Branch";
+            X = 600;
+            AddInputPin(Exec);
+        }
+    }
+
+    private static BlueprintClipboardContext Context(EGame game) => new()
+    {
+        PackagePath = "/Game/Test/BP_Test",
+        GraphName = "EventGraph",
+        Format = new BlueprintClipboardFormat(game),
+    };
+
+    [Fact]
+    public void Ue56_UsesTopLevelPathsRealPinsAndExportPath()
+    {
+        var (nodes, _, _, _) = Graph();
+        var clip = BlueprintClipboardExporter.Export(nodes, Context(EGame.GAME_UE5_6));
+        BlueprintClipboardCheck.Validate(clip);
+        var text = clip.Text;
+
+        Assert.Equal(2, clip.NodeCount); // the test Branch class isn't a known K2 node type → skipped
+        Assert.Single(clip.Skipped);
+        Assert.Contains("Begin Object Class=/Script/BlueprintGraph.K2Node_CustomEvent Name=\"K2Node_CustomEvent_0\" ExportPath=\"/Script/BlueprintGraph.K2Node_CustomEvent'/Game/Test/BP_Test.BP_Test:EventGraph.K2Node_CustomEvent_0'\"", text);
+        Assert.Contains("CustomFunctionName=\"OnPing\"", text);
+        Assert.Contains("FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.KismetSystemLibrary'\",MemberName=\"PrintString\")", text);
+        Assert.Contains("PinName=\"self\",PinType.PinCategory=\"object\",PinType.PinSubCategory=\"\",PinType.PinSubCategoryObject=\"/Script/CoreUObject.Class'/Script/Engine.KismetSystemLibrary'\"", text);
+        Assert.Contains("DefaultObject=\"/Script/Engine.Default__KismetSystemLibrary\"", text);
+        Assert.Contains("DefaultValue=\"say \\\"hi\\\"\\nnow\"", text);
+        Assert.Contains("PinType.PinCategory=\"real\",PinType.PinSubCategory=\"float\"", text);
+        Assert.Contains("PinType.bSerializeAsSinglePrecisionFloat=False", text);
+        Assert.Contains("NodePosY=0", text); // 7 snaps to the 16 px grid
+        Assert.Equal(1, clip.LinkCount);  // the link to the skipped Branch is dropped
+        Assert.EndsWith("End Object\r\n", text);
+    }
+
+    [Fact]
+    public void Ue427_UsesOldPathsAndFloatPins()
+    {
+        var (nodes, _, _, _) = Graph();
+        var text = BlueprintClipboardExporter.Export(nodes, Context(EGame.GAME_UE4_27)).Text;
+        Assert.DoesNotContain("ExportPath=", text);
+        Assert.Contains("MemberParent=Class'\"/Script/Engine.KismetSystemLibrary\"'", text);
+        Assert.Contains("PinType.PinCategory=\"float\",PinType.PinSubCategory=\"\"", text);
+        Assert.DoesNotContain("bSerializeAsSinglePrecisionFloat", text);
+    }
+
+    [Fact]
+    public void OverriddenEvents_AreEventNodesWithTheirParent()
+    {
+        var evt = new K2Node_Event("ReceiveBeginPlay", [], null) { NodeType = "K2Node_Event" };
+        var context = Context(EGame.GAME_UE5_6) with { OverriddenFunction = n => n == "ReceiveBeginPlay" ? "/Script/Engine.Actor:ReceiveBeginPlay" : null };
+        var text = BlueprintClipboardExporter.Export([evt], context).Text;
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_Event ", text);
+        Assert.Contains("EventReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.Actor'\",MemberName=\"ReceiveBeginPlay\")", text);
+        Assert.Contains("bOverrideFunction=True", text);
+        Assert.Contains("PinName=\"then\",Direction=\"EGPD_Output\"", text);
+    }
+
+    [Fact]
+    public void StandardMacros_MapToEngineGraphNames()
+    {
+        Assert.Equal("ForEachLoop", BlueprintClipboardExporter.StandardMacroGraph("For Each Loop"));
+        Assert.Equal("ForEachLoopWithBreak", BlueprintClipboardExporter.StandardMacroGraph("For Each Loop with Break"));
+        Assert.Equal("IsValid", BlueprintClipboardExporter.StandardMacroGraph("Is Valid"));
+        Assert.Null(BlueprintClipboardExporter.StandardMacroGraph("Foreach Enum"));
+    }
+
+    [Fact]
+    public void Selection_MarqueeToggleClear()
+    {
+        var (nodes, evt, print, _) = Graph();
+        foreach (var n in nodes) { n.NodeWidth = 200; n.NodeHeight = 80; }
+        var graph = new UEBlueprintGraphViewer.BPGraph();
+        graph.Nodes.AddRange(nodes);
+        var scene = new BlueprintGraphScene();
+        scene.SetGraph(graph);
+        var view = new ViewTransform { Plot = new SKRect(0, 0, 1000, 500), ScaleX = 1, ScaleY = 1, OriginX = 0, OriginY = 0 };
+        var changes = 0;
+        scene.SelectionChanged += () => changes++;
+
+        Assert.True(scene.SelectInRect(new SKRect(-10, -10, 350, 50), view, additive: false));
+        Assert.Equal([evt, print], scene.SelectedNodes);
+        Assert.False(scene.SelectInRect(new SKRect(-10, -10, 350, 50), view, additive: false)); // same set: no change
+        Assert.True(scene.ToggleAt(view.ToScreen(10, 10), view));
+        Assert.Equal([print], scene.SelectedNodes);
+        Assert.True(scene.SelectInRect(new SKRect(590, -10, 700, 50), view, additive: true));
+        Assert.Equal(2, scene.SelectedCount);
+        Assert.True(scene.ClearSelection());
+        Assert.False(scene.ClearSelection());
+        Assert.Equal(4, changes);
+
+        scene.SelectAll();
+        scene.SetGraph(graph); // a new graph drops the selection
+        Assert.Equal(0, scene.SelectedCount);
+    }
+}
+
 public class BlueprintDecompilerIsolationTests
 {
     [Fact]
@@ -282,6 +408,10 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             .OrderBy(f => f.Path).Take(limit).ToList();
 
         int documents = 0, notBlueprint = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
+        int copiedNodes = 0, copiedLinks = 0;
+        var skippedTypes = new Dictionary<string, int>();
+        var clipboardDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-clipboard");
+        Directory.CreateDirectory(clipboardDir);
         var errors = new Dictionary<string, int>();
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
@@ -313,6 +443,19 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 }
                 if (result.Problems.Count > 0) warnings++; else clean++;
 
+                // UE clipboard text for the whole page: must be well-formed and self-consistent.
+                var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game)));
+                BlueprintClipboardCheck.Validate(clip);
+                copiedNodes += clip.NodeCount;
+                copiedLinks += clip.LinkCount;
+                foreach (var skip in clip.Skipped)
+                {
+                    var type = skip[..skip.IndexOf(' ')];
+                    skippedTypes[type] = skippedTypes.GetValueOrDefault(type) + 1;
+                }
+                if (file.NameWithoutExtension == "BP_TestHuman")
+                    File.WriteAllText(Path.Combine(clipboardDir, $"{file.NameWithoutExtension}.{page.Name}.txt"), clip.Text);
+
                 var scene = new BlueprintGraphScene();
                 scene.SetGraph(result.Graph);
                 var view = new ViewTransform { Plot = scene.GetPlotRect(viewport) };
@@ -333,6 +476,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP; {pages} pages: {clean} clean, {warnings} with warnings, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
+        output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +
+                         string.Join(", ", skippedTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")));
 
         if (biggest.Png.Length > 0)
         {
@@ -344,3 +489,68 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         Assert.True(clean > failed, "most pages should decompile");
     }
 }
+
+/// <summary>Structural checks on clipboard text: balanced blocks, unique names, every link resolves and is reciprocal.</summary>
+internal static class BlueprintClipboardCheck
+{
+    private static readonly System.Text.RegularExpressions.Regex BeginRx = new(@"^Begin Object Class=/Script/BlueprintGraph\.(\w+) Name=""(\w+)""");
+    private static readonly System.Text.RegularExpressions.Regex PinRx = new(@"^   CustomProperties Pin \(PinId=([0-9A-F]{32}),");
+    private static readonly System.Text.RegularExpressions.Regex LinksRx = new(@"LinkedTo=\(([^)]*)\)");
+
+    public static Dictionary<string, Dictionary<string, List<(string Node, string Pin)>>> Validate(BlueprintClipboardResult clip)
+    {
+        var nodes = new Dictionary<string, Dictionary<string, List<(string, string)>>>();
+        string current = null;
+        var begins = 0;
+        foreach (var line in clip.Text.Split("\r\n"))
+        {
+            if (line.Length == 0) continue;
+            if (BeginRx.Match(line) is { Success: true } b)
+            {
+                Assert.Null(current);
+                current = b.Groups[2].Value;
+                Assert.True(nodes.TryAdd(current, new Dictionary<string, List<(string, string)>>()), $"duplicate node name {current}");
+                begins++;
+            }
+            else if (line == "End Object")
+            {
+                Assert.NotNull(current);
+                current = null;
+            }
+            else if (PinRx.Match(line) is { Success: true } p)
+            {
+                Assert.NotNull(current);
+                var links = new List<(string, string)>();
+                if (LinksRx.Match(line) is { Success: true } l)
+                {
+                    foreach (var link in l.Groups[1].Value.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var parts = link.Split(' ');
+                        Assert.Equal(2, parts.Length);
+                        links.Add((parts[0], parts[1]));
+                    }
+                }
+                Assert.True(nodes[current].TryAdd(p.Groups[1].Value, links), "duplicate pin id");
+                Assert.EndsWith(",)", line);
+            }
+            else
+            {
+                Assert.NotNull(current);
+                Assert.StartsWith("   ", line);
+            }
+        }
+        Assert.Null(current);
+        Assert.Equal(clip.NodeCount, begins);
+
+        foreach (var (node, pins) in nodes)
+        foreach (var (pinId, links) in pins)
+        foreach (var (otherNode, otherPin) in links)
+        {
+            Assert.True(nodes.TryGetValue(otherNode, out var other), $"{node} links to missing node {otherNode}");
+            Assert.True(other.TryGetValue(otherPin, out var back), $"{node} links to missing pin {otherNode} {otherPin}");
+            Assert.Contains((node, pinId), back);
+        }
+        return nodes;
+    }
+}
+

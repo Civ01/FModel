@@ -27,6 +27,24 @@ public sealed class BlueprintDocument
     public required Asset Asset { get; init; }
     public required string ClassName { get; init; }
     public required IReadOnlyList<BlueprintPage> Pages { get; init; }
+
+    /// <summary>Package name, e.g. <c>/Game/Characters/BP_Hero</c>.</summary>
+    public string PackagePath { get; init; }
+
+    /// <summary>
+    /// For each of the Blueprint's functions and events that overrides a parent's, the parent function's path
+    /// (<c>/Script/Engine.Actor:ReceiveBeginPlay</c>). Absent = defined here (custom event / new function).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OverriddenFunctions { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Settings for copying nodes of <paramref name="page"/> to the editor's clipboard format.</summary>
+    public BlueprintClipboardContext ClipboardContext(BlueprintPage page, BlueprintClipboardFormat format) => new()
+    {
+        PackagePath = PackagePath ?? $"/Game/{ClassName}",
+        GraphName = page.Kind == BlueprintPageKind.EventGraph ? "EventGraph" : page.Name,
+        Format = format,
+        OverriddenFunction = name => OverriddenFunctions.GetValueOrDefault(name),
+    };
 }
 
 public sealed record BlueprintProblem(string Message, bool IsCritical);
@@ -116,11 +134,21 @@ public static class BlueprintDecompiler
                     .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(f => new BlueprintPage(f.Name, BlueprintPageKind.Function, f)));
 
+                // Cooked functions keep the function they override as their super struct; custom events have none.
+                var overridden = new Dictionary<string, string>();
+                foreach (var function in asset.SortedEvents.Concat(asset.Functions))
+                {
+                    if (function?.SuperStruct?.ResolvedObject is { } super)
+                        overridden.TryAdd(function.Name, super.GetPathName());
+                }
+
                 return new BlueprintDocument
                 {
                     Asset = asset,
                     ClassName = asset.GeneratedClass?.Name ?? fileName,
                     Pages = pages,
+                    PackagePath = package.Name,
+                    OverriddenFunctions = overridden,
                 };
             }
         }, DefaultTimeout, out var error, out var exception);

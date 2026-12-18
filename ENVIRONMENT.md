@@ -146,6 +146,11 @@ FModel only saves settings on a clean exit, so seed them once:
    result (480,211) → Show Blueprint Graph ≈ (566,367). Viewer toolbar: Graph combobox ≈ (750,336).
    The jmap takes ~2 s to load the first time (cached afterwards).
 
+### Checking what FModel put on the clipboard
+`xclip` (installed with `apt-get install xclip`) can't read Wine's clipboard ("target STRING not available"). Paste into
+Wine's Notepad instead: `wine notepad &`, click into it, then Edit → Paste (Ctrl+V sent with xdotool often doesn't reach
+it). Kill it afterwards with `pkill -f notepad.exe`.
+
 ### Known Wine-only noise
 - `GLFW` / `WGL: Failed to create OpenGL context` (no GPU). ALSA errors (no sound card).
 - `fixme:` lines from Wine.
@@ -214,3 +219,5 @@ FModel only saves settings on a clean exit, so seed them once:
 | Slow first header reads | cold page cache; warm up before measuring |
 | Unreal server "refusing to run with root" | run as a separate user |
 | No `7z` | `py7zr` |
+| `xclip` can't read Wine's clipboard | paste into `wine notepad` (Edit → Paste) |
+| Settings reset after `pkill` (e.g. Serialize Script Bytecode off again) | close FModel with the window's X to save settings |

@@ -14,6 +14,7 @@ namespace FModel.Views.Resources.Controls.Viewers;
 /// Skia surface hosting an <see cref="IViewerScene"/> with pan/zoom/fit, hover and PNG export.
 /// Mouse: wheel zooms (Ctrl = X only, Shift = Y only for non-uniform scenes), middle/right drag pans
 /// (left drag too when the scene allows it), double-click or F fits. Right-click without dragging opens the context menu.
+/// Selectable scenes: Ctrl+left-drag selects inside a marquee (Ctrl+Shift adds), Ctrl+click toggles, Esc clears.
 /// </summary>
 public class SkiaCanvasView : SKElement
 {
@@ -48,6 +49,8 @@ public class SkiaCanvasView : SKElement
     private Point _pressPoint;
     private bool _dragged;
     private bool _suppressContextMenu;
+    private bool _selecting;
+    private bool _selectAdditive;
 
     public SKSize ViewportSize => new((float) ActualWidth, (float) ActualHeight);
 
@@ -173,6 +176,18 @@ public class SkiaCanvasView : SKElement
             return;
         }
 
+        // Ctrl+left: marquee selection (drag) or toggle one item (click), for scenes that support it.
+        if (e.ChangedButton == MouseButton.Left && Scene is ISelectableScene && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && _panButton == null)
+        {
+            _selecting = true;
+            _selectAdditive = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            _pressPoint = e.GetPosition(this);
+            _dragged = false;
+            CaptureMouse();
+            e.Handled = true;
+            return;
+        }
+
         var canPan = e.ChangedButton is MouseButton.Middle or MouseButton.Right ||
                      (e.ChangedButton == MouseButton.Left && Scene.PanWithLeftButton);
         if (!canPan || _panButton != null) return;
@@ -189,6 +204,18 @@ public class SkiaCanvasView : SKElement
         base.OnMouseMove(e);
         if (Scene is null) return;
         var p = e.GetPosition(this);
+
+        if (_selecting && Scene is ISelectableScene selectable)
+        {
+            if (!_dragged && (Math.Abs(p.X - _pressPoint.X) > DragThreshold || Math.Abs(p.Y - _pressPoint.Y) > DragThreshold))
+            {
+                _dragged = true;
+                Cursor = Cursors.Cross;
+            }
+            if (_dragged && selectable.SetMarquee(MarqueeRect(p)))
+                InvalidateVisual();
+            return;
+        }
 
         if (_panButton != null)
         {
@@ -215,6 +242,24 @@ public class SkiaCanvasView : SKElement
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
+        if (_selecting && e.ChangedButton == MouseButton.Left)
+        {
+            _selecting = false;
+            Cursor = null;
+            ReleaseMouseCapture();
+            if (Scene is ISelectableScene selectable)
+            {
+                var p = e.GetPosition(this);
+                selectable.SetMarquee(null);
+                if (_dragged) selectable.SelectInRect(MarqueeRect(p), View, _selectAdditive);
+                else selectable.ToggleAt(ToSk(p), View);
+                InvalidateVisual();
+            }
+            _dragged = false;
+            e.Handled = true;
+            return;
+        }
+
         if (_panButton != e.ChangedButton) return;
 
         // A right-drag pans; only a right-click without movement opens the context menu.
@@ -257,9 +302,17 @@ public class SkiaCanvasView : SKElement
             FitToView();
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && Scene is ISelectableScene selectable && selectable.ClearSelection())
+        {
+            InvalidateVisual();
+            e.Handled = true;
+        }
     }
 
     private static SKPoint ToSk(Point p) => new((float) p.X, (float) p.Y);
+
+    private SKRect MarqueeRect(Point p) => new((float) Math.Min(p.X, _pressPoint.X), (float) Math.Min(p.Y, _pressPoint.Y),
+        (float) Math.Max(p.X, _pressPoint.X), (float) Math.Max(p.Y, _pressPoint.Y));
 }
 
 /// <summary>Builds a <see cref="ViewerTheme"/> from the current AdonisUI brushes.</summary>

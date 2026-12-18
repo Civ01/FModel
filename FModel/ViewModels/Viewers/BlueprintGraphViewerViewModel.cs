@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.UE4.Assets;
+using FModel.Views.Resources.Controls;
 using FModel.Services;
 using FModel.Settings;
 using FModel.Viewers.BlueprintGraph;
@@ -106,11 +107,76 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         private set => SetProperty(ref _problemsDetail, value);
     }
 
+    private int _selectedCount;
+    /// <summary>Nodes selected with Ctrl+drag / Ctrl+click.</summary>
+    public int SelectedCount
+    {
+        get => _selectedCount;
+        private set
+        {
+            if (SetProperty(ref _selectedCount, value)) RaisePropertyChanged(nameof(HasSelection));
+        }
+    }
+
+    public bool HasSelection => _selectedCount > 0;
+    public bool HasGraph => _scene.Graph != null;
+
     public BlueprintGraphViewerViewModel(GameFile entry)
     {
         _entry = entry;
         PackageName = entry.NameWithoutExtension;
+        _scene.SelectionChanged += () => SelectedCount = _scene.SelectedCount;
+        _scene.Changed += () => RaisePropertyChanged(nameof(HasGraph));
         Load();
+    }
+
+    /// <summary>Copies the whole open graph to the clipboard in the Unreal Editor's node format.</summary>
+    public void CopyOpenedGraph()
+    {
+        if (_scene.Graph != null) CopyToClipboard(_scene.Graph.Nodes, "graph");
+    }
+
+    /// <summary>Copies the selected nodes (links to unselected nodes are dropped, as in the editor).</summary>
+    public void CopySelection()
+    {
+        if (_scene.SelectedCount > 0) CopyToClipboard(_scene.SelectedNodes, "selection");
+    }
+
+    private void CopyToClipboard(IEnumerable<BPNode> nodes, string what)
+    {
+        if (_document == null || _selectedPage == null) return;
+        try
+        {
+            var game = ApplicationService.ApplicationView.CUE4Parse.Provider.Versions.Game;
+            var context = _document.ClipboardContext(_selectedPage, new BlueprintClipboardFormat(game));
+            var result = BlueprintClipboardExporter.Export(nodes, context);
+            if (result.NodeCount == 0)
+            {
+                CopyMessage = $"Nothing copied: none of the {result.Skipped.Count} nodes can be exported yet.";
+                return;
+            }
+
+            Clipboard.SetText(result.Text);
+            var skipped = result.Skipped.Count == 0 ? "" : $", {result.Skipped.Count} skipped (no editor format yet)";
+            CopyMessage = $"Copied {result.NodeCount} node{(result.NodeCount == 1 ? "" : "s")} for {game}{skipped}. Paste into a Blueprint graph in the editor.";
+            Log.Information("Blueprint graph: copied {What} of {Package}.{Page}: {Nodes} nodes, {Links} links, format {Game}; skipped: {Skipped}",
+                what, _entry.Path, _selectedPage.Name, result.NodeCount, result.LinkCount, game, string.Join(", ", result.Skipped));
+            FLogger.Append(ELog.Information, () => FLogger.Text(CopyMessage, Constants.WHITE, true));
+        }
+        catch (Exception e)
+        {
+            // Clipboard access can fail when another app holds it; never let that escape.
+            Log.Error(e, "Blueprint graph: copying to the clipboard failed");
+            CopyMessage = $"Couldn't copy: {e.Message}";
+        }
+    }
+
+    private string _copyMessage;
+    /// <summary>Result of the last copy, shown under the toolbar until the next page change.</summary>
+    public string CopyMessage
+    {
+        get => _copyMessage;
+        private set => SetProperty(ref _copyMessage, value);
     }
 
     /// <summary>Turns on Settings → Serialize Script Bytecode (saved) and reloads the package.</summary>
@@ -182,6 +248,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
 
     private void ShowPage(BlueprintPage page)
     {
+        CopyMessage = null;
         if (_document == null) return;
         if (_results.TryGetValue(page, out var cached))
         {

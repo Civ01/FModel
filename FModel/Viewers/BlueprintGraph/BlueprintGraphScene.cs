@@ -19,7 +19,7 @@ namespace FModel.Viewers.BlueprintGraph;
 /// this class only paints: 34 px header area, 32 px pin rows, connectors 20 px inside the node edges.
 /// </para>
 /// </summary>
-public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
+public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISelectableScene
 {
     // Graph panel and node body, close to the editor's default dark look.
     public static readonly SKColor Background = new(38, 38, 38);
@@ -28,6 +28,10 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
     private static readonly SKColor NodeBody = new(18, 18, 18, 232);
     private static readonly SKColor NodeBorder = new(0, 0, 0, 255);
     private static readonly SKColor HoverBorder = new(255, 255, 255, 150);
+    // The editor's selection outline (orange) and marquee.
+    private static readonly SKColor SelectionBorder = new(241, 176, 0);
+    private static readonly SKColor MarqueeFill = new(255, 255, 255, 24);
+    private static readonly SKColor MarqueeBorder = new(255, 255, 255, 150);
     private static readonly SKColor PinText = new(235, 235, 235);
     private static readonly SKColor TitleShadow = new(0, 0, 0, 220);
     private static readonly SKColor CompactText = new(255, 255, 255, 140);
@@ -59,8 +63,17 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
     private BPNode _hovered;
     private GraphPin _hoveredPin;
     private SKPoint? _pointer;
+    private readonly HashSet<BPNode> _selected = [];
+    private SKRect? _marquee;
 
     public event Action Changed;
+
+    /// <summary>Raised when the set of selected nodes changes.</summary>
+    public event Action SelectionChanged;
+
+    /// <summary>Selected nodes in graph order.</summary>
+    public IReadOnlyList<BPNode> SelectedNodes => _nodes.Where(_selected.Contains).ToList();
+    public int SelectedCount => _selected.Count;
 
     public BPGraph Graph => _graph;
     public BPNode HoveredNode => _hovered;
@@ -84,6 +97,9 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
         _graph = graph;
         _hovered = null;
         _hoveredPin = null;
+        var hadSelection = _selected.Count > 0;
+        _selected.Clear();
+        _marquee = null;
         _nodes = graph?.Nodes.Where(n => n != null).ToList() ?? [];
         _wires = [];
         _wiresOf = new Dictionary<BPNode, List<Wire>>();
@@ -103,6 +119,52 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
         }
 
         Changed?.Invoke();
+        if (hadSelection) SelectionChanged?.Invoke();
+    }
+
+    public bool SetMarquee(SKRect? screenRect)
+    {
+        if (_marquee == screenRect) return false;
+        _marquee = screenRect;
+        return true;
+    }
+
+    public bool SelectInRect(SKRect screenRect, ViewTransform view, bool additive)
+    {
+        var world = new SKRect((float) view.ToWorldX(screenRect.Left), (float) view.ToWorldY(screenRect.Top),
+            (float) view.ToWorldX(screenRect.Right), (float) view.ToWorldY(screenRect.Bottom));
+        world = SKRect.Create(Math.Min(world.Left, world.Right), Math.Min(world.Top, world.Bottom), Math.Abs(world.Width), Math.Abs(world.Height));
+        var hits = _nodes.Where(n => SKRect.Create(n.X, n.Y, n.NodeWidth, n.NodeHeight).IntersectsWith(world)).ToList();
+        if (!additive && _selected.SetEquals(hits)) return false;
+        if (!additive) _selected.Clear();
+        var before = _selected.Count;
+        _selected.UnionWith(hits);
+        if (additive && _selected.Count == before) return false;
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    public bool ToggleAt(SKPoint pointer, ViewTransform view)
+    {
+        if (NodeAt(pointer, view) is not { } node) return false;
+        if (!_selected.Remove(node)) _selected.Add(node);
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    public bool ClearSelection()
+    {
+        if (_selected.Count == 0) return false;
+        _selected.Clear();
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    /// <summary>Selects every node (headless use and tests).</summary>
+    public void SelectAll()
+    {
+        _selected.UnionWith(_nodes);
+        SelectionChanged?.Invoke();
     }
 
     private void BuildWires()
@@ -239,6 +301,14 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
 
         canvas.Restore();
 
+        if (_marquee is { } marquee)
+        {
+            using var mf = new SKPaint { Color = MarqueeFill, Style = SKPaintStyle.Fill };
+            using var mb = new SKPaint { Color = MarqueeBorder, Style = SKPaintStyle.Stroke, StrokeWidth = 1, PathEffect = SKPathEffect.CreateDash([4, 3], 0) };
+            canvas.DrawRect(marquee, mf);
+            canvas.DrawRect(marquee, mb);
+        }
+
         if (ShowTooltips) DrawTooltip(canvas, viewport, theme, typeface);
     }
 
@@ -348,6 +418,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
         {
             fill.Color = node.HeaderHidden ? NodeBody : title.WithAlpha(200);
             canvas.DrawRect(rect, fill);
+            if (_selected.Contains(node)) DrawSelection(canvas, rect, scale, stroke);
             return;
         }
 
@@ -380,10 +451,11 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
             fill.Shader = null;
         }
 
-        // Border (white-ish when hovered).
+        // Border (white-ish when hovered); selected nodes get the editor's orange outline just outside it.
         stroke.StrokeWidth = node == _hovered ? Math.Max(1.5f, 1.5f / scale) : 1f;
         stroke.Color = node == _hovered ? HoverBorder : NodeBorder;
         canvas.DrawRoundRect(rect, CornerRadius, CornerRadius, stroke);
+        if (_selected.Contains(node)) DrawSelection(canvas, rect, scale, stroke);
 
         var showText = scale >= TextLodScale;
         if (showText)
@@ -424,6 +496,16 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene
 
         foreach (var pin in node.Input) DrawPin(canvas, node, pin, showText, text, fill, stroke);
         foreach (var pin in node.Output) DrawPin(canvas, node, pin, showText, text, fill, stroke);
+    }
+
+    private static void DrawSelection(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke)
+    {
+        var width = Math.Max(2f, 2f / scale); // at least 2 screen px when zoomed out
+        stroke.Color = SelectionBorder;
+        stroke.StrokeWidth = width;
+        var outer = SKRect.Inflate(rect, width, width);
+        canvas.DrawRoundRect(outer, CornerRadius + width, CornerRadius + width, stroke);
+        stroke.StrokeWidth = 1f;
     }
 
     private static void DrawTopRounded(SKCanvas canvas, SKRect rect, bool squareBottom, SKPaint paint)

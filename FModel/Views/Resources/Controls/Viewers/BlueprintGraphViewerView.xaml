@@ -33,6 +33,13 @@
         </Style>
 
         <ContextMenu x:Key="NodeMenu">
+            <MenuItem Header="Copy Opened Graph" Click="OnCopyGraphClick" IsEnabled="{Binding HasGraph}"
+                      ToolTip="Copies the whole graph as Unreal Editor nodes: paste into a Blueprint graph with Ctrl+V" />
+            <MenuItem Header="Copy Selected Nodes" InputGestureText="Ctrl+C" Click="OnCopySelectionClick" IsEnabled="{Binding HasSelection}"
+                      ToolTipService.ShowOnDisabled="True"
+                      ToolTip="Copies the selected nodes as Unreal Editor nodes. Select with Ctrl+drag, Ctrl+click toggles a node." />
+            <MenuItem Header="Clear Selection" InputGestureText="Esc" Click="OnClearSelectionClick" IsEnabled="{Binding HasSelection}" />
+            <Separator />
             <MenuItem Header="Copy Node Title" Click="OnCopyNodeName" />
             <MenuItem Header="Copy Node Class" Click="OnCopyNodeClass" />
             <Separator />
@@ -40,6 +47,13 @@
         </ContextMenu>
 
         <ContextMenu x:Key="CanvasMenu">
+            <MenuItem Header="Copy Opened Graph" Click="OnCopyGraphClick" IsEnabled="{Binding HasGraph}"
+                      ToolTip="Copies the whole graph as Unreal Editor nodes: paste into a Blueprint graph with Ctrl+V" />
+            <MenuItem Header="Copy Selected Nodes" InputGestureText="Ctrl+C" Click="OnCopySelectionClick" IsEnabled="{Binding HasSelection}"
+                      ToolTipService.ShowOnDisabled="True"
+                      ToolTip="Copies the selected nodes as Unreal Editor nodes. Select with Ctrl+drag, Ctrl+click toggles a node." />
+            <MenuItem Header="Clear Selection" InputGestureText="Esc" Click="OnClearSelectionClick" IsEnabled="{Binding HasSelection}" />
+            <Separator />
             <MenuItem Header="Fit to View" InputGestureText="F" Click="OnFitClick" />
             <MenuItem Header="Decompile Again" Click="OnReloadClick" />
             <Separator />
@@ -59,6 +73,9 @@
                 TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"
+                               Text="{Binding SelectedCount, StringFormat={}{0} selected}"
+                               Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}"
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
                     <Button Style="{StaticResource ViewerToolButton}" ToolTip="Fit to View (F / double-click empty space)" Click="OnFitClick">
@@ -110,8 +127,13 @@
             </DockPanel>
         </Border>
 
+        <Border Style="{StaticResource Banner}"
+                Visibility="{Binding CopyMessage, Converter={x:Static converters:StringToVisibilityConverter.Instance}, FallbackValue=Collapsed}">
+            <TextBlock FontSize="11" VerticalAlignment="Center" Text="{Binding CopyMessage}" TextTrimming="CharacterEllipsis" ToolTip="{Binding CopyMessage}" />
+        </Border>
+
         <Grid>
-            <viewers:SkiaCanvasView x:Name="GraphCanvas" Scene="{Binding Scene}" View="{Binding View}"
+            <viewers:SkiaCanvasView x:Name="GraphCanvas" Scene="{Binding Scene}" View="{Binding View}" KeyDown="OnCanvasKeyDown"
                                     ContextMenuOpening="OnCanvasContextMenuOpening"
                                     ContextMenu="{StaticResource CanvasMenu}" />
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding Status}"

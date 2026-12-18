@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
@@ -39,6 +40,32 @@ public partial class BlueprintGraphViewerView : UserControl
     private void OnCopyProblemsClick(object sender, RoutedEventArgs e)
     {
         if (ViewModel?.ProblemsDetail is { Length: > 0 } detail) Clipboard.SetText(detail);
+    }
+
+    private void OnCopyGraphClick(object sender, RoutedEventArgs e) => ViewModel?.CopyOpenedGraph();
+
+    private void OnCopySelectionClick(object sender, RoutedEventArgs e) => ViewModel?.CopySelection();
+
+    private void OnClearSelectionClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.GraphScene.ClearSelection() == true) GraphCanvas.InvalidateVisual();
+    }
+
+    private void OnCanvasKeyDown(object sender, KeyEventArgs e)
+    {
+        if (ViewModel == null || Keyboard.Modifiers != ModifierKeys.Control) return;
+        switch (e.Key)
+        {
+            case Key.C when ViewModel.HasSelection:
+                ViewModel.CopySelection();
+                e.Handled = true;
+                break;
+            case Key.A when ViewModel.HasGraph:
+                ViewModel.GraphScene.SelectAll();
+                GraphCanvas.InvalidateVisual();
+                e.Handled = true;
+                break;
+        }
     }
 
     private void OnEnableScriptDataClick(object sender, RoutedEventArgs e) => ViewModel?.EnableScriptData();
