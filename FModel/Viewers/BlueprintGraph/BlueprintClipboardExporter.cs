@@ -673,6 +673,18 @@ public static class BlueprintClipboardExporter
                         SelfClass = string.IsNullOrEmpty(call.OuterName) ? null : call.OuterName,
                     };
 
+                case K2Node_MakeStruct make when !string.IsNullOrEmpty(make.StructPath) && make.StructPath != None && make.StructPath.Contains('.'):
+                    // Output pin named after the struct (StructType->GetFName()), inputs after the member properties.
+                    var madeStruct = make.StructPath[(make.StructPath.LastIndexOf('.') + 1)..];
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_MakeStruct",
+                        Properties = () => [$"StructType={ObjectRef(TypeClassOf("struct", make.StructPath), make.StructPath, format)}", "bMadeAfterOverridePinRemoval=True"],
+                        PinName = pin => pin.IsOutput ? madeStruct
+                            : make.Input.IndexOf(pin) is >= 0 and var i && i < make.MemberNames.Count ? make.MemberNames[i]
+                            : DefaultPinName(pin),
+                    };
+
                 case K2Node_VariableGet structGet when structGet.TargetPin?.PinType.PinCategory == PinType.Struct:
                     // A struct member read (EX_StructMemberContext) is a Break node in the editor. Its input pin is named
                     // after the struct; outputs keep the member's full name (Blueprint structs: "MemberVar_0_<guid>").

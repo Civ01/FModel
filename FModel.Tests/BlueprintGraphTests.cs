@@ -268,6 +268,25 @@ public class BlueprintClipboardTests
         Assert.EndsWith("End Object\r\n", text);
     }
 
+    [Fact]
+    public void MakeStruct_UsesStructAndMemberNames()
+    {
+        var member = new GraphPin("MemberVar_0", "true", EEdGraphPinDirection.EGPD_Input, T(PinType.Bool));
+        var make = new K2Node_MakeStruct("BP_Struct", [member], null)
+        {
+            NodeType = "K2Node_MakeStruct",
+            StructPath = "/Game/Mods/X/BP_Struct.BP_Struct",
+            MemberNames = ["MemberVar_0_BA56A81945C66230D62C13BF97243E88"],
+        };
+        var text = BlueprintClipboardExporter.Export([make], Context(EGame.GAME_UE5_6)).Text;
+
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_MakeStruct", text);
+        Assert.Contains("StructType=\"/Script/CoreUObject.UserDefinedStruct'/Game/Mods/X/BP_Struct.BP_Struct'\"", text);
+        Assert.Contains("PinName=\"MemberVar_0_BA56A81945C66230D62C13BF97243E88\"", text);
+        Assert.Contains("PinName=\"BP_Struct\"", text);
+        Assert.Contains("DefaultValue=\"true\"", text);
+    }
+
     [Theory]
     [InlineData(EGame.GAME_UE5_4, "\"/Script/Engine.UserDefinedStruct'/Game/S.S'\"")]
     [InlineData(EGame.GAME_UE5_5, "\"/Script/CoreUObject.UserDefinedStruct'/Game/S.S'\"")]
