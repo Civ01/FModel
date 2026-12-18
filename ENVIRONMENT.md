@@ -74,6 +74,16 @@ its own new, empty folder.
   dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
   ```
   `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
+- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples are
+  in `/home/claude/samples/raw/{4.27,5.6}` (from the upload `*-BP_test.7z`: `NN_name.txt` + a cooked `Paks/` of
+  `/Game/Mods/UEGraphExport/Actor`). Writes `TestResults/bp-samples/<version>/report.txt` (matched nodes, every
+  property/pin difference) and our export per graph (`ours.<graph>.txt`):
+  ```bash
+  export BPSAMPLES=/home/claude/samples/raw BPSAMPLES_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap  # BPSAMPLES_VERSION=5.6
+  dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintClipboardSampleTests"
+  ```
+  The Isle's jmap works for the 5.6 test project (same engine). There's no 4.27 jmap, so 4.27 samples are format
+  reference only.
 - Submodule `UEBlueprintGraphViewer` (branch `feature/fmodel-core` of our fork): FModel references its
   `UEBlueprintGraphViewer.Core` project, which builds against FModel's CUE4Parse through `CUE4ParseDir`
   (`Directory.Build.props`). Its own nested CUE4Parse submodule is never needed: don't init it.
