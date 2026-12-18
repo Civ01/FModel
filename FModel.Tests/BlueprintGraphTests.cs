@@ -445,6 +445,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var clipboardDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-clipboard");
         Directory.CreateDirectory(clipboardDir);
         var errors = new Dictionary<string, int>();
+        var macroCounts = new Dictionary<string, int>();
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
 
@@ -474,6 +475,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     continue;
                 }
                 if (result.Problems.Count > 0) warnings++; else clean++;
+                foreach (var macro in result.Graph.Nodes.Where(n => n.NodeType == "K2Node_MacroInstance"))
+                    macroCounts[macro.Name] = macroCounts.GetValueOrDefault(macro.Name) + 1;
 
                 // UE clipboard text for the whole page: must be well-formed and self-consistent.
                 var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
@@ -508,6 +511,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP; {pages} pages: {clean} clean, {warnings} with warnings, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
+        output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));
         output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +
                          string.Join(", ", skippedTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")));
 

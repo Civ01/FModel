@@ -400,8 +400,9 @@ public static class BlueprintClipboardExporter
 
         if (self)
         {
-            if (pin.Value?.StartsWith("Default__", StringComparison.Ordinal) == true && !string.IsNullOrEmpty(selfClass))
-                Prop("DefaultObject", Quote($"{selfClass[..selfClass.LastIndexOf('.')]}.{pin.Value}"));
+            // A class path is "/Package/Path.Class"; its CDO is "/Package/Path.Default__Class". A bare name has no package to write.
+            if (pin.Value?.StartsWith("Default__", StringComparison.Ordinal) == true && selfClass?.LastIndexOf('.') is > 0 and var dot)
+                Prop("DefaultObject", Quote($"{NormalizePath(selfClass[..dot])}.{pin.Value}"));
         }
         else if (!pin.IsOutput && t.PinCategory != PinType.exec && !string.IsNullOrEmpty(pin.Value))
         {
@@ -1097,6 +1098,7 @@ public static class BlueprintClipboardExporter
         "DoOnce MultiInput" => "DoOnce MultiInput",
         "Do N" => "DoN",
         "Flip Flop" => "FlipFlop",
+        "Gate" => "Gate",
         "Is Valid" => "IsValid",
         _ => null,
     };

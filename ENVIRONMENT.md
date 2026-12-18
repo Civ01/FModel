@@ -74,20 +74,27 @@ its own new, empty folder.
   dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
   ```
   `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
-- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples are
-  in `/home/claude/samples/raw/{4.27,5.6}` (from the upload `*-BP_test.7z`: `NN_name.txt` + a cooked `Paks/` of
-  `/Game/Mods/UEGraphExport/Actor`). Writes `TestResults/bp-samples/<version>/report.txt` (matched nodes, every
-  property/pin difference) and our export per graph (`ours.<graph>.txt`):
+- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v3,
+  upload `*-BP_tests_v3.7z`) are in `/home/claude/samples/v3/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
+  `/Game/Mods/UEGraphExport/Actor` + `jmap/` (4.27 `Sandfox.jmap`, 5.6 `TheIsle_Client.jmap`). Writes
+  `TestResults/bp-samples/<version>/report.txt` (matched nodes, every property/pin difference) and our export per graph
+  (`ours.<graph>.txt`); `BPSAMPLES_DUMPGRAPH=1` also writes the decompiled graph (`graph.<graph>.txt`):
   ```bash
-  export BPSAMPLES=/home/claude/samples/raw BPSAMPLES_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap  # BPSAMPLES_VERSION=5.6
+  export BPSAMPLES=/home/claude/samples/v3 BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/v3/4.27/jmap/Sandfox.jmap
   dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintClipboardSampleTests"
   ```
-  The samples are v2 (upload `*-BP_tests_v2.7z`). For 5.6 use The Isle's jmap (same engine); for 4.27 run with
-  `BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/raw/4.27/jmap/Sandfox.jmap`.
-  The 5.6 cook is Shipping-stripped: Development-only `PrintString` and the pure nodes feeding it are gone (2 PrintString
-  calls vs 12 in 4.27), so 4.27 is the complete reference. Unwired nodes (e.g. 04's Switch on Enum) compile to nothing
-  and can never match; so do input events whose only body was a stripped Print String. Scores (Dec 2026): 4.27 148/186,
-  5.6 117/187.
+  Scores (Dec 2026): 4.27 186/199, 5.6 179/199. What can't match and why:
+  - reroute Knots (compiled away); an unwired-Selection Switch on Enum (the cook keeps byte literals, not the enum);
+    a Branch on a pure cast's bSuccess (same bytecode as an impure cast);
+  - Do Once placed directly on a While Loop's Loop Body: the decompiler merges both Sequences, so no pattern matches;
+  - 5.6 only: the cook is older than the 5.6 text in two places (a Switch on String case, and the function library
+    called in Sample15).
+  `BPDEBUG_FULL=1` keeps whole decompiler problem messages (stack traces) instead of their first line.
+- Macro patterns (`UEBlueprintGraphViewer/Macros/*.json`, all embedded): matched against the decompiled graph *before*
+  macros are collapsed and temporaries cleared, so build new ones from that raw graph (`FunctionDecompiler` with
+  `GlobalContext.IsParsingMacros = false` and `IsClearingTempVars = false`, then `BPGraph.ToMacro(nodes, title)` and
+  `GraphJson.ToJson`). Rename the tunnel pins to the editor's pin names: the exporter maps macro pins by name when the
+  pattern doesn't have all of them. `Gate.json` was made this way from the 4.27 sample.
 - Submodule `UEBlueprintGraphViewer` (branch `feature/fmodel-core` of our fork): FModel references its
   `UEBlueprintGraphViewer.Core` project, which builds against FModel's CUE4Parse through `CUE4ParseDir`
   (`Directory.Build.props`). Its own nested CUE4Parse submodule is never needed: don't init it.

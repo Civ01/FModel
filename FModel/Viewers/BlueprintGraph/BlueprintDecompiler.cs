@@ -192,7 +192,7 @@ public static class BlueprintDecompiler
                 var decompiler = new FunctionDecompiler(document.Asset, game, page.Function);
                 var result = decompiler.Decompile(null);
                 decompileTime = timer.Elapsed;
-                problems = result.Problems.Select(p => new BlueprintProblem(FirstLine(p.Message), p.IsCritical)).ToList();
+                problems = result.Problems.Select(p => new BlueprintProblem(Environment.GetEnvironmentVariable("BPDEBUG_FULL") == "1" ? p.Message : FirstLine(p.Message), p.IsCritical)).ToList();
 
                 timer.Restart();
                 decompiler.Graph.LayoutNodesMsagl(null); // the built-in layout while Settings.IsMSAGL is off
