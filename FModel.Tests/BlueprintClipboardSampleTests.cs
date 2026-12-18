@@ -25,7 +25,7 @@ internal sealed class ClipNode
     {
         get
         {
-            foreach (var p in new[] { "FunctionReference", "VariableReference", "CustomFunctionName", "EventReference", "MacroGraphReference", "TargetType", "StructType", "Enum", "InputKey", "DelegateReference", "TimelineName", "ComponentPropertyName" })
+            foreach (var p in new[] { "FunctionReference", "VariableReference", "CustomFunctionName", "EventReference", "MacroGraphReference", "TargetType", "StructType", "Enum", "InputKey", "DelegateReference", "TimelineName", "ComponentPropertyName", "InputAction", "InputAxisName" })
                 if (Props.TryGetValue(p, out var v)) return $"{Class}|{p}={ClipText.Normalize(v)}";
             return Class;
         }
@@ -172,6 +172,8 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
             if (result.Error != null) { report.AppendLine($"page {page}: ERROR {result.Error}"); continue; }
             var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
             File.WriteAllText(Path.Combine(outDir, $"ours.{page.Name}.txt"), clip.Text);
+            foreach (var bound in result.Graph.Nodes.OfType<UEBlueprintGraphViewer.Nodes.K2Node_ComponentBoundEvent>())
+                report.AppendLine($"bound event {bound.Name}: component {bound.ComponentName} ({bound.ComponentClass ?? "class unknown"}), delegate {bound.DelegateName} on {bound.DelegateOwnerClass ?? "?"}, signature {bound.SignatureOuter}:{bound.SignatureFunction}");
             report.AppendLine($"page {page}: {result.Graph.Nodes.Count} nodes, exported {clip.NodeCount}, skipped [{string.Join(", ", clip.Skipped)}]; problems: {string.Join(" | ", result.Problems.Select(p => p.Message))}");
             var parsed = ClipText.Parse(clip.Text);
             foreach (var n in parsed) n.Name = $"{page.Name}/{n.Name}";

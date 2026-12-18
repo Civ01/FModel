@@ -86,7 +86,8 @@ its own new, empty folder.
   `BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/raw/4.27/jmap/Sandfox.jmap`.
   The 5.6 cook is Shipping-stripped: Development-only `PrintString` and the pure nodes feeding it are gone (2 PrintString
   calls vs 12 in 4.27), so 4.27 is the complete reference. Unwired nodes (e.g. 04's Switch on Enum) compile to nothing
-  and can never match. Scores (Dec 2026): 4.27 136/186, 5.6 110/187.
+  and can never match; so do input events whose only body was a stripped Print String. Scores (Dec 2026): 4.27 148/186,
+  5.6 117/187.
 - Submodule `UEBlueprintGraphViewer` (branch `feature/fmodel-core` of our fork): FModel references its
   `UEBlueprintGraphViewer.Core` project, which builds against FModel's CUE4Parse through `CUE4ParseDir`
   (`Directory.Build.props`). Its own nested CUE4Parse submodule is never needed: don't init it.

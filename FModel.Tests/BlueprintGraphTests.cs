@@ -269,6 +269,16 @@ public class BlueprintClipboardTests
     }
 
     [Theory]
+    [InlineData("Sandfox/Content/Mods/X/Actor.Actor_C", "/Game/Mods/X/Actor.Actor_C")]
+    [InlineData("/Game/Mods/X/Actor.Actor_C", "/Game/Mods/X/Actor.Actor_C")]
+    [InlineData("TheIsle/Plugins/Foo/Bar/Content/BP_A.BP_A_C", "/Bar/BP_A.BP_A_C")]
+    [InlineData("/Script/Engine.Actor", "/Script/Engine.Actor")]
+    public void NormalizePath_MapsDiskPathsToMountPoints(string path, string expected)
+    {
+        Assert.Equal(expected, BlueprintClipboardExporter.NormalizePath(path));
+    }
+
+    [Theory]
     [InlineData(EGame.GAME_UE4_27, "bIsPureFunc")]
     [InlineData(EGame.GAME_UE5_4, "bIsPureFunc")]
     [InlineData(EGame.GAME_UE5_5, "bDefaultsToPureFunc")]

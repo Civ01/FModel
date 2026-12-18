@@ -92,14 +92,20 @@ public static class BlueprintClipboardExporter
         var format = context.Format;
         var all = nodes.Where(n => n != null).Distinct().ToList();
 
+        var (folded, typeOverrides, dataBypass) = FoldCompilerNodes(all);
+
         // Pick a writer per node; the rest are reported.
         var writers = new Dictionary<BPNode, NodeWriter>();
         var skipped = new List<string>();
-        foreach (var node in all)
+        foreach (var node in all.Where(n => !folded.Contains(n)))
         {
             var writer = NodeWriter.For(node, context);
             if (writer == null) skipped.Add($"{node.NodeType ?? node.GetType().Name} ({node.Name})");
-            else writers[node] = writer;
+            else
+            {
+                writer.PinTypeOverride = pin => typeOverrides.TryGetValue(pin, out var t) ? t : (GraphPinType?) null;
+                writers[node] = writer;
+            }
         }
 
         // Names and ids first, so links can point forward.
@@ -133,6 +139,38 @@ public static class BlueprintClipboardExporter
             AddLink(pin, other);
             AddLink(other, pin);
         }
+        // Links that ran through folded nodes: exec goes straight through them, data comes from what they stood for.
+        foreach (var node in exported)
+        foreach (var pin in Pins(node))
+        foreach (var other in pin.LinkedTo)
+        {
+            if (other?.ParentNode == null || !folded.Contains(other.ParentNode)) continue;
+            foreach (var target in ThroughFolded(pin, other, folded, dataBypass))
+            {
+                if (!pinIds.ContainsKey(target) || !names.ContainsKey(target.ParentNode)) continue;
+                AddLink(pin, target);
+                AddLink(target, pin);
+            }
+        }
+
+        // "self" passed into an ordinary input (Spawn Actor's Owner, Construct Object's Outer) is a Self node in the
+        // editor; a call's own target pin left unwired already means self.
+        var selfNodes = new List<(string Name, string PinId, GraphPin Target, BPNode Owner)>();
+        var extraLinks = new Dictionary<GraphPin, List<string>>();
+        foreach (var node in exported)
+        {
+            var writer = writers[node];
+            foreach (var pin in node.Input.Where(p => p != null && writer.IncludePin(p)))
+            {
+                if (pin.Value != "self" || pin.IsHidden || linkMap.ContainsKey(pin)) continue;
+                if (pin.PinType.PinCategory is not (PinType.Object or PinType.Interface)) continue;
+                if (writer.PinName(pin) == "self" && !writer.SelfPinTakesSelfNode) continue;
+                var selfName = $"K2Node_Self_{selfNodes.Count}";
+                var selfPinId = Guid(context, $"self/{selfNodes.Count}");
+                selfNodes.Add((selfName, selfPinId, pin, node));
+                extraLinks[pin] = [$"{selfName} {selfPinId}"];
+            }
+        }
 
         var sb = new StringBuilder();
         var links = 0;
@@ -142,9 +180,9 @@ public static class BlueprintClipboardExporter
             var writer = writers[node];
             var name = names[node];
 
-            sb.Append($"Begin Object Class=/Script/BlueprintGraph.{writer.ClassName} Name=\"{name}\"");
+            sb.Append($"Begin Object Class=/Script/{writer.Module}.{writer.ClassName} Name=\"{name}\"");
             if (format.ExportPath)
-                sb.Append($" ExportPath=\"/Script/BlueprintGraph.{writer.ClassName}'{context.ObjectPath}:{context.GraphName}.{name}'\"");
+                sb.Append($" ExportPath=\"/Script/{writer.Module}.{writer.ClassName}'{context.ObjectPath}:{context.GraphName}.{name}'\"");
             sb.Append("\r\n");
 
             foreach (var line in writer.Properties())
@@ -158,8 +196,9 @@ public static class BlueprintClipboardExporter
             {
                 var linked = linkMap.GetValueOrDefault(pin) ?? [];
                 links += linked.Count;
+                var linkTexts = linked.Select(l => $"{names[l.ParentNode]} {pinIds[l]}").Concat(extraLinks.GetValueOrDefault(pin) ?? []);
                 sb.Append(Indent).Append("CustomProperties Pin ")
-                    .Append(PinText(pin, writer.PinName(pin), pinIds[pin], linked.Select(l => $"{names[l.ParentNode]} {pinIds[l]}"), format, writer))
+                    .Append(PinText(pin, writer.PinName(pin), pinIds[pin], linkTexts, format, writer))
                     .Append("\r\n");
             }
 
@@ -178,10 +217,31 @@ public static class BlueprintClipboardExporter
             sb.Append("End Object\r\n");
         }
 
+        foreach (var (selfName, selfPinId, target, owner) in selfNodes)
+        {
+            sb.Append($"Begin Object Class=/Script/BlueprintGraph.K2Node_Self Name=\"{selfName}\"");
+            if (format.ExportPath)
+                sb.Append($" ExportPath=\"/Script/BlueprintGraph.K2Node_Self'{context.ObjectPath}:{context.GraphName}.{selfName}'\"");
+            sb.Append("\r\n");
+            // Just left of the node it feeds, roughly at the pin's row.
+            var row = owner.Input.IndexOf(target);
+            sb.Append(Indent).Append("NodePosX=").Append(Snap(owner.X - 160)).Append("\r\n");
+            sb.Append(Indent).Append("NodePosY=").Append(Snap(owner.Y + 32 + 24 * Math.Max(row, 0))).Append("\r\n");
+            sb.Append(Indent).Append("NodeGuid=").Append(Guid(context, $"selfnode/{selfName}")).Append("\r\n");
+            sb.Append(Indent).Append("CustomProperties Pin (")
+                .Append($"PinId={selfPinId},PinName=\"self\",Direction=\"EGPD_Output\",PinType.PinCategory=\"object\",PinType.PinSubCategory=\"self\",PinType.PinSubCategoryObject=None,")
+                .Append("PinType.PinSubCategoryMemberReference=(),PinType.PinValueType=(),PinType.ContainerType=None,PinType.bIsReference=False,PinType.bIsConst=False,PinType.bIsWeakPointer=False,PinType.bIsUObjectWrapper=False,")
+                .Append(format.SinglePrecisionFlag ? "PinType.bSerializeAsSinglePrecisionFloat=False," : "")
+                .Append($"LinkedTo=({names[owner]} {pinIds[target]},),")
+                .Append("PersistentGuid=00000000000000000000000000000000,bHidden=False,bNotConnectable=False,bDefaultValueIsReadOnly=False,bDefaultValueIsIgnored=False,bAdvancedView=False,bOrphanedPin=False,)\r\n");
+            sb.Append("End Object\r\n");
+            links += 2;
+        }
+
         return new BlueprintClipboardResult
         {
             Text = sb.ToString(),
-            NodeCount = exported.Count,
+            NodeCount = exported.Count + selfNodes.Count,
             LinkCount = links / 2, // each link is written on both of its pins
             Skipped = skipped,
         };
@@ -193,6 +253,97 @@ public static class BlueprintClipboardExporter
     private static int Snap(float v) => (int) Math.Round(v / 16f) * 16;
 
     /// <summary>Deterministic GUIDs (same graph → same text); the editor makes fresh ones on paste.</summary>
+    /// <summary>
+    /// Nodes the compiler adds that the editor graph doesn't have, with what replaces them:
+    /// <list type="bullet">
+    /// <item>The Enhanced Input event types ActionValue from the action (bool/float/Vector2D/Vector); the compiler inserts a
+    /// <c>Conv_InputActionValueTo*</c> call behind it. The call goes and ActionValue takes its type.</item>
+    /// <item>Input events copy their outputs into temporaries (Assign + temporary variable). Those go; readers of a
+    /// temporary read the event's output.</item>
+    /// </list>
+    /// Exec runs straight through every folded node.
+    /// </summary>
+    private static (HashSet<BPNode> Folded, Dictionary<GraphPin, GraphPinType> Types, Dictionary<GraphPin, GraphPin> Data) FoldCompilerNodes(List<BPNode> all)
+    {
+        var folded = new HashSet<BPNode>();
+        var types = new Dictionary<GraphPin, GraphPinType>();
+        var data = new Dictionary<GraphPin, GraphPin>();
+
+        foreach (var input in all.OfType<K2Node_EnhancedInputAction>())
+        {
+            var actionValue = input.Output.FirstOrDefault(p => p?.PinName == "ActionValue");
+            if (actionValue == null) continue;
+            foreach (var conv in actionValue.LinkedTo.Select(l => l?.ParentNode).OfType<K2Node_CallFunction>().Distinct().ToList())
+            {
+                if (conv.FunctionName?.StartsWith("Conv_InputActionValueTo", StringComparison.Ordinal) != true) continue;
+                var result = conv.Output.FirstOrDefault(p => p != null && p.PinType.PinCategory != PinType.exec);
+                if (result == null) continue;
+                folded.Add(conv);
+                var valueType = result.PinType;
+                if (string.IsNullOrEmpty(valueType.PinSubCategoryObject) || valueType.PinSubCategoryObject == None)
+                {
+                    valueType.PinSubCategoryObject = conv.FunctionName switch
+                    {
+                        "Conv_InputActionValueToAxis2D" => "/Script/CoreUObject.Vector2D",
+                        "Conv_InputActionValueToAxis3D" => "/Script/CoreUObject.Vector",
+                        _ => valueType.PinSubCategoryObject,
+                    };
+                }
+                types[actionValue] = valueType;
+                data[result] = actionValue;
+            }
+        }
+
+        GraphPin Resolve(GraphPin pin)
+        {
+            for (var guard = 0; pin != null && data.TryGetValue(pin, out var next) && guard < 32; guard++) pin = next;
+            return pin;
+        }
+
+        foreach (var assign in all.OfType<K2Node_AssignmentStatement>())
+        {
+            var source = Resolve(assign.ValuePin?.LinkedTo.FirstOrDefault());
+            if (source?.ParentNode is not (K2Node_EnhancedInputAction or K2Node_InputAction or K2Node_InputAxisEvent or K2Node_InputAxisKey)) continue;
+            var variable = assign.VariablePin?.LinkedTo.FirstOrDefault();
+            if (variable?.ParentNode is not K2Node_TemporaryVariable temp) continue;
+            folded.Add(assign);
+            folded.Add(temp);
+            foreach (var output in temp.Output.Where(p => p != null)) data[output] = source;
+        }
+
+        return (folded, types, data);
+    }
+
+    /// <summary>Where a link from <paramref name="from"/> to a pin of a folded node really goes.</summary>
+    private static IEnumerable<GraphPin> ThroughFolded(GraphPin from, GraphPin into, HashSet<BPNode> folded, Dictionary<GraphPin, GraphPin> data)
+    {
+        if (into.PinType.PinCategory == PinType.exec)
+        {
+            // Only follow forward (out → folded in → folded out → …) so each link is found once, from its start.
+            if (!from.IsOutput) yield break;
+            var seen = new HashSet<BPNode>();
+            var queue = new Queue<BPNode>([into.ParentNode]);
+            while (queue.Count > 0)
+            {
+                var node = queue.Dequeue();
+                if (!seen.Add(node)) continue;
+                foreach (var next in node.Output.Where(p => p?.PinType.PinCategory == PinType.exec).SelectMany(p => p.LinkedTo).Where(p => p?.ParentNode != null))
+                {
+                    if (folded.Contains(next.ParentNode)) queue.Enqueue(next.ParentNode);
+                    else yield return next;
+                }
+            }
+            yield break;
+        }
+
+        // Data: a reader of a folded output reads what it stood for.
+        if (from.IsOutput) yield break;
+        var source = into;
+        for (var guard = 0; source != null && folded.Contains(source.ParentNode) && guard < 32; guard++)
+            source = data.GetValueOrDefault(source);
+        if (source != null && !folded.Contains(source.ParentNode)) yield return source;
+    }
+
     private static string Guid(BlueprintClipboardContext context, string key)
     {
         var hash = MD5.HashData(Encoding.UTF8.GetBytes($"{context.ObjectPath}:{context.GraphName}/{key}"));
@@ -202,7 +353,7 @@ public static class BlueprintClipboardExporter
     private static string PinText(GraphPin pin, string name, string id, IEnumerable<string> links, BlueprintClipboardFormat format, NodeWriter writer)
     {
         var selfClass = writer.SelfClass;
-        var t = pin.PinType;
+        var t = writer.PinTypeOverride?.Invoke(pin) ?? pin.PinType;
         var sb = new StringBuilder("(");
         void Prop(string key, string value) => sb.Append(key).Append('=').Append(value).Append(',');
 
@@ -213,7 +364,11 @@ public static class BlueprintClipboardExporter
         else if (extras?.FriendlyName is { } friendly) Prop("PinFriendlyName", friendly);
         if (pin.IsOutput) Prop("Direction", Quote("EGPD_Output"));
 
-        var (category, subCategory, subObject) = Category(t.PinCategory, t.PinSubCategoryObject, format);
+        // Constants carry no class (a class literal is just "class"); the editor types the pin as the parameter.
+        var typeObject = t.PinSubCategoryObject;
+        if ((string.IsNullOrEmpty(typeObject) || typeObject == None) && pin.Property?.PinType is { } paramType && paramType.PinCategory == t.PinCategory)
+            typeObject = paramType.PinSubCategoryObject;
+        var (category, subCategory, subObject) = Category(t.PinCategory, typeObject, format);
         var self = IsSelfPin(pin, name);
         if (self)
         {
@@ -257,7 +412,8 @@ public static class BlueprintClipboardExporter
                     break;
                 case "object" or "class" or "softobject" or "softclass" or "interface":
                     // Only real object paths: "self" and bare class names aren't something the editor can load.
-                    if (pin.Value != None && pin.Value.StartsWith('/')) Prop("DefaultObject", Quote(pin.Value));
+                    var objectPath = pin.Value.StartsWith('/') ? pin.Value : pin.ObjectPath;
+                    if (pin.Value != None && !string.IsNullOrEmpty(objectPath)) Prop("DefaultObject", Quote(NormalizePath(objectPath)));
                     break;
                 case "real":
                     Prop("DefaultValue", Quote(double.TryParse(pin.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
@@ -320,7 +476,7 @@ public static class BlueprintClipboardExporter
     /// <summary>K2 pin category, sub-category and sub-category object (path) for a decompiler pin type.</summary>
     internal static (string Category, string SubCategory, string SubObject) Category(PinType type, string subObject, BlueprintClipboardFormat format)
     {
-        var obj = string.IsNullOrEmpty(subObject) || subObject == None ? null : subObject;
+        var obj = string.IsNullOrEmpty(subObject) || subObject == None ? null : NormalizePath(subObject);
         return type switch
         {
             PinType.exec => ("exec", "", null),
@@ -373,9 +529,23 @@ public static class BlueprintClipboardExporter
         : "/Script/CoreUObject.Class";
 
     /// <summary>An object reference: <c>"/Script/CoreUObject.Class'/Script/Engine.Actor'"</c> (5.1+) or <c>Class'"/Script/Engine.Actor"'</c>.</summary>
+    private static readonly System.Text.RegularExpressions.Regex ContentPath = new(@"^/?(?:[^/]+/Plugins/(?:[^/]+/)*?(?<plugin>[^/]+)|[^/]+)/Content/(?<rest>.*)$");
+
+    /// <summary>
+    /// Cooked archives can name packages by their on-disk path (<c>Game/Content/Maps/X</c>); the editor wants
+    /// mount points (<c>/Game/Maps/X</c>, <c>/PluginName/X</c>).
+    /// </summary>
+    internal static string NormalizePath(string path)
+    {
+        if (string.IsNullOrEmpty(path) || path.StartsWith("/Script/", StringComparison.Ordinal)) return path;
+        var m = ContentPath.Match(path);
+        if (!m.Success) return path;
+        return m.Groups["plugin"].Success ? $"/{m.Groups["plugin"].Value}/{m.Groups["rest"].Value}" : $"/Game/{m.Groups["rest"].Value}";
+    }
+
     internal static string ObjectRef(string classPath, string objectPath, BlueprintClipboardFormat format) => format.TopLevelAssetPaths
-        ? Quote($"{classPath}'{objectPath}'")
-        : $"{classPath[(classPath.LastIndexOf('.') + 1)..]}'{Quote(objectPath)}'";
+        ? Quote($"{classPath}'{NormalizePath(objectPath)}'")
+        : $"{classPath[(classPath.LastIndexOf('.') + 1)..]}'{Quote(NormalizePath(objectPath))}'";
 
     internal static string Quote(string s)
     {
@@ -401,6 +571,15 @@ public static class BlueprintClipboardExporter
     private sealed class NodeWriter
     {
         public required string ClassName { get; init; }
+
+        /// <summary>Type to write instead of the decompiler's (pins retyped by a fold).</summary>
+        public Func<GraphPin, GraphPinType?> PinTypeOverride { get; set; }
+
+        /// <summary>The pin named "self" is an ordinary input that takes a Self node (Construct Object's Outer from 5.0).</summary>
+        public bool SelfPinTakesSelfNode { get; init; }
+
+        /// <summary>Script package of the node class (Enhanced Input's node lives in InputBlueprintNodes).</summary>
+        public string Module { get; init; } = "BlueprintGraph";
         public Func<IEnumerable<string>> Properties { get; init; } = () => [];
         public Func<GraphPin, string> PinName { get; init; } = DefaultPinName;
 
@@ -524,9 +703,71 @@ public static class BlueprintClipboardExporter
                         PinName = EventPinName,
                     };
 
+                case K2Node_ComponentBoundEvent bound when bound.DelegateOwnerClass != null && bound.SignatureFunction != null:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_ComponentBoundEvent",
+                        Properties = () =>
+                        [
+                            $"DelegatePropertyName={Quote(bound.DelegateName)}",
+                            $"DelegateOwnerClass={ObjectRef(ClassOfClass(bound.DelegateOwnerClass), bound.DelegateOwnerClass, format)}",
+                            $"ComponentPropertyName={Quote(bound.ComponentName)}",
+                            "EventReference=(" + (bound.SignatureOuter == null ? "" : $"MemberParent={ObjectRef(SignatureOuterClass(bound.SignatureOuter), bound.SignatureOuter, format)},")
+                                               + $"MemberName={Quote(bound.SignatureFunction)})",
+                            "bInternalEvent=True",
+                            $"CustomFunctionName={Quote(bound.FunctionName)}",
+                        ],
+                        PinName = EventPinName,
+                    };
+
+                case K2Node_EnhancedInputAction enhanced when !string.IsNullOrEmpty(enhanced.InputActionPath):
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_EnhancedInputAction",
+                        Module = "InputBlueprintNodes",
+                        Properties = () => [$"InputAction={ObjectRef("/Script/EnhancedInput.InputAction", enhanced.InputActionPath, format)}"],
+                        // Cooked parameter names differ from the editor node's pins in some versions.
+                        PinName = pin => pin.PinName switch
+                        {
+                            "SourceAction" => "InputAction",
+                            "ElapsedTime" => "ElapsedSeconds",
+                            "TriggeredTime" => "TriggeredSeconds",
+                            _ => pin.PinName,
+                        },
+                    };
+
+                case K2Node_SpawnActorFromClass:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_SpawnActorFromClass",
+                        // The world context pin is filled in by the node itself.
+                        IncludePin = pin => pin.PinName != "WorldContextObject",
+                        PinName = pin => pin.PinName switch
+                        {
+                            "ActorClass" => "Class",
+                            _ => pin.IsOutput && pin.PinType.PinCategory == PinType.exec ? "then" : pin.IsOutput ? "ReturnValue" : pin.PinName,
+                        },
+                    };
+
+                case K2Node_GenericCreateObject:
+                    var outerPinName = format.Game >= EGame.GAME_UE5_0 ? "self" : "Outer"; // renamed in 5.0
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_GenericCreateObject",
+                        SelfClass = "/Script/CoreUObject.Object",
+                        SelfFriendlyName = "NSLOCTEXT(\"K2Node\", \"OuterPinFriendlyName\", \"Outer\")",
+                        SelfPinTakesSelfNode = true,
+                        PinName = pin => pin.PinName switch
+                        {
+                            "ObjectClass" => "Class",
+                            "Outer" => outerPinName,
+                            _ => pin.IsOutput && pin.PinType.PinCategory == PinType.exec ? "then" : pin.IsOutput ? "ReturnValue" : pin.PinName,
+                        },
+                    };
+
                 case K2Node_ComponentBoundEvent or K2Node_InputAction or K2Node_EnhancedInputAction or K2Node_InputAxisEvent
                     or K2Node_InputAxisKey or K2Node_WidgetAnimationEvent:
-                    return null; // need delegate/component bindings or the input asset path, which the decompiler doesn't keep
+                    return null; // binding not resolved (component or delegate not in the mappings, no input asset), or not supported yet
 
                 case K2Node_Event evt:
                     var overridden = context.OverriddenFunction(evt.FunctionName);
@@ -782,6 +1023,9 @@ public static class BlueprintClipboardExporter
         private static string CaseName(string name) => name.Contains("::") ? name[(name.LastIndexOf("::", StringComparison.Ordinal) + 2)..] : name;
 
         /// <summary>Event/entry exec output is "then"; parameters keep their names.</summary>
+        /// <summary>A signature's outer is a package for engine delegates ("/Script/Engine") and a class otherwise.</summary>
+        private static string SignatureOuterClass(string outer) => outer.Contains('.') ? ClassOfClass(outer) : "/Script/CoreUObject.Package";
+
         private static string EventPinName(GraphPin pin) => pin.PinType.PinCategory == PinType.exec && pin.IsOutput ? "then" : DefaultPinName(pin);
 
         private static string MemberReference(string outer, string member, BlueprintClipboardContext context)
