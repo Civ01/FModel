@@ -93,16 +93,17 @@ step_tools() {
 }
 
 step_repos() {
-  log "repos -> $SRC"
-  mkdir -p "$SRC"
-  if [[ ! -d $SRC/FModel/.git ]]; then
-    git clone -q -b feature/ref-graph https://github.com/Civ01/FModel "$SRC/FModel"
+  log "repos -> $HOME_DIR"
+  if [[ ! -e $HOME_DIR/fmodel ]]; then
+    git clone -q -o github -b feature/bp-graph https://github.com/Civ01/FModel "$HOME_DIR/fmodel"
   fi
-  # CUE4Parse needs its native submodules; Snooper's nested CUE4Parse is never built (see ENVIRONMENT.md).
-  git -C "$SRC/FModel" submodule update --init Snooper
-  git -C "$SRC/FModel" submodule update --init --recursive CUE4Parse
-  git -C "$SRC/FModel/CUE4Parse" remote get-url civ01 >/dev/null 2>&1 || git -C "$SRC/FModel/CUE4Parse" remote add civ01 https://github.com/Civ01/CUE4Parse
-  [[ -d $SRC/UEBlueprintGraphViewer/.git ]] || git clone -q https://github.com/Civ01/UEBlueprintGraphViewer "$SRC/UEBlueprintGraphViewer"
+  # CUE4Parse needs its native submodules; nested CUE4Parse copies in the others are never built (see ENVIRONMENT.md).
+  git -C "$HOME_DIR/fmodel" submodule update --init Snooper UEBlueprintGraphViewer
+  git -C "$HOME_DIR/fmodel" submodule update --init --recursive CUE4Parse
+  # Working clones for commits to the two forks; FModel's submodules fetch from them.
+  [[ -e $HOME_DIR/cue4parse ]] || git clone -q -o github -b feature/fmodel-viewers https://github.com/Civ01/CUE4Parse "$HOME_DIR/cue4parse"
+  [[ -e $HOME_DIR/ueblueprintgraphviewer ]] || git clone -q -o github -b feature/fmodel-core https://github.com/Civ01/UEBlueprintGraphViewer "$HOME_DIR/ueblueprintgraphviewer"
+  mkdir -p "$SRC"
   [[ -d $SRC/jmap/.git ]] || git clone -q https://github.com/trumank/jmap "$SRC/jmap"
   if [[ ! -d $HOME_DIR/unrealengine/.git ]]; then
     # Reference only. Blobless + sparse: the full repo is far too big for this disk.
@@ -110,8 +111,6 @@ step_repos() {
     git -C "$HOME_DIR/unrealengine" sparse-checkout set Engine/Source/Runtime/Engine/Private/Curves Engine/Source/Runtime/Engine/Classes/Curves Engine/Build/Build.version
     git -C "$HOME_DIR/unrealengine" checkout -q release
   fi
-  ln -sfn "$SRC/FModel" "$HOME_DIR/fmodel"
-  ln -sfn "$SRC/FModel/CUE4Parse" "$HOME_DIR/cue4parse"
 }
 
 step_games() {

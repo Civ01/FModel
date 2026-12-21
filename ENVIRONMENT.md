@@ -24,7 +24,7 @@ its own new, empty folder.
 
 | Path | What |
 |---|---|
-| `/home/claude/fmodel` | Civ01/FModel clone (shallow, remote `github`). Branch `feature/bp-graph` (built on `feature/ref-graph`). Before the Dec 21 container reset this was `/home/claude/src/FModel`. |
+| `/home/claude/fmodel` | Civ01/FModel clone (remote `github`). Branch `feature/bp-graph`, the only working branch: `feature/curve-viewer` and `feature/ref-graph` were deleted 2026-12-22, everything is in it. |
 | `/home/claude/fmodel/CUE4Parse` | submodule → Civ01/CUE4Parse `feature/fmodel-viewers`. A separate clone is at `/home/claude/cue4parse` (remote `github`). |
 | `/home/claude/fmodel/Snooper` | upstream submodule (3D preview). Its nested `CUE4Parse` stays deinitialized (unused). |
 | `/home/claude/ueblueprintgraphviewer` | Civ01/UEBlueprintGraphViewer working clone (`feature/fmodel-core`, remote `github`), commit and push from here; then `git -C /home/claude/fmodel/UEBlueprintGraphViewer fetch /home/claude/ueblueprintgraphviewer feature/fmodel-core && git checkout FETCH_HEAD` to build FModel with it. |
@@ -36,7 +36,8 @@ its own new, empty folder.
 | `/home/claude/jmapz/` | jmaps: `TheIsle.jmap` (2026-10-30), `client/TheIsle_Client.jmap` (2026-12-17, use this one) |
 | `/tmp/paks/Content/Paks` | user's small IoStore test paks ("Moadra" mod). **In /tmp.** Re-extract from the upload `/mnt/user-data/uploads/*-Content.7z` with `py7zr` into `/tmp/paks`. |
 | `/tmp/wp12` | Wine prefix. **In /tmp: lost on purge**; `setup.sh prefix` recreates it. |
-| `/home/claude/docs/` | local copies of the claude.ai project docs |
+| `/home/claude/fmodel/specs/` | viewer spec and proposals. The claude.ai project has copies at the same paths: edit here first, then update the copy. |
+| `/home/claude/docs/` | `ENVIRONMENT.md` as uploaded to the claude.ai project (repo file + §10) |
 
 ## 3. Repos, branches, pushing
 
@@ -48,13 +49,14 @@ its own new, empty folder.
 - Commit messages end with the attribution lines from the session's system reminder.
 - Don't push the fork's `dev`: it triggers upstream's `qa.yml`, which needs upstream secrets and fails.
 
-### Upstream sync (done 2026-12-17)
-1. In `CUE4Parse`: `git fetch https://github.com/FabianFG/CUE4Parse <commit>` where `<commit>` is the CUE4Parse commit
-   upstream FModel pins (`git ls-tree upstream/dev CUE4Parse`). Merge it into `feature/fmodel-viewers`, build, push to `civ01`.
+### Upstream sync (last done 2026-12-22: FModel `f0206ee3`, CUE4Parse `04ed2299`)
+1. In `/home/claude/cue4parse`: `git fetch https://github.com/FabianFG/CUE4Parse <commit>` where `<commit>` is the CUE4Parse commit
+   upstream FModel pins (`git ls-tree upstream/dev CUE4Parse`). Merge it into `feature/fmodel-viewers`, push to `github`, then fetch it into FModel's submodule and check it out there.
 2. In FModel: `git fetch https://github.com/4sval/FModel dev:refs/remotes/upstream/dev`, then
    `git -c submodule.recurse=false merge --no-ff --no-commit upstream/dev`.
 3. The only expected conflict is the CUE4Parse pointer: `git update-index --cacheinfo 160000,<merged sha>,CUE4Parse`.
-   Init new submodules (`git submodule update --init <name>`), build, run tests, commit, push, check CI.
+   Init new submodules (`git submodule update --init <name>`), build, run the tests, samples and Isle run (§4), commit, push, check CI.
+   Push CUE4Parse before FModel, or CI can't check out the submodule.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
 ## 4. Building and tests
@@ -64,10 +66,10 @@ its own new, empty folder.
 - **`export CUE4PARSE_SKIP_NATIVE=1` for local builds.** CUE4Parse otherwise runs cmake on its native submodules (ACL,
   Alembic, Imath, UsmapGen): slow, and the Linux natives aren't used by anything we test. Also needed when building an
   old CUE4Parse commit in a worktree, where the cmake step fails.
-- Tests: `dotnet test FModel.Tests/FModel.Tests.csproj` (86 tests, ~35 s incl. build). Renders go to
+- Tests: `dotnet test FModel.Tests/FModel.Tests.csproj` (123 tests, ~35 s incl. build). Renders go to
   `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`. `FModel.Tests` isn't in `FModel.slnx`.
 - Blueprint graph game test (`BlueprintGraphGameTests`) is skipped unless pointed at a game. Against The Isle it opens all
-  445 `BP_/WBP_/ABP_` packages, decompiles and renders all 723 graphs (~2 min, ~1 GB RAM):
+  433 `BP_/WBP_/ABP_` packages, decompiles and renders all 717 graphs (~2 min, ~1 GB RAM):
   ```bash
   export BPGRAPH_PAKS=/home/claude/games/evrima/TheIsle/Content/Paks \
          BPGRAPH_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap BPGRAPH_AES=$ISLE_AES_KEY   # BPGRAPH_GAME defaults to GAME_UE5_6
@@ -205,7 +207,6 @@ it). Kill it afterwards with `pkill -f notepad.exe`.
   jmaps (see §8).
 - The server archives don't contain the client's UI widget Blueprints, so calls on widgets can't be resolved
   ("failed to find function … in object", e.g. `RemoveFromParent`). The graph still renders with a warnings banner.
-  Against the client jmap: 723 graphs, 673 clean, 50 with warnings, 0 failed.
 
 ### jmap (engine reflection data, needed for the BP graph)
 - Use `/home/claude/jmapz/client/TheIsle_Client.jmap` (client dump, 2026-12-17, 120 MB, UE 5.6, includes `interfaces`).
