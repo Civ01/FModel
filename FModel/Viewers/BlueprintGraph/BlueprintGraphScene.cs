@@ -19,7 +19,7 @@ namespace FModel.Viewers.BlueprintGraph;
 /// this class only paints: 34 px header area, 32 px pin rows, connectors 20 px inside the node edges.
 /// </para>
 /// </summary>
-public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISelectableScene
+public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISelectableScene, IDraggableScene
 {
     // Graph panel and node body, close to the editor's default dark look.
     public static readonly SKColor Background = new(38, 38, 38);
@@ -53,7 +53,40 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private static readonly SKPath MapValueConnector = SKPath.ParseSvgPathData("M5,4H14V0H5Z M5,9H14V5H5Z M5,14H14V10H5Z");
     private static readonly SKPath SetConnector = SKPath.ParseSvgPathData("M8 1c2.6 0 1 5 3 6-2 1-.4 6-3 6v1c2 0 3 0 3.5-5 0-1 1.5-1 2.5-1V6c-1 0-2.5 0-2.5-1C11 0 10 0 8 0ZM6 1C3.4 1 5 6 3 7c2 1 .4 6 3 6v1c-2 0-3 0-3.5-5C2.5 8 0 8 0 8V6S2.5 6 2.5 5C3 0 4 0 6 0Z");
 
-    private sealed record Wire(GraphPin From, GraphPin To, SKPath Path, SKRect Bounds, SKColor Color, float Thickness);
+    private sealed class Wire(GraphPin from, GraphPin to, SKColor color, float thickness)
+    {
+        public readonly SKColor Color = color;
+        public readonly float Thickness = thickness;
+        public SKPath Path { get; private set; }
+        public SKRect Bounds { get; private set; }
+
+        /// <summary>(Re)builds the curve from the pins' current positions.</summary>
+        public void Update()
+        {
+            Path?.Dispose();
+            Path = WirePath(from.X, from.Y, to.X, to.Y);
+            Bounds = Path.Bounds;
+        }
+    }
+
+    /// <summary>Position of a node and its pins (pins store absolute positions).</summary>
+    private sealed class Placement(BPNode node)
+    {
+        private readonly float _x = node.X, _y = node.Y;
+        private readonly (GraphPin Pin, float X, float Y)[] _pins = node.Input.Concat(node.Output).Select(p => (p, p.X, p.Y)).ToArray();
+
+        /// <summary>Puts the node at this placement plus an offset.</summary>
+        public void Apply(float dx = 0, float dy = 0)
+        {
+            node.X = _x + dx;
+            node.Y = _y + dy;
+            foreach (var (pin, x, y) in _pins)
+            {
+                pin.X = x + dx;
+                pin.Y = y + dy;
+            }
+        }
+    }
 
     private BPGraph _graph;
     private List<BPNode> _nodes = [];
@@ -66,13 +99,20 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private readonly HashSet<BPNode> _selected = [];
     private SKRect? _marquee;
 
+    // Where moved nodes were laid out. The view model caches graphs, so they're put back when another graph is shown.
+    private readonly Dictionary<BPNode, Placement> _home = new();
+    // Nodes being dragged, from where the drag started: applying the total offset avoids accumulating rounding errors.
+    private Dictionary<BPNode, Placement> _drag;
+    private List<Wire> _dragWires;
+    private double _dragX, _dragY;
+
     public event Action Changed;
 
     /// <summary>Raised when the set of selected nodes changes.</summary>
     public event Action SelectionChanged;
 
     /// <summary>Selected nodes in graph order.</summary>
-    public IReadOnlyList<BPNode> SelectedNodes => _nodes.Where(_selected.Contains).ToList();
+    public IReadOnlyList<BPNode> SelectedNodes => _graph?.Nodes.Where(n => n != null && _selected.Contains(n)).ToList() ?? [];
     public int SelectedCount => _selected.Count;
 
     public BPGraph Graph => _graph;
@@ -96,6 +136,10 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     public void SetGraph(BPGraph graph)
     {
         foreach (var wire in _wires) wire.Path.Dispose();
+        _drag = null;
+        _dragWires = null;
+        foreach (var placement in _home.Values) placement.Apply();
+        _home.Clear();
         _graph = graph;
         _hovered = null;
         _hoveredPin = null;
@@ -106,22 +150,47 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         _wires = [];
         _wiresOf = new Dictionary<BPNode, List<Wire>>();
 
-        if (_nodes.Count > 0)
-        {
-            var minX = _nodes.Min(n => n.X);
-            var minY = _nodes.Min(n => n.Y);
-            var maxX = _nodes.Max(n => n.Right);
-            var maxY = _nodes.Max(n => n.Bottom);
-            _bounds = new WorldBounds(minX, minY, maxX, maxY).EnsureSize(200, 120).Inflate(0.03, 0.05);
-            BuildWires();
-        }
-        else
-        {
-            _bounds = null;
-        }
+        UpdateBounds();
+        BuildWires();
 
         Changed?.Invoke();
         if (hadSelection) SelectionChanged?.Invoke();
+    }
+
+    private void UpdateBounds() => _bounds = _nodes.Count == 0
+        ? null
+        : new WorldBounds(_nodes.Min(n => n.X), _nodes.Min(n => n.Y), _nodes.Max(n => n.Right), _nodes.Max(n => n.Bottom))
+            .EnsureSize(200, 120).Inflate(0.03, 0.05);
+
+    public bool BeginDrag(SKPoint pointer, ViewTransform view)
+    {
+        if (NodeAt(pointer, view) is not { } node) return false;
+        var moving = _selected.Contains(node) ? _selected : [node];
+        _drag = moving.ToDictionary(n => n, n => new Placement(n));
+        _dragWires = moving.SelectMany(n => _wiresOf.GetValueOrDefault(n) ?? []).Distinct().ToList();
+        _dragX = _dragY = 0;
+        foreach (var (moved, placement) in _drag) _home.TryAdd(moved, placement);
+        // Draw (and hit-test) the moved nodes on top, so they don't slide under the ones they're pulled away from.
+        _nodes = _nodes.Where(n => !_drag.ContainsKey(n)).Concat(_nodes.Where(_drag.ContainsKey)).ToList();
+        return true;
+    }
+
+    public bool DragBy(double dx, double dy, ViewTransform view)
+    {
+        if (_drag == null || (dx == 0 && dy == 0)) return false;
+        _dragX += dx / view.ScaleX;
+        _dragY += dy / view.ScaleY;
+        foreach (var placement in _drag.Values) placement.Apply((float) _dragX, (float) _dragY);
+        foreach (var wire in _dragWires) wire.Update();
+        return true;
+    }
+
+    public void EndDrag()
+    {
+        if (_drag == null) return;
+        _drag = null;
+        _dragWires = null;
+        UpdateBounds();
     }
 
     public bool SetMarquee(SKRect? screenRect)
@@ -181,9 +250,9 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
                 {
                     if (to == null || to.IsHidden || !nodeSet.Contains(to.ParentNode)) continue;
                     var isExec = from.PinType.PinCategory == PinType.exec;
-                    var path = WirePath(from.X, from.Y, to.X, to.Y);
-                    var wire = new Wire(from, to, path, path.Bounds, BlueprintGraphColors.PinColor(from.PinType),
+                    var wire = new Wire(from, to, BlueprintGraphColors.PinColor(from.PinType),
                         isExec ? BlueprintGraphColors.ExecWireThickness : BlueprintGraphColors.DataWireThickness);
+                    wire.Update();
                     _wires.Add(wire);
                     Add(node, wire);
                     Add(to.ParentNode, wire);
@@ -311,7 +380,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
             canvas.DrawRect(marquee, mb);
         }
 
-        if (ShowTooltips) DrawTooltip(canvas, viewport, theme, typeface);
+        if (ShowTooltips && _drag == null) DrawTooltip(canvas, viewport, theme, typeface);
     }
 
     private void DrawTooltip(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)

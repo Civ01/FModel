@@ -240,6 +240,62 @@ public class BlueprintClipboardTests
 {
     private static GraphPinType T(PinType category, string obj = "") => new() { PinCategory = category, PinSubCategoryObject = obj };
 
+    [Fact]
+    public void Dragging_MovesNodesPinsAndWires_AndResetsWithTheGraph()
+    {
+        var (nodes, evt, print, branch) = Graph();
+        foreach (var n in nodes)
+        {
+            (n.NodeWidth, n.NodeHeight) = (200, 100);
+            foreach (var pin in n.Input) (pin.X, pin.Y) = (n.X, n.Y + 40);
+            foreach (var pin in n.Output) (pin.X, pin.Y) = (n.X + 200, n.Y + 40);
+        }
+        var graph = new UEBlueprintGraphViewer.BPGraph();
+        graph.Nodes.AddRange(nodes);
+        var scene = new BlueprintGraphScene();
+        scene.SetGraph(graph);
+        var viewport = new SKSize(1000, 600);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(viewport), ScaleX = 0.5, ScaleY = 0.5, OriginX = -100, OriginY = -100 };
+        var bounds = scene.GetContentBounds();
+        var original = SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f);
+
+        Assert.False(scene.BeginDrag(view.ToScreen(250, 50), view)); // empty space: the canvas pans
+
+        // Only the grabbed node moves; screen distance is divided by the zoom.
+        Assert.True(scene.BeginDrag(view.ToScreen(print.X + 5, print.Y + 5), view));
+        Assert.True(scene.DragBy(10, 300, view));
+        Assert.True(scene.DragBy(-5, 0, view));
+        scene.EndDrag();
+        Assert.Equal((310f, 607f), (print.X, print.Y));
+        Assert.Equal((310f, 647f), (print.ExecPin!.X, print.ExecPin.Y));
+        Assert.Equal((0f, 600f), (evt.X, branch.X));
+        Assert.NotEqual(bounds, scene.GetContentBounds());
+        Assert.Contains("NodePosY=608", BlueprintClipboardExporter.Export(graph.Nodes, Context(EGame.GAME_UE5_6)).Text); // copies use the new spot
+
+        // Wires end at the moved pins: same picture as a graph laid out that way from the start.
+        var moved = SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f);
+        Assert.NotEqual(original, moved);
+        var fresh = new BlueprintGraphScene();
+        fresh.SetGraph(graph);
+        Assert.Equal(SceneImageExporter.RenderPng(fresh, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f), moved);
+
+        // Grabbing a selected node moves the whole selection; an unselected one moves alone.
+        scene.ToggleAt(view.ToScreen(evt.X + 5, evt.Y + 5), view);
+        scene.ToggleAt(view.ToScreen(branch.X + 5, branch.Y + 5), view);
+        Assert.True(scene.BeginDrag(view.ToScreen(evt.X + 5, evt.Y + 5), view));
+        scene.DragBy(20, 0, view);
+        scene.EndDrag();
+        Assert.Equal((40f, 640f, 310f), (evt.X, branch.X, print.X));
+        Assert.Equal([evt, branch], scene.SelectedNodes); // still in graph order
+
+        // Showing another graph puts everything back (graphs are cached and reused).
+        scene.SetGraph(null);
+        Assert.Equal((0f, 300f, 7f, 600f), (evt.X, print.X, print.Y, branch.X));
+        scene.SetGraph(graph);
+        Assert.Equal(bounds, scene.GetContentBounds());
+        Assert.Equal(original, SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f));
+    }
+
     /// <summary>Custom event → PrintString("say \"hi\"") → Branch, laid out left to right.</summary>
     private static (List<BPNode> Nodes, BPNode Event, BPNode Print, BPNode Branch) Graph()
     {

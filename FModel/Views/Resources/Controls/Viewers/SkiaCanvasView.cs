@@ -14,6 +14,7 @@ namespace FModel.Views.Resources.Controls.Viewers;
 /// Skia surface hosting an <see cref="IViewerScene"/> with pan/zoom/fit, hover and PNG export.
 /// Mouse: wheel zooms (Ctrl = X only, Shift = Y only for non-uniform scenes), middle/right drag pans
 /// (left drag too when the scene allows it), double-click or F fits. Right-click without dragging opens the context menu.
+/// Draggable scenes: left-drag on an item moves it (with the selection, if it's selected); on empty space it pans.
 /// Selectable scenes: Ctrl+left-drag selects inside a marquee (Ctrl+Shift adds), Ctrl+click toggles, Esc clears.
 /// </summary>
 public class SkiaCanvasView : SKElement
@@ -49,6 +50,7 @@ public class SkiaCanvasView : SKElement
     private Point _pressPoint;
     private bool _dragged;
     private bool _suppressContextMenu;
+    private bool _movingItem;
     private bool _selecting;
     private bool _selectAdditive;
 
@@ -195,6 +197,7 @@ public class SkiaCanvasView : SKElement
         _panButton = e.ChangedButton;
         _panLast = _pressPoint = e.GetPosition(this);
         _dragged = false;
+        _movingItem = false;
         CaptureMouse();
         if (e.ChangedButton != MouseButton.Right) e.Handled = true;
     }
@@ -223,9 +226,16 @@ public class SkiaCanvasView : SKElement
             {
                 _dragged = true;
                 Cursor = Cursors.SizeAll;
+                // Pick up what was under the press, not under the pointer now.
+                _movingItem = _panButton == MouseButton.Left && Scene is IDraggableScene pickup && pickup.BeginDrag(ToSk(_pressPoint), View);
             }
 
-            if (_dragged)
+            if (_movingItem && Scene is IDraggableScene draggable)
+            {
+                if (draggable.DragBy(p.X - _panLast.X, p.Y - _panLast.Y, View)) InvalidateVisual();
+                _panLast = p;
+            }
+            else if (_dragged)
             {
                 View.PanByScreen(p.X - _panLast.X, p.Y - _panLast.Y);
                 _panLast = p;
@@ -262,12 +272,34 @@ public class SkiaCanvasView : SKElement
 
         if (_panButton != e.ChangedButton) return;
 
+        EndItemDrag();
+
         // A right-drag pans; only a right-click without movement opens the context menu.
         _suppressContextMenu = e.ChangedButton == MouseButton.Right && _dragged;
         _panButton = null;
         _dragged = false;
         Cursor = null;
         ReleaseMouseCapture();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        // Capture taken away mid-drag (e.g. Alt+Tab): drop the item where it is instead of leaving it on the pointer.
+        if (!_movingItem) return;
+        EndItemDrag();
+        _panButton = null;
+        _dragged = false;
+        Cursor = null;
+    }
+
+    private void EndItemDrag()
+    {
+        if (!_movingItem) return;
+        _movingItem = false;
+        (Scene as IDraggableScene)?.EndDrag();
+        Scene?.UpdateHover(ToSk(Mouse.GetPosition(this)), View);
+        InvalidateVisual();
     }
 
     protected override void OnContextMenuOpening(ContextMenuEventArgs e)

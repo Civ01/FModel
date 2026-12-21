@@ -47,6 +47,18 @@ public interface IInteractiveScene
     object HitTest(SKPoint pointer, ViewTransform view);
 }
 
+/// <summary>A scene whose items can be moved with a left-drag. Screen coordinates are DIPs.</summary>
+public interface IDraggableScene
+{
+    /// <summary>Picks up the item under the pointer (with the rest of the selection if it's selected). False over empty space.</summary>
+    bool BeginDrag(SKPoint pointer, ViewTransform view);
+
+    /// <summary>Moves the picked-up items by a screen distance since the last call. Returns true if a redraw is needed.</summary>
+    bool DragBy(double dx, double dy, ViewTransform view);
+
+    void EndDrag();
+}
+
 /// <summary>
 /// A scene whose items can be selected: Ctrl+left-drag draws a marquee, Ctrl+click toggles one item, Esc clears.
 /// Screen coordinates are DIPs.
