@@ -20,7 +20,8 @@ public static class BlueprintGraphTooltips
     public const int MaxValueLines = 8;
     public const int MaxConnections = 6;
 
-    public static IReadOnlyList<TooltipLine> ForNode(BPNode node)
+    /// <param name="verboseFlags">List every function/property flag by its engine name instead of the readable short list.</param>
+    public static IReadOnlyList<TooltipLine> ForNode(BPNode node, bool verboseFlags = false)
     {
         var lines = new List<TooltipLine>();
         var title = string.IsNullOrWhiteSpace(node.Name) ? BlueprintGraphColors.ClassName(node) : node.Name;
@@ -39,10 +40,55 @@ public static class BlueprintGraphTooltips
 
         if (node.Pure) lines.Add(new TooltipLine("Pure (no execution pins)"));
         else if (node.ExecPin != null || node.ExecOutPin != null) lines.Add(new TooltipLine("Impure"));
+
+        if (node.FunctionFlags is { } functionFlags) AddFlags(lines, functionFlags, verboseFlags);
+        else if (VariableOf(node) is { } variable) AddFlags(lines, variable.Flags, verboseFlags);
         return lines;
     }
 
-    public static IReadOnlyList<TooltipLine> ForPin(GraphPin pin)
+    /// <summary>Hover text for a Graph dropdown entry: the function's flags. Null for the Event Graph.</summary>
+    public static string ForPage(BlueprintPage page, bool verboseFlags = false)
+    {
+        if (page?.Function == null || page.Kind == BlueprintPageKind.EventGraph) return null;
+        var lines = new List<TooltipLine> { new(page.Name, TooltipLineKind.Title) };
+        AddFlags(lines, page.Function.FunctionFlags, verboseFlags);
+        if (lines.Count == 1) lines.Add(new TooltipLine("No notable flags"));
+        return string.Join("\n", lines.Select(l => l.Text));
+    }
+
+    private static UEBlueprintGraphViewer.Engine.PropertyData VariableOf(BPNode node) => node switch
+    {
+        K2Node_VariableGet get => get.Property,
+        K2Node_VariableSet set => set.Property,
+        _ => null,
+    };
+
+    public static void AddFlags(List<TooltipLine> lines, CUE4Parse.UE4.Objects.UObject.EFunctionFlags flags, bool verbose)
+    {
+        if (verbose) AddNames(lines, "Function flags", BlueprintGraphFlags.Hex(flags), BlueprintGraphFlags.Names(flags));
+        else AddWords(lines, BlueprintGraphFlags.Describe(flags));
+    }
+
+    public static void AddFlags(List<TooltipLine> lines, CUE4Parse.UE4.Objects.UObject.EPropertyFlags flags, bool verbose)
+    {
+        if (verbose) AddNames(lines, "Property flags", BlueprintGraphFlags.Hex(flags), BlueprintGraphFlags.Names(flags));
+        else AddWords(lines, BlueprintGraphFlags.Describe(flags));
+    }
+
+    private static void AddWords(List<TooltipLine> lines, IReadOnlyList<string> words)
+    {
+        if (words.Count > 0) lines.Add(new TooltipLine("Flags: " + string.Join("  ·  ", words)));
+    }
+
+    private static void AddNames(List<TooltipLine> lines, string label, string hex, IReadOnlyList<string> names)
+    {
+        lines.Add(new TooltipLine($"{label} ({hex}):", TooltipLineKind.Dim));
+        if (names.Count == 0) lines.Add(new TooltipLine("  none"));
+        foreach (var line in BlueprintGraphFlags.NameLines(names)) lines.Add(new TooltipLine("  " + line));
+    }
+
+    /// <param name="verboseFlags">Also list the pin's parameter/property flags by their engine names.</param>
+    public static IReadOnlyList<TooltipLine> ForPin(GraphPin pin, bool verboseFlags = false)
     {
         var lines = new List<TooltipLine>();
         var name = !string.IsNullOrEmpty(pin.PinFriendlyName) ? pin.PinFriendlyName : pin.PinName;
@@ -77,6 +123,7 @@ public static class BlueprintGraphTooltips
             if (links.Count > MaxConnections) lines.Add(new TooltipLine($"  +{links.Count - MaxConnections} more", TooltipLineKind.Dim));
         }
 
+        if (verboseFlags && pin.Property != null) AddFlags(lines, pin.Property.Flags, true);
         return lines;
     }
 

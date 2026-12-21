@@ -73,8 +73,9 @@ its own new, empty folder.
          BPGRAPH_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap BPGRAPH_AES=$ISLE_AES_KEY   # BPGRAPH_GAME defaults to GAME_UE5_6
   dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
   ```
-  The game test also prints macro counts (`macros: …`), what the clipboard export skipped, and a `FAILED <package> /
-  <graph>` line per failure. Dec 21 2026 (game updated since Dec 17): 433 packages, 717 graphs, 679 clean, 38 with
+  The game test also prints macro counts (`macros: …`), how often each readable flag shows on hover (`flags: …`; Dec 21:
+  Native 10133, Static 6421 of 12920 nodes with function flags), what the clipboard export skipped, and a
+  `FAILED <package> / <graph>` line per failure. Dec 21 2026 (game updated since Dec 17): 433 packages, 717 graphs, 679 clean, 38 with
   warnings, 0 failed, ~110 s. `ABP_Dinosaur`'s Event Graph (27k nodes) used to time out: macro matching was quadratic
   (List.IndexOf), 52 s → 3.4 s after the fix. A timed-out graph keeps running and holds the decompiler lock, so the
   next graph can time out too while it waits. `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.

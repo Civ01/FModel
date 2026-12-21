@@ -61,6 +61,18 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         }
     }
 
+    private bool _verboseFlags;
+    /// <summary>Hover text shows every function/property flag by its engine name. Not saved: off for each new viewer.</summary>
+    public bool VerboseFlags
+    {
+        get => _verboseFlags;
+        set
+        {
+            if (!SetProperty(ref _verboseFlags, value)) return;
+            _scene.VerboseFlags = value;
+        }
+    }
+
     private string _status;
     public string Status
     {

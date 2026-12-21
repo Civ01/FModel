@@ -104,6 +104,22 @@
                     <ComboBox MinWidth="160" MaxWidth="320" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
                               ItemsSource="{Binding Pages}" SelectedItem="{Binding SelectedPage}"
                               ToolTip="Event graph or function to show"
+                              Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                                <Setter Property="ToolTip">
+                                    <Setter.Value>
+                                        <MultiBinding Converter="{x:Static converters:BlueprintPageToolTipConverter.Instance}">
+                                            <Binding />
+                                            <Binding Path="DataContext.VerboseFlags" RelativeSource="{RelativeSource AncestorType=ComboBox}" />
+                                        </MultiBinding>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
+                    </ComboBox>
+                    <CheckBox VerticalAlignment="Center" FontSize="11" Content="Verbose flags" IsChecked="{Binding VerboseFlags}"
+                              ToolTip="Hover text lists every function and property flag by its engine name (FUNC_…, CPF_…) instead of the short list of notable ones"
                               Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibilityConverter}}" />
                 </StackPanel>
             </DockPanel>

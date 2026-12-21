@@ -81,6 +81,8 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
 
     /// <summary>Draw the hover tooltip card (off for PNG export).</summary>
     public bool ShowTooltips { get; set; } = true;
+    /// <summary>Hover text lists every function/property flag by its engine name (the toolbar's "Verbose flags").</summary>
+    public bool VerboseFlags { get; set; }
     public int NodeCount => _nodes.Count;
     public int WireCount => _wires.Count;
 
@@ -315,7 +317,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private void DrawTooltip(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
     {
         if (_pointer is not { } p || _hovered == null) return;
-        var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin) : BlueprintGraphTooltips.ForNode(_hovered);
+        var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin, VerboseFlags) : BlueprintGraphTooltips.ForNode(_hovered, VerboseFlags);
         if (lines.Count == 0) return;
 
         using var paint = new SKPaint { IsAntialias = true, TextSize = theme.FontSize, Typeface = typeface };

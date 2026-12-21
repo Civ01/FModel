@@ -47,6 +47,39 @@ public class BlueprintGraphColorTests
     }
 
     [Fact]
+    public void FunctionFlags_ShortListHidesDefaults()
+    {
+        var bpDefault = CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Public | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_BlueprintCallable
+            | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_BlueprintEvent | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Event
+            | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_HasDefaults;
+        Assert.Empty(BlueprintGraphFlags.Describe(bpDefault));
+        Assert.Equal(["Exec"], BlueprintGraphFlags.Describe(bpDefault | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Exec));
+        var rpc = CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Net | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_NetServer
+            | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_NetReliable | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Static;
+        Assert.Equal(["Server, Reliable", "Static"], BlueprintGraphFlags.Describe(rpc));
+
+        var names = BlueprintGraphFlags.Names(bpDefault | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Exec);
+        Assert.Equal(["FUNC_Exec", "FUNC_Event", "FUNC_Public", "FUNC_HasDefaults", "FUNC_BlueprintCallable", "FUNC_BlueprintEvent"], names);
+        Assert.Equal("0x0C820A00", BlueprintGraphFlags.Hex(bpDefault | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Exec));
+        Assert.Equal(["FUNC_Exec | FUNC_Event | FUNC_Public |", "FUNC_HasDefaults | FUNC_BlueprintCallable | FUNC_BlueprintEvent"],
+            BlueprintGraphFlags.NameLines(names).ToList());
+    }
+
+    [Fact]
+    public void PropertyFlags_ShortListHidesDefaults()
+    {
+        var plain = CUE4Parse.UE4.Objects.UObject.EPropertyFlags.Edit | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.BlueprintVisible
+            | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.ZeroConstructor | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.DisableEditOnInstance
+            | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.IsPlainOldData | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.NoDestructor
+            | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.HasGetValueTypeHash;
+        Assert.Empty(BlueprintGraphFlags.Describe(plain));
+        var replicated = plain | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.Net | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.RepNotify
+            | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.SaveGame;
+        Assert.Equal(["Replicated (RepNotify)", "Save Game"], BlueprintGraphFlags.Describe(replicated));
+        Assert.Equal(["CPF_Edit", "CPF_Net"], BlueprintGraphFlags.Names(CUE4Parse.UE4.Objects.UObject.EPropertyFlags.Edit | CUE4Parse.UE4.Objects.UObject.EPropertyFlags.Net));
+    }
+
+    [Fact]
     public void LinearColors_AreSrgbEncoded()
     {
         // UE's FLinearColor(0.5) is sRGB 188, not 128.
@@ -474,6 +507,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         Directory.CreateDirectory(clipboardDir);
         var errors = new Dictionary<string, int>();
         var macroCounts = new Dictionary<string, int>();
+        var flagWords = new Dictionary<string, int>();
+        int nodesWithFlags = 0, flaggedNodes = 0;
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
 
@@ -506,6 +541,19 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 if (result.Problems.Count > 0) warnings++; else clean++;
                 foreach (var macro in result.Graph.Nodes.Where(n => n.NodeType == "K2Node_MacroInstance"))
                     macroCounts[macro.Name] = macroCounts.GetValueOrDefault(macro.Name) + 1;
+                foreach (var node in result.Graph.Nodes)
+                {
+                    // Hover text must build for every node and pin, short and verbose.
+                    var shortLines = BlueprintGraphTooltips.ForNode(node);
+                    BlueprintGraphTooltips.ForNode(node, true);
+                    foreach (var pin in node.Input.Concat(node.Output)) BlueprintGraphTooltips.ForPin(pin, true);
+                    if (node.FunctionFlags == null) continue;
+                    nodesWithFlags++;
+                    var flagLine = shortLines.FirstOrDefault(l => l.Text.StartsWith("Flags: ")).Text;
+                    if (flagLine == null) continue;
+                    flaggedNodes++;
+                    foreach (var word in flagLine["Flags: ".Length..].Split("  ·  ")) flagWords[word] = flagWords.GetValueOrDefault(word) + 1;
+                }
 
                 // UE clipboard text for the whole page: must be well-formed and self-consistent.
                 var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
@@ -540,6 +588,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP; {pages} pages: {clean} clean, {warnings} with warnings, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
+        output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
+                         string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
         output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));
         output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +
                          string.Join(", ", skippedTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")));
