@@ -282,10 +282,29 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
                 ? new BlueprintPageResult { Error = task.Exception?.GetBaseException().Message ?? "failed", Exception = task.Exception?.GetBaseException() }
                 : task.Result;
             _results[page] = result;
+            LogProblems(page, result);
             if (!ReferenceEquals(_selectedPage, page)) return;
             IsBusy = false;
             Apply(page, result, fit: true);
         }), TaskScheduler.Default);
+    }
+
+    private string _problemsReport;
+    /// <summary>Text for the banner's Copy button: where the problems are, and every detail the log has.</summary>
+    public string ProblemsReport => ProblemsDetail == null ? null : _problemsReport;
+
+    private string Report(BlueprintPage page, BlueprintPageResult result) =>
+        $"{_entry.Path} / {page} ({ApplicationService.ApplicationView.CUE4Parse.Provider.Versions.Game})\n" +
+        string.Join("\n", result.Problems.Select(p => p.ToReport()));
+
+    /// <summary>Once per decompile (not when a cached graph is shown again): full detail to the log file, one line to FModel's log pane.</summary>
+    private void LogProblems(BlueprintPage page, BlueprintPageResult result)
+    {
+        if (result.Error != null || result.Problems.Count == 0) return; // Apply logs errors
+        var count = result.Problems.Count;
+        Log.Warning("Blueprint graph: {Count} problem(s) in {Report:l}", count, Report(page, result));
+        FLogger.Append(ELog.Warning, () => FLogger.Text(
+            $"Blueprint graph {_entry.NameWithoutExtension} / {page}: {count} problem{(count == 1 ? "" : "s")} while decompiling, details in the log file", Constants.WHITE, true));
     }
 
     private void Apply(BlueprintPage page, BlueprintPageResult result, bool fit)
@@ -312,7 +331,8 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             var critical = problems.Count(p => p.IsCritical);
             ProblemsMessage = (critical > 0 ? $"{critical} error{(critical == 1 ? "" : "s")}" : $"{problems.Count} warning{(problems.Count == 1 ? "" : "s")}") +
                               $" while decompiling: {problems[0].Message}" + (problems.Count > 1 ? $" (+{problems.Count - 1} more, hover for all)" : "");
-            ProblemsDetail = string.Join(Environment.NewLine, problems.Select(p => (p.IsCritical ? "error: " : "warning: ") + p.Message));
+            ProblemsDetail = string.Join(Environment.NewLine, problems);
+            _problemsReport = Report(page, result);
         }
         else
         {

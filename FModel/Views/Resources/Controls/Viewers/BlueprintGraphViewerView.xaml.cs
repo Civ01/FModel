@@ -39,7 +39,7 @@ public partial class BlueprintGraphViewerView : UserControl
 
     private void OnCopyProblemsClick(object sender, RoutedEventArgs e)
     {
-        if (ViewModel?.ProblemsDetail is { Length: > 0 } detail) Clipboard.SetText(detail);
+        if (ViewModel?.ProblemsReport is { Length: > 0 } report) Clipboard.SetText(report);
     }
 
     private void OnCopyGraphClick(object sender, RoutedEventArgs e) => ViewModel?.CopyOpenedGraph();

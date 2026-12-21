@@ -61,7 +61,27 @@ public sealed class BlueprintDocument
     }
 }
 
-public sealed record BlueprintProblem(string Message, bool IsCritical);
+/// <param name="Detail">What helps to track the problem down (leftover variables and where they're used, stack trace); null if nothing more is known.</param>
+public sealed record BlueprintProblem(string Message, bool IsCritical, string Detail = null)
+{
+    public override string ToString() => (IsCritical ? "error: " : "warning: ") + Message;
+
+    /// <summary>Message with its detail lines (at most <paramref name="maxLines"/>) indented below, for the log and for copying.</summary>
+    public string ToReport(int maxLines = 60)
+    {
+        if (Detail == null) return ToString();
+        var lines = Detail.Split('\n');
+        var text = $"{this}\n    {string.Join("\n    ", lines.Take(maxLines))}";
+        return lines.Length > maxLines ? $"{text}\n    … and {lines.Length - maxLines} more" : text;
+    }
+
+    /// <summary>Splits a decompiler message: the first line is the message, the rest the detail.</summary>
+    public static BlueprintProblem Parse(string text, bool isCritical)
+    {
+        var lines = (text ?? "").Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
+        return new BlueprintProblem(lines.FirstOrDefault() ?? "", isCritical, lines.Count > 1 ? string.Join("\n", lines.Skip(1)) : null);
+    }
+}
 
 /// <summary>Outcome of decompiling one page. <see cref="Graph"/> may be set even with critical problems (partial graph).</summary>
 public sealed class BlueprintPageResult
@@ -192,7 +212,7 @@ public static class BlueprintDecompiler
                 var decompiler = new FunctionDecompiler(document.Asset, game, page.Function);
                 var result = decompiler.Decompile(null);
                 decompileTime = timer.Elapsed;
-                problems = result.Problems.Select(p => new BlueprintProblem(Environment.GetEnvironmentVariable("BPDEBUG_FULL") == "1" ? p.Message : FirstLine(p.Message), p.IsCritical)).ToList();
+                problems = result.Problems.Select(p => BlueprintProblem.Parse(p.Message, p.IsCritical)).ToList();
 
                 timer.Restart();
                 decompiler.Graph.LayoutNodesMsagl(null); // the built-in layout while Settings.IsMSAGL is off

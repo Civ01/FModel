@@ -47,6 +47,28 @@ public class BlueprintGraphColorTests
     }
 
     [Fact]
+    public void LeftoverTemps_AreDescribedWithTheirEventAndUsers()
+    {
+        static GraphPinType T(PinType c) => new() { PinCategory = c };
+        var evt = new K2Node_Event("OnPing", [], null);
+        var property = (UEBlueprintGraphViewer.Engine.PropertyData) System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(UEBlueprintGraphViewer.Engine.PropertyData));
+        (property.Name, property.PinType) = ("Temp_bool_IsClosed_Variable", T(PinType.Bool));
+        var temp = new K2Node_TemporaryVariable(property, null);
+        var assign = new K2Node_AssignmentStatement(new GraphPin("Variable", EEdGraphPinDirection.EGPD_Input, T(PinType.Bool)),
+            new GraphPin("Value", "true", EEdGraphPinDirection.EGPD_Input, T(PinType.Bool)), null);
+        UEBlueprintGraphViewer.Engine.Utils.Connect(evt.ExecOutPin!, assign.ExecPin!);
+        UEBlueprintGraphViewer.Engine.Utils.Connect(temp.VarPin, assign.VariablePin);
+        Assert.Equal(["Temp_bool_IsClosed_Variable (Bool) in OnPing: set by Assign (= true); read by nothing"],
+            UEBlueprintGraphViewer.Decompiler.LeftoverTemps.Describe([temp, assign]));
+
+        var problem = BlueprintProblem.Parse("Found temps.\r\nline a\nline b", false);
+        Assert.Equal("Found temps.", problem.Message);
+        Assert.Equal("warning: Found temps.\n    line a\n    line b", problem.ToReport());
+        Assert.Equal("warning: Found temps.\n    line a\n    … and 1 more", problem.ToReport(1));
+        Assert.Null(BlueprintProblem.Parse("one line", true).Detail);
+    }
+
+    [Fact]
     public void FunctionFlags_ShortListHidesDefaults()
     {
         var bpDefault = CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_Public | CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_BlueprintCallable
@@ -564,6 +586,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var errors = new Dictionary<string, int>();
         var macroCounts = new Dictionary<string, int>();
         var flagWords = new Dictionary<string, int>();
+        var problemReport = new List<string>();
         int nodesWithFlags = 0, flaggedNodes = 0;
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
@@ -595,6 +618,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     continue;
                 }
                 if (result.Problems.Count > 0) warnings++; else clean++;
+                if (result.Problems.Count > 0) problemReport.Add($"{file.Path} / {page}\n{string.Join("\n", result.Problems.Select(p => p.ToReport(int.MaxValue)))}\n");
                 foreach (var macro in result.Graph.Nodes.Where(n => n.NodeType == "K2Node_MacroInstance"))
                     macroCounts[macro.Name] = macroCounts.GetValueOrDefault(macro.Name) + 1;
                 foreach (var node in result.Graph.Nodes)
@@ -644,6 +668,9 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP; {pages} pages: {clean} clean, {warnings} with warnings, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
+        var problemPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-problems.txt");
+        File.WriteAllLines(problemPath, problemReport);
+        output.WriteLine($"problems: {problemReport.Count} graphs, details in {problemPath}");
         output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
                          string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
         output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));

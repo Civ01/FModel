@@ -78,7 +78,8 @@ its own new, empty folder.
   `FAILED <package> / <graph>` line per failure. Dec 21 2026 (game updated since Dec 17): 433 packages, 717 graphs, 679 clean, 38 with
   warnings, 0 failed, ~110 s. `ABP_Dinosaur`'s Event Graph (27k nodes) used to time out: macro matching was quadratic
   (List.IndexOf), 52 s → 3.4 s after the fix. A timed-out graph keeps running and holds the decompiler lock, so the
-  next graph can time out too while it waits. `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
+  next graph can time out too while it waits. The full detail of every graph's warnings goes to `TestResults/bp-problems.txt`
+  (leftover `Temp_*` variables with their event, values and readers): start there to find missing macros. `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
 - Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v6,
   upload `*-BP_tests_v6.7z`) are in `/home/claude/samples/v6/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
   `/Game/Mods/UEGraphExport/Actor` + `jmap/` (4.27 `Sandfox.jmap`, 5.6 `TheIsle_Client.jmap`). Writes
@@ -94,7 +95,7 @@ its own new, empty folder.
   - a Branch on a pure cast's bSuccess (same bytecode as an impure cast); a Set Members with no member pins shown
     (compiles to nothing);
   - 15_mixed: the editor's Assign node and a function-parameter getter come out as equivalent direct wiring.
-  `BPDEBUG_FULL=1` keeps whole decompiler problem messages (stack traces) instead of their first line.
+  Problem details (stack traces, leftover variables) are in `BlueprintProblem.Detail`; FModel writes them to its log file.
 - Macro patterns (`UEBlueprintGraphViewer/Macros/*.json`, all embedded): matched against the decompiled graph *before*
   macros are collapsed and temporaries cleared, so build new ones from that raw graph (`FunctionDecompiler` with
   `GlobalContext.IsParsingMacros = false` and `IsClearingTempVars = false`, then `BPGraph.ToMacro(nodes, title)` and
