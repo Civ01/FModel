@@ -103,7 +103,8 @@ public static class BlueprintClipboardExporter
             if (writer == null) skipped.Add($"{node.NodeType ?? node.GetType().Name} ({node.Name})");
             else
             {
-                writer.PinTypeOverride = pin => typeOverrides.TryGetValue(pin, out var t) ? t : (GraphPinType?) null;
+                var own = writer.PinTypeOverride;
+                writer.PinTypeOverride = pin => typeOverrides.TryGetValue(pin, out var t) ? t : own?.Invoke(pin);
                 writers[node] = writer;
             }
         }
@@ -625,10 +626,14 @@ public static class BlueprintClipboardExporter
                     // Add/Multiply/… are commutative-associative nodes in every version (also what 4.27 graphs keep after an
                     // upgrade); the rest are promotable operators from 5.0, plain calls before.
                     var opCommutative = CommutativeOperators.Contains(op.FunctionName);
+                    // The editor only promotes numbers and bools (its promotion table); "==" on classes, objects or names
+                    // stays a plain call (EqualEqual_ClassClass in 5.6).
+                    var opPromotable = format.PromotableOperator && op.Input.Where(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self"))
+                        .All(p => p.PinType.PinCategory is PinType.Bool or PinType.Byte or PinType.Int or PinType.Int64 or PinType.Float or PinType.Double or PinType.Wildcard);
                     return new NodeWriter
                     {
                         ClassName = opCommutative ? "K2Node_CommutativeAssociativeBinaryOperator"
-                            : format.PromotableOperator ? "K2Node_PromotableOperator" : "K2Node_CallFunction",
+                            : opPromotable ? "K2Node_PromotableOperator" : "K2Node_CallFunction",
                         Properties = () =>
                         {
                             var props = new List<string>();
@@ -779,6 +784,48 @@ public static class BlueprintClipboardExporter
                         {
                             "ActorClass" => "Class",
                             _ => pin.IsOutput && pin.PinType.PinCategory == PinType.exec ? "then" : pin.IsOutput ? "ReturnValue" : pin.PinName,
+                        },
+                    };
+
+                case K2Node_CreateWidget:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_CreateWidget",
+                        Module = "UMGEditor",
+                        // Compiles to UWidgetBlueprintLibrary::Create(WorldContextObject, WidgetType, OwningPlayer).
+                        IncludePin = pin => pin.PinName != "WorldContextObject",
+                        PinName = pin => pin.PinName switch
+                        {
+                            "WidgetType" => "Class",
+                            _ => pin.IsOutput && pin.PinType.PinCategory == PinType.exec ? "then" : pin.IsOutput ? "ReturnValue" : pin.PinName,
+                        },
+                    };
+
+                case K2Node_SetFieldsInStruct setFields when !string.IsNullOrEmpty(setFields.StructPath) && setFields.StructPath != None && setFields.StructPath.Contains('.'):
+                    var setStructType = setFields.StructPath;
+                    var memberStart = setFields.Input.IndexOf(setFields.StructRefPin) + 1;
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_SetFieldsInStruct",
+                        // Set Members shows no member pins unless listed: the editor rebuilds the rest of the list from the struct.
+                        Properties = () =>
+                        [
+                            .. setFields.MemberNames.Select((m, i) => $"ShowPinForProperties({i})=(PropertyName={Quote(m)},bShowPin=True,bCanToggleVisibility=True)"),
+                            $"StructType={ObjectRef(TypeClassOf("struct", setStructType), setStructType, format)}",
+                            "bMadeAfterOverridePinRemoval=True",
+                        ],
+                        PinName = pin => pin == setFields.StructRefPin ? "StructRef"
+                            : pin.IsOutput && pin.PinType.PinCategory != PinType.exec ? "StructOut"
+                            : setFields.Input.IndexOf(pin) - memberStart is var m && m >= 0 && m < setFields.MemberNames.Count ? setFields.MemberNames[m]
+                            : DefaultPinName(pin),
+                        // The struct goes in and out by reference.
+                        PinTypeOverride = pin =>
+                        {
+                            if (pin != setFields.StructRefPin && !(pin.IsOutput && pin.PinType.PinCategory != PinType.exec)) return null;
+                            var t = pin.PinType;
+                            if (string.IsNullOrEmpty(t.PinSubCategoryObject) || t.PinSubCategoryObject == None) t.PinSubCategoryObject = setStructType;
+                            t.IsReference = true;
+                            return t;
                         },
                     };
 

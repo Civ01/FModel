@@ -557,7 +557,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 /// <summary>Structural checks on clipboard text: balanced blocks, unique names, every link resolves and is reciprocal.</summary>
 internal static class BlueprintClipboardCheck
 {
-    private static readonly System.Text.RegularExpressions.Regex BeginRx = new(@"^Begin Object Class=/Script/BlueprintGraph\.(\w+) Name=""(\w+)""");
+    private static readonly System.Text.RegularExpressions.Regex BeginRx = new(@"^Begin Object Class=/Script/\w+\.(\w+) Name=""(\w+)""");
     private static readonly System.Text.RegularExpressions.Regex PinRx = new(@"^   CustomProperties Pin \(PinId=([0-9A-F]{32}),");
     private static readonly System.Text.RegularExpressions.Regex LinksRx = new(@"LinkedTo=\(([^)]*)\)");
 
