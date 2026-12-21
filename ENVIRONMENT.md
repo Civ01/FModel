@@ -73,9 +73,11 @@ its own new, empty folder.
          BPGRAPH_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap BPGRAPH_AES=$ISLE_AES_KEY   # BPGRAPH_GAME defaults to GAME_UE5_6
   dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
   ```
-  The game test also prints macro counts (`macros: …`) and what the clipboard export skipped. Dec 21 2026 (game updated
-  since Dec 17): 433 packages, 717 graphs, 678 clean, 37 with warnings, 2 failed (both "timed out after 30 s", already
-  failing before the Dec 21 changes). `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
+  The game test also prints macro counts (`macros: …`), what the clipboard export skipped, and a `FAILED <package> /
+  <graph>` line per failure. Dec 21 2026 (game updated since Dec 17): 433 packages, 717 graphs, 679 clean, 38 with
+  warnings, 0 failed, ~110 s. `ABP_Dinosaur`'s Event Graph (27k nodes) used to time out: macro matching was quadratic
+  (List.IndexOf), 52 s → 3.4 s after the fix. A timed-out graph keeps running and holds the decompiler lock, so the
+  next graph can time out too while it waits. `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
 - Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v6,
   upload `*-BP_tests_v6.7z`) are in `/home/claude/samples/v6/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
   `/Game/Mods/UEGraphExport/Actor` + `jmap/` (4.27 `Sandfox.jmap`, 5.6 `TheIsle_Client.jmap`). Writes

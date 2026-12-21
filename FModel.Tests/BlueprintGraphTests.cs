@@ -500,6 +500,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     failed++;
                     var key = result.Error.Length > 90 ? result.Error[..90] : result.Error;
                     errors[key] = errors.GetValueOrDefault(key) + 1;
+                    output.WriteLine($"FAILED {file.Path} / {page.Name}: {key}");
                     continue;
                 }
                 if (result.Problems.Count > 0) warnings++; else clean++;
