@@ -24,12 +24,12 @@ its own new, empty folder.
 
 | Path | What |
 |---|---|
-| `/home/claude/src/FModel` | Civ01/FModel clone (symlink `/home/claude/fmodel`). Current branch `feature/bp-graph` (built on `feature/ref-graph`). |
-| `/home/claude/src/FModel/CUE4Parse` | submodule → Civ01/CUE4Parse `feature/fmodel-viewers` (symlink `/home/claude/cue4parse`). Remote `civ01` is the one to push to. |
-| `/home/claude/src/FModel/Snooper` | upstream submodule (3D preview). Its nested `CUE4Parse` stays deinitialized (unused). |
-| `/home/claude/src/UEBlueprintGraphViewer` | Civ01/UEBlueprintGraphViewer working clone (`feature/fmodel-core`), push from here. FModel also has it as the submodule `UEBlueprintGraphViewer`. |
-| `/home/claude/src/jmap` | trumank/jmap (format + `jmap_dumper`) |
-| `/home/claude/unrealengine` | Civ01/UnrealEngine, blobless + sparse (`git sparse-checkout add <dir>` for more source). Reference only. |
+| `/home/claude/fmodel` | Civ01/FModel clone (shallow, remote `github`). Branch `feature/bp-graph` (built on `feature/ref-graph`). Before the Dec 21 container reset this was `/home/claude/src/FModel`. |
+| `/home/claude/fmodel/CUE4Parse` | submodule → Civ01/CUE4Parse `feature/fmodel-viewers`. A separate clone is at `/home/claude/cue4parse` (remote `github`). |
+| `/home/claude/fmodel/Snooper` | upstream submodule (3D preview). Its nested `CUE4Parse` stays deinitialized (unused). |
+| `/home/claude/ueblueprintgraphviewer` | Civ01/UEBlueprintGraphViewer working clone (`feature/fmodel-core`, remote `github`), commit and push from here; then `git -C /home/claude/fmodel/UEBlueprintGraphViewer fetch /home/claude/ueblueprintgraphviewer feature/fmodel-core && git checkout FETCH_HEAD` to build FModel with it. |
+| `/home/claude/src/jmap` | trumank/jmap (format + `jmap_dumper`); not re-cloned since the Dec 21 reset |
+| `/home/claude/unrealengine` | Civ01/UnrealEngine (default branch = 5.8). Reference only; other versions via `gh api repos/Civ01/UnrealEngine/contents/<path>?ref=5.6`. |
 | `/home/claude/tools/dd` | DepotDownloader build |
 | `/home/claude/games/evrima/TheIsle/Content/Paks` | The Isle (evrima) dedicated server archives |
 | `/home/claude/games/app2430930/ShooterGame/Content/Paks` | ARK: Survival Ascended dedicated server archives |
@@ -135,7 +135,7 @@ Used to reproduce crashes and to check UI and performance without Windows. Works
 ### Build and run
 ```bash
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet
-cd /home/claude/src/FModel
+cd /home/claude/fmodel
 dotnet publish FModel/FModel.csproj -c Release -r win-x64 --self-contained true -f net10.0-windows \
   -p:EnableWindowsTargeting=true -p:PublishSingleFile=false -o /tmp/fmpub-x      # ~250 MB, self-contained
 export DISPLAY=:5 WINEPREFIX=/tmp/wp12 WINEDLLOVERRIDES="mshtml="
