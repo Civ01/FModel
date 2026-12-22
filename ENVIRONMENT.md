@@ -86,6 +86,10 @@ its own new, empty folder.
   - Linux job: tests, uploads renders (`viewer-test-renders`).
   - Windows job: publishes `FModel.exe` (artifact `FModel-<branch>-<sha>`).
   - Checkout: top-level submodules, then `git submodule update --init --recursive CUE4Parse` (skips Snooper's nested CUE4Parse).
+  - **Push sparingly:** every push starts a run (Linux + Windows). GitHub disabled Actions on the fork on 2026-12-22 after 30 runs in
+    five weeks, 8 of them on Dec 21; only the user can re-enable it. Commit locally as often as useful, test locally, then push once
+    when a piece of work is finished, docs included. For a docs-only push put `[skip ci]` in the commit message.
+  - No run after a push: `gh workflow run fork-build.yml -R Civ01/FModel --ref <branch>`. HTTP 422 "Actions has been disabled" = see above.
   - Check status: `gh run list -R Civ01/FModel -b <branch> -L 1`. A run takes ~8 min (tests ~4, Windows ~8, in parallel).
 
 ### Tests
