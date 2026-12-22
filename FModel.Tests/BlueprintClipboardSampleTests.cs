@@ -165,7 +165,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(jmapPath)) Assert.Skip("Set BPSAMPLES and BPSAMPLES_JMAP.");
         var version = Environment.GetEnvironmentVariable("BPSAMPLES_VERSION") ?? "5.6";
         var packagePath = Environment.GetEnvironmentVariable("BPSAMPLES_PACKAGE") ?? "/Game/Mods/UEGraphExport/Actor";
-        var game = version == "4.27" ? EGame.GAME_UE4_27 : EGame.GAME_UE5_6;
+        var game = Enum.Parse<EGame>("GAME_UE" + version.Replace('.', '_'));
         var dir = Path.Combine(root, version);
 
         var provider = new DefaultFileProvider(Path.Combine(dir, "Paks"), SearchOption.TopDirectoryOnly, new VersionContainer(game));
@@ -174,6 +174,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         provider.SubmitKey(new CUE4Parse.UE4.Objects.Core.Misc.FGuid(), new CUE4Parse.Encryption.Aes.FAesKey(new byte[32]));
         provider.Mount();
         provider.ReadScriptData = true;
+        var usedJmapNames = ScriptObjectsFromJmap.AddIfMissing(provider, jmapPath);
 
         var file = provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith(packagePath["/Game".Length..], StringComparison.OrdinalIgnoreCase))
                    ?? throw new InvalidOperationException($"{packagePath} not found; files: {string.Join(", ", provider.Files.Keys.Take(20))}");
@@ -181,6 +182,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         var document = BlueprintDecompiler.Open(provider.LoadPackage(file), file.NameWithoutExtension);
 
         var report = new StringBuilder();
+        if (usedJmapNames) report.AppendLine("no global.utoc: engine class names rebuilt from the jmap");
         var outDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-samples", version);
         Directory.CreateDirectory(outDir);
         var ours = new List<ClipNode>();

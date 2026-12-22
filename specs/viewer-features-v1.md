@@ -154,13 +154,14 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 ### 5.6 Copy to the Unreal Editor
 - Menu **Copy Opened Graph**; **Copy Selected Nodes** (Ctrl+C). Writes the text the editor's own Ctrl+C produces, for the UE
   version FModel has set for the game. Same version to same version is the supported case (user); others may fail.
-- Version differences. Samples from 4.27 and 5.6 confirm both sides; the exact version each change starts in comes from engine history:
+- Version differences. Samples from 4.27, 5.6 and 5.8 confirm both sides; the exact version each change starts in comes from engine history:
 
 | From | Change |
 |---|---|
 | 5.0 | `real` pins with float/double subtype, single-precision flag; `K2Node_PromotableOperator`; Construct Object's outer pin is `self` (was `Outer`) |
 | 5.1 | `"/Script/CoreUObject.Class'…'"` paths and `ExportPath`. |
 | 5.5 | `bDefaultsToPureFunc` (was `bIsPureFunc`); `UserDefinedStruct` in `/Script/CoreUObject` |
+| 5.8 | casts carry `PureState` (before: `bIsPureCast`) |
 
 - `K2Node_PromotableOperator` only for bool and number operands; other comparisons are plain calls, as in the editor.
 - Links are written on both pins and only between copied nodes. GUIDs are deterministic; the editor replaces them on paste.
@@ -173,7 +174,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.8), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
 
 ### 5.7 Results (2026-12-22)
-- Editor samples v7: 264 of 276 nodes match in 4.27, 263 in 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v7: 264 of 276 nodes match in 4.27, 263 in 5.6 and in 5.8 (same graphs and same misses as 5.6). Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,715 nodes and 30,895 links exported (38,788 nodes
   before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
 
@@ -192,7 +193,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 264/276, 5.6 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 264/276, 5.6 and 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -211,6 +212,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-18: Menu item enabled only for Blueprint classes in the explorer (user).
 - 2026-12-21: Flags: short list + Verbose toggle, off by default and not saved, to keep FModel's settings clean (user).
 - 2026-12-21: Dragging nodes, positions not saved; Shift-drag kept as a proposal (user).
+- 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 

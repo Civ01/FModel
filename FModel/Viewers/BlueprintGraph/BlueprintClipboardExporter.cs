@@ -39,6 +39,12 @@ public sealed record BlueprintClipboardFormat(EGame Game)
     /// <summary>Pure calls are flagged <c>bDefaultsToPureFunc</c> from 5.5; <c>bIsPureFunc</c> before.</summary>
     public string PureFuncFlag => Game >= EGame.GAME_UE5_5 ? "bDefaultsToPureFunc" : "bIsPureFunc";
 
+    /// <summary>
+    /// Casts carry <c>PureState</c> (5.8+). Before that only <c>bIsPureCast</c> exists, and 5.6/5.7 editors leave out both,
+    /// so their own copies of a pure cast don't say it's pure.
+    /// </summary>
+    public string CastPurity(bool pure) => Game >= EGame.GAME_UE5_8 ? $"PureState={(pure ? "Pure" : "Impure")}" : pure ? "bIsPureCast=True" : null;
+
     public static BlueprintClipboardFormat Default { get; } = new(EGame.GAME_UE5_6);
 }
 
@@ -1100,8 +1106,8 @@ public static class BlueprintClipboardExporter
                 return new NodeWriter
                 {
                     ClassName = cls,
-                    Properties = () => pure
-                        ? [$"TargetType={ObjectRef(ClassOfClass(path), path, format)}", "bIsPureCast=True"]
+                    Properties = () => format.CastPurity(pure) is { } purity
+                        ? [$"TargetType={ObjectRef(ClassOfClass(path), path, format)}", purity]
                         : [$"TargetType={ObjectRef(ClassOfClass(path), path, format)}"],
                     // Output is "As<Class>" (the display name with its spaces removed); the class cast's input is "Class".
                     PinName = pin => pin == cast.AsObjectPin ? $"As{display.Replace(" ", "")}"

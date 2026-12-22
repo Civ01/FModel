@@ -418,6 +418,16 @@ public class BlueprintClipboardTests
     }
 
     [Theory]
+    [InlineData(EGame.GAME_UE4_27, true, "bIsPureCast=True")]
+    [InlineData(EGame.GAME_UE5_7, false, null)]
+    [InlineData(EGame.GAME_UE5_8, true, "PureState=Pure")]
+    [InlineData(EGame.GAME_UE5_8, false, "PureState=Impure")]
+    public void CastPurity_IsPureStateFrom58(EGame game, bool pure, string expected)
+    {
+        Assert.Equal(expected, new BlueprintClipboardFormat(game).CastPurity(pure));
+    }
+
+    [Theory]
     [InlineData(EGame.GAME_UE4_27, "bIsPureFunc")]
     [InlineData(EGame.GAME_UE5_4, "bIsPureFunc")]
     [InlineData(EGame.GAME_UE5_5, "bDefaultsToPureFunc")]
