@@ -31,7 +31,7 @@ internal sealed class ClipNode
         }
     }
 
-    public Dictionary<string, string> Pin(string name) => Pins.FirstOrDefault(p => p.GetValueOrDefault("PinName", "") == name);
+    public Dictionary<string, string> Pin(string name) => Pins.FirstOrDefault(p => string.Equals(p.GetValueOrDefault("PinName", ""), name, StringComparison.OrdinalIgnoreCase)); // FNames ignore case
 }
 
 internal static class ClipText
@@ -256,7 +256,9 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
                     foreach (var (wn, wp) in want)
                     {
                         if (!pairs.TryGetValue(wn, out var on)) continue; // other end not matched: counted already
-                        if (!got.Contains((on, wp))) Diff("link missing", $"{s.Class}.{name} → {wn.Class}.{wp}");
+                        if (got.Any(g => g.Item1 == on && string.Equals(g.Item2, wp, StringComparison.OrdinalIgnoreCase))) continue;
+                        Diff("link missing", $"{s.Class}.{name} → {wn.Class}.{wp}");
+                        if (sp.GetValueOrDefault("Direction") != null) report.AppendLine($"   LINK missing {s.Name}.{name} → {wn.Name}.{wp}");
                     }
                 }
                 foreach (var op in o.Pins.Where(op => s.Pin(op.GetValueOrDefault("PinName", "")) == null))

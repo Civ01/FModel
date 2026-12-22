@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Builds FModel.Tests and runs the Blueprint checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
+#   tools/dev-env/bp-tests.sh                    # editor samples (4.27 and 5.6), then The Isle
+#   tools/dev-env/bp-tests.sh samples            # only the samples
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6> </BP_Name.uasset> <out.txt>   # bytecode as text
+set -euo pipefail
+
+SAMPLES=${SAMPLES:-/home/claude/samples/v7}
+ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
+ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/client/TheIsle_Client.jmap}
+export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+OUT=FModel.Tests/bin/Release/net10.0
+
+run() { dotnet "$OUT/FModel.Tests.dll" -class "FModel.Tests.$1" -showLiveOutput 2>&1; }
+sample_jmap() { ls "$SAMPLES/$1"/jmap/*.jmap | head -1; }
+
+samples() {
+  for v in 4.27 5.6; do
+    BPSAMPLES=$SAMPLES BPSAMPLES_VERSION=$v BPSAMPLES_JMAP=$(sample_jmap "$v") BPSAMPLES_DUMPGRAPH=1 run BlueprintClipboardSampleTests | grep -E "\[FAIL\]|Exception" || true
+    local report=$OUT/TestResults/bp-samples/$v/report.txt
+    echo "== samples $v: $(grep -m1 '^TOTAL' "$report")"
+    grep '^==' "$report" | sed 's/^== /   /'
+  done
+}
+
+game() {
+  : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
+  echo "== The Isle (~2 min)"
+  BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
+    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|macros:|clipboard:|\[FAIL\]|Exception'
+}
+
+dump() {
+  local jmap paks game aes=
+  case $1 in
+    isle) paks=$ISLE_PAKS jmap=$ISLE_JMAP game=GAME_UE5_6 aes=${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY} ;;
+    4.27) paks=$SAMPLES/4.27/Paks jmap=$(sample_jmap 4.27) game=GAME_UE4_27 ;;
+    *)    paks=$SAMPLES/5.6/Paks jmap=$(sample_jmap 5.6) game=GAME_UE5_6 ;;
+  esac
+  BPDUMP_PAKS=$paks BPDUMP_JMAP=$jmap BPDUMP_GAME=$game BPDUMP_AES=$aes BPDUMP_ASSET=$2 BPDUMP_OUT=$(realpath -m "$3") run BlueprintBytecodeDump | grep -E "\[FAIL\]|Exception" || wc -l "$3"
+}
+
+dotnet build FModel.Tests -c Release -v q -clp:ErrorsOnly
+case ${1:-all} in
+  samples) samples ;;
+  game) game ;;
+  dump) dump "$2" "$3" "$4" ;;
+  *) samples; game ;;
+esac

@@ -55,7 +55,7 @@ its own new, empty folder.
 2. In FModel: `git fetch https://github.com/4sval/FModel dev:refs/remotes/upstream/dev`, then
    `git -c submodule.recurse=false merge --no-ff --no-commit upstream/dev`.
 3. The only expected conflict is the CUE4Parse pointer: `git update-index --cacheinfo 160000,<merged sha>,CUE4Parse`.
-   Init new submodules (`git submodule update --init <name>`), build, run the tests, samples and Isle run (§4), commit, push, check CI.
+   Init new submodules (`git submodule update --init <name>`), build, run all three kinds of tests (§4), commit, push, check CI.
    Push CUE4Parse before FModel, or CI can't check out the submodule.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
@@ -66,38 +66,7 @@ its own new, empty folder.
 - **`export CUE4PARSE_SKIP_NATIVE=1` for local builds.** CUE4Parse otherwise runs cmake on its native submodules (ACL,
   Alembic, Imath, UsmapGen): slow, and the Linux natives aren't used by anything we test. Also needed when building an
   old CUE4Parse commit in a worktree, where the cmake step fails.
-- Tests: `dotnet test FModel.Tests/FModel.Tests.csproj` (123 tests, ~35 s incl. build). Renders go to
-  `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`. `FModel.Tests` isn't in `FModel.slnx`.
-- Blueprint graph game test (`BlueprintGraphGameTests`) is skipped unless pointed at a game. Against The Isle it opens all
-  433 `BP_/WBP_/ABP_` packages, decompiles and renders all 717 graphs (~2 min, ~1 GB RAM):
-  ```bash
-  export BPGRAPH_PAKS=/home/claude/games/evrima/TheIsle/Content/Paks \
-         BPGRAPH_JMAP=/home/claude/jmapz/client/TheIsle_Client.jmap BPGRAPH_AES=$ISLE_AES_KEY   # BPGRAPH_GAME defaults to GAME_UE5_6
-  dotnet build FModel.Tests -c Release && dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintGraphGameTests"
-  ```
-  The game test also prints macro counts (`macros: …`), how often each readable flag shows on hover (`flags: …`; Dec 21:
-  Native 10133, Static 6421 of 12920 nodes with function flags), what the clipboard export skipped, and a
-  `FAILED <package> / <graph>` line per failure. Dec 21 2026 (game updated since Dec 17): 433 packages, 717 graphs, 679 clean, 38 with
-  warnings, 0 failed, ~110 s. `ABP_Dinosaur`'s Event Graph (27k nodes) used to time out: macro matching was quadratic
-  (List.IndexOf), 52 s → 3.4 s after the fix. A timed-out graph keeps running and holds the decompiler lock, so the
-  next graph can time out too while it waits. The full detail of every graph's warnings goes to `TestResults/bp-problems.txt`
-  (leftover `Temp_*` variables with their event, values and readers): start there to find missing macros. `BPGRAPH_LIMIT=N` caps the package count. It writes a 1:1 close-up PNG to `TestResults/bp-renders/`.
-- Clipboard export vs the editor's own Ctrl+C text (`BlueprintClipboardSampleTests`, opt-in): the user's samples (v6,
-  upload `*-BP_tests_v6.7z`) are in `/home/claude/samples/v6/{4.27,5.6}`: `NN_name.txt` + a cooked `Paks/` of
-  `/Game/Mods/UEGraphExport/Actor` + `jmap/` (4.27 `Sandfox.jmap`, 5.6 `TheIsle_Client.jmap`). Writes
-  `TestResults/bp-samples/<version>/report.txt` (matched nodes, every property/pin difference) and our export per graph
-  (`ours.<graph>.txt`); `BPSAMPLES_DUMPGRAPH=1` also writes the decompiled graph (`graph.<graph>.txt`):
-  ```bash
-  export BPSAMPLES=/home/claude/samples/v6 BPSAMPLES_VERSION=4.27 BPSAMPLES_JMAP=/home/claude/samples/v6/4.27/jmap/Sandfox.jmap
-  dotnet FModel.Tests/bin/Release/net10.0/FModel.Tests.dll -class "FModel.Tests.BlueprintClipboardSampleTests"
-  ```
-  Scores (Dec 21 2026): 4.27 225/237, 5.6 225/237. What can't match and why:
-  - reroute Knots (compiled away); a Switch on Enum whose Selection is unwired or an Enum Literal node (both compile
-    to a plain byte, MakeLiteralByte for the literal, so the enum is gone);
-  - a Branch on a pure cast's bSuccess (same bytecode as an impure cast); a Set Members with no member pins shown
-    (compiles to nothing);
-  - 15_mixed: the editor's Assign node and a function-parameter getter come out as equivalent direct wiring.
-  Problem details (stack traces, leftover variables) are in `BlueprintProblem.Detail`; FModel writes them to its log file.
+- Tests: see "Tests" below.
 - Macro patterns (`UEBlueprintGraphViewer/Macros/*.json`, all embedded): matched against the decompiled graph *before*
   macros are collapsed and temporaries cleared, so build new ones from that raw graph (`FunctionDecompiler` with
   `GlobalContext.IsParsingMacros = false` and `IsClearingTempVars = false`, then `BPGraph.ToMacro(nodes, title)` and
@@ -118,6 +87,68 @@ its own new, empty folder.
   - Windows job: publishes `FModel.exe` (artifact `FModel-<branch>-<sha>`).
   - Checkout: top-level submodules, then `git submodule update --init --recursive CUE4Parse` (skips Snooper's nested CUE4Parse).
   - Check status: `gh run list -R Civ01/FModel -b <branch> -L 1`. A run takes ~8 min (tests ~4, Windows ~8, in parallel).
+
+### Tests
+
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Three kinds:
+
+| Kind | Run | When | Good result |
+|---|---|---|---|
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 134 passed, 3 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 264/276, 5.6 263/276 |
+| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed** |
+
+The script without arguments runs both opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
+covered by any of them: check that in FModel itself (§5).
+
+**Unit tests, by file**
+
+| File | Tests | Covers |
+|---|---|---|
+| `ViewerCoreTests` | 8 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion |
+| `CurveEvaluationTests` | 22 | curve values before, between and after keys as in UE (linear, constant, cycle, oscillate) |
+| `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
+| `RefGraphTests` | 27 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks |
+| `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
+| `RefGraphCircularTests` | 7 | direct circular references, counts for nodes that aren't drawn |
+| `BlueprintGraphTests` | 46 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintNodeExpansionTests` | 11 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage; and cases that must be left alone |
+
+Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
+
+**Editor samples** (`BlueprintClipboardSampleTests`)
+- Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
+  gave for the same graphs. Data: v7, upload `*-BP_tests_v7.7z`, in `/home/claude/samples/v7/{4.27,5.6}`: `NN_name.txt`, the
+  cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
+- Groups: 01 print, 02 math, 03 variables, 04 flow (Branch, Switch, Select), 05 macros, 06 casts, 07 function graph, 08 self
+  calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
+  17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text.
+- Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
+  pin difference), our export (`ours.<graph>.txt`) and the decompiled graph (`graph.<graph>.txt`).
+- The test itself never fails on differences: read the score. What can't match:
+  - reroute Knots (compiled away); a Switch on Enum whose Selection is unwired or an Enum Literal node (both compile to a plain
+    byte, so the enum is gone);
+  - a Branch on a pure cast's bSuccess (same bytecode as an impure cast); a Set Members with no member pins shown (compiles to
+    nothing);
+  - 15_mixed: the editor's Assign node and a function-parameter getter come out as equivalent direct wiring;
+  - 17 in 5.6: `==` on ints kept its 4.27 node class through the engine upgrade; we write what 5.x creates.
+
+**The Isle** (`BlueprintGraphGameTests`)
+- Opens every `BP_/WBP_/ABP_` package (433), decompiles, lays out and renders all graphs, builds every hover text and the clipboard
+  text, and checks that text (balanced blocks, unique names, every link on both pins).
+- Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
+  export skipped. Dec 22 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 2, For Each Loop 73, with Break 7, For Loop 9, Is Valid 313,
+  While Loop 7; skipped 14 Assign, 8 temporaries, 3 Switch on Enum, 3 casts, 2 Input Actions.
+- `TestResults/bp-problems.txt` has the full detail of every warning (leftover `Temp_*` variables with their event, values and
+  readers): start there to find missing macros. The archives hold some packages twice, so 21 graphs with warnings are 15 different
+  ones. `BPGRAPH_LIMIT=N` caps the package count.
+- A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
+
+**Finding out why a graph is wrong**
+1. `bp-problems.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).
+2. `tools/dev-env/bp-tests.sh dump isle /BP_Name.uasset out.txt` writes the bytecode with the same offsets.
+3. A fixed shape → a macro pattern (above). A shape that contains the user's own variables, or an engine node's hidden expansion
+   (`UK2Node_…::ExpandNode` in the engine source) → a step in `Decompiler/NodeExpansions.cs`, with a unit test.
 
 ## 5. Running FModel under Wine
 
@@ -218,8 +249,7 @@ it). Kill it afterwards with `pkill -f notepad.exe`.
 - **`tools/rgprof`** (ref-graph): FModel's WPF-free viewer code against real archives. Modes are listed at the top of
   `Program.cs` (`survey`, `types`, `cycles`, `direct`, and `<asset> Dir:depth[:maxNodes[:r]]`).
   `dotnet run -c Release -- /home/claude/games/app2430930/ShooterGame/Content/Paks GAME_UE5_6 - types 400`
-- **BP graph:** the opt-in `BlueprintGraphGameTests` (§4) decompiles, lays out and renders every Blueprint and prints
-  counts; per-page decompile/layout times are in the viewer status bar and the `Blueprint graph:` log lines. The old
+- **BP graph:** `tools/dev-env/bp-tests.sh game` (§4) goes through every Blueprint; per-page decompile/layout times are in the viewer status bar and the `Blueprint graph:` log lines. The old
   standalone `bpprobe` (`/home/claude/work/bpprobe`, not in the repo) adds timing percentiles and memory.
 - **Cold vs warm cache:** ARK's archives (~9 GB) don't fit in the page cache. The first header reads after other disk
   work cost ~150–180 ms each vs 2.2–2.7 ms warm (2026-12-17). Run a pass once to warm up, and never compare a cold run

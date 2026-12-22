@@ -46,7 +46,7 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 - **View models** (`FModel/ViewModels/Viewers`) own the camera, so it survives moving to another tab. Heavy work runs off
   the UI thread, which only swaps in the finished scene.
 - **PNG export:** viewport or whole content at 2× resolution, saved with FModel's usual path rules. No hover cards in exports.
-- `FModel.Tests` (xunit v3, not in `FModel.slnx`) covers all viewers headlessly. CI: `.github/workflows/fork-build.yml`.
+- `FModel.Tests` (xunit v3, not in `FModel.slnx`) covers all viewers headlessly; what each test covers and how to run them: `ENVIRONMENT.md` §4. CI: `.github/workflows/fork-build.yml`.
 
 ## 3. Curve viewer
 
@@ -118,6 +118,9 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
   core keeps global state. A timed-out thread can't be stopped and holds the lock, so the next graph may time out as well.
 - Macro patterns (`Macros/*.json`) are tried largest first. Matching uses a node index, which took `ABP_Dinosaur`'s event
   graph (27k nodes) from 52 s to 3.4 s. How to build new patterns: `ENVIRONMENT.md` §4.
+- **Nodes the compiler splits up** (`Decompiler/NodeExpansions.cs`, after the macro patterns): Play Montage and other async nodes, AI
+  Move To, Async Load Asset, Format Text, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
+  places (its copies are merged only if their inputs are equal). Each acts only on the complete shape from the engine source.
 - **Problems** carry details: leftover `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
   line to the log pane, and the banner's Copy button copies the same report.
@@ -165,30 +168,22 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
   events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
-  Spawn Actor, Construct Object, Create Widget, Timeline, standard macros.
-- Skipped in The Isle: 2,865 Assign and 966 temporary variables (leftovers, §5.8), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
+  Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, Async Load Asset, Format Text, standard macros. From the
+  engine source, without an editor sample yet: async action nodes, AI Move To, Async Load Class Asset, Format Text arguments.
+- Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.8), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
 
-### 5.7 Results (2026-12-22, after the upstream sync)
-- Editor samples v6: 225 of 237 nodes match in both 4.27 and 5.6. The rest can't be recovered from bytecode: `ENVIRONMENT.md` §4.
-- The Isle: 717 graphs, 679 clean, 38 with warnings, 0 failed, all rendered. 38,788 nodes and 37,168 links exported.
-- 123 unit tests.
+### 5.7 Results (2026-12-22)
+- Editor samples v7: 264 of 276 nodes match in 4.27, 263 in 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,715 nodes and 30,895 links exported (38,788 nodes
+  before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
 
 ### 5.8 Known decompiler gaps
-30 different graphs in The Isle have warnings (38 counting packages listed twice). Causes, read from the problem details and
-not yet confirmed with samples (requested from the user 2026-12-22):
+15 different graphs in The Isle still have warnings (30 before the v7 samples):
 
-| Likely cause | Graphs |
+| Cause | Graphs |
 |---|---|
-| Select used by several nodes, or feeding another Select | 9 |
-| Functions missing from the server files or jmap, and similar | 7 |
-| Decompiling stopped early at another error | 5 |
-| `++` / `--` macros | 3 |
-| Play Montage, Async Load Asset | 3 |
-| For Each Loop with Array Element and Index unwired | 2 |
-| Do Once with only Reset wired | 1 |
-| Unknown: a bool set true, then false (`BP_HallucinationFog`, `BP_BurrowBase`) | 2 |
-
-A graph can have more than one cause.
+| Functions, variables or classes missing from the server archives or the jmap (mostly client-only widgets). Unknown functions get inferred pins; an unknown variable still stops the graph. | 13 |
+| Unknown: a bool set true on one path and false on another (`BP_HallucinationFog`, `BP_BurrowBase`). Probably a macro from a macro library. | 2 |
 
 ### 5.9 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -197,7 +192,7 @@ A graph can have more than one cause.
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples still 225/237 in both versions; the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 264/276, 5.6 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -216,6 +211,7 @@ A graph can have more than one cause.
 - 2026-12-18: Menu item enabled only for Blueprint classes in the explorer (user).
 - 2026-12-21: Flags: short list + Verbose toggle, off by default and not saved, to keep FModel's settings clean (user).
 - 2026-12-21: Dragging nodes, positions not saved; Shift-drag kept as a proposal (user).
+- 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner

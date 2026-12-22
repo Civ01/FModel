@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UEBlueprintGraphViewer;
+using UEBlueprintGraphViewer.Decompiler;
+using UEBlueprintGraphViewer.Engine;
+using UEBlueprintGraphViewer.Nodes;
+using Xunit;
+using static UEBlueprintGraphViewer.Engine.EngineBPData;
+using static UEBlueprintGraphViewer.Engine.EngineEnums;
+using static UEBlueprintGraphViewer.Engine.Utils;
+
+namespace FModel.Tests;
+
+/// <summary>
+/// The decompiler's step that puts back nodes the Blueprint compiler replaced with several others, on small graphs shaped
+/// like the ones the editor samples (group 17) decompile to.
+/// </summary>
+public class BlueprintNodeExpansionTests
+{
+    private const string Guid = "6165AA2948D337A37ADE2FA88C479708";
+    private readonly BPGraph _graph = new();
+
+    [Fact]
+    public void SharedSelect_BecomesOneSelect_AndKeepsTheFlow()
+    {
+        var (start, first, second) = (Event("Start"), Print(), Print());
+        var (index, option) = (Temp("Temp_bool_Variable", PinType.Bool), Temp("Temp_name_Variable", PinType.Name));
+        var end = start.ExecOutPin;
+        foreach (var print in new[] { first, second })
+        {
+            end = Assign(end, option, "TrueName");
+            end = Assign(end, index, Get("BoolProp", PinType.Bool));
+            Connect(end, print.ExecPin);
+            var select = Add(new K2Node_Select(In("Index", PinType.Bool), [In("false", PinType.Name), In("true", PinType.Name)], null));
+            Connect(Get("NameProp", PinType.Name), select.Cases[0]);
+            Connect(option.VarPin, select.Cases[1]);
+            Connect(index.VarPin, select.IndexPin);
+            Connect(select.Output[0], print.Input[1]);
+            end = print.ExecOutPin;
+        }
+
+        Collapse();
+
+        var merged = Assert.Single(_graph.Nodes.OfType<K2Node_Select>());
+        Assert.Equal([first.Input[1], second.Input[1]], merged.Output[0].LinkedTo);
+        Assert.Equal("TrueName", merged.Cases[1].Value);
+        Assert.Equal("BoolProp", ((K2Node_VariableGet) merged.IndexPin.LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal(first.ExecPin, start.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(second.ExecPin, first.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(2, _graph.Nodes.OfType<K2Node_VariableGet>().Count()); // the second copy's getters went with it
+        AssertClean();
+    }
+
+    [Fact]
+    public void Temporary_SetOnDifferentPaths_IsLeftAlone()
+    {
+        // true on one path, false on the other, read after they meet: there's no single value to put back.
+        var temp = Temp("Temp_bool_Variable", PinType.Bool);
+        var branch = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        Connect(Assign(Event("A").ExecOutPin, temp, "true"), branch.ExecPin);
+        Connect(Assign(Event("B").ExecOutPin, temp, "false"), branch.ExecPin);
+        Connect(temp.VarPin, branch.Input.First(p => p.PinName == "Condition"));
+
+        Collapse();
+
+        Assert.Equal(2, _graph.Nodes.OfType<K2Node_AssignmentStatement>().Count());
+        Assert.Contains(temp, _graph.Nodes);
+    }
+
+    [Fact]
+    public void SingleUseTemporaries_InARow_KeepTheFlowConnected()
+    {
+        var (start, print) = (Event("Start"), Print());
+        var (a, b, c) = (Temp("Temp_name_A", PinType.Name), Temp("Temp_name_B", PinType.Name), Temp("Temp_name_C", PinType.Name));
+        var end = Assign(start.ExecOutPin, a, "Value");
+        end = Assign(end, b, a.VarPin); // passed on through two more
+        end = Assign(end, c, b.VarPin);
+        Connect(end, print.ExecPin);
+        Connect(c.VarPin, print.Input[1]);
+
+        NodeExpansions.ClearSingleUseTemps(_graph);
+
+        Assert.Equal(print.ExecPin, start.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(start.ExecOutPin, print.ExecPin!.LinkedTo.Single());
+        Assert.Equal("Value", print.Input[1].Value);
+        Assert.Equal(2, _graph.Nodes.Count);
+    }
+
+    [Theory]
+    [InlineData("Add_IntInt", "IntProp", "++")]
+    [InlineData("Subtract_IntInt", "IntProp", "--")]
+    [InlineData("Add_IntInt", "Other", null)] // Other = IntProp + 1 isn't an increment
+    public void Increment(string function, string target, string title)
+    {
+        var (start, print, temp) = (Event("Start"), Print(), Temp("Temp_int_Variable", PinType.Int));
+        var op = Operator(function, Get("IntProp", PinType.Int), "1");
+        var set = Add(new K2Node_VariableSet(Property(target, PinType.Int), In(target, PinType.Int), null, null));
+        Connect(Assign(start.ExecOutPin, temp, op.Output[0]), set.ExecPin);
+        Connect(temp.VarPin, set.ValuePin);
+        Connect(temp.VarPin, print.Input[1]);
+        Connect(set.ExecOutPin, print.ExecPin);
+
+        Collapse();
+
+        var macro = _graph.Nodes.OfType<K2Node_MacroInstance>().SingleOrDefault();
+        Assert.Equal(title, macro?.Name);
+        if (title == null) return;
+        Assert.Equal("IntProp", ((K2Node_VariableGet) macro.Input[1].LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal(start.ExecOutPin, macro.Input[0].LinkedTo.Single());
+        Assert.Equal(print.ExecPin, macro.Output[0].LinkedTo.Single());
+        Assert.Equal(print.Input[1], macro.Output[1].LinkedTo.Single());
+        AssertClean();
+    }
+
+    [Theory]
+    [InlineData("Limit", true)]
+    [InlineData("Other", false)] // the two branches compare with different variables
+    public void CompareInt(string second, bool collapses)
+    {
+        var (start, more, equal) = (Event("Start"), Print(), Print());
+        var less = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        var greater = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        Connect(start.ExecOutPin, less.ExecPin);
+        Connect(Operator("Less_IntInt", Get("IntProp", PinType.Int), Get("Limit", PinType.Int)).Output[0], less.Input.First(p => p.PinName == "Condition"));
+        Connect(Operator("Greater_IntInt", Get("IntProp", PinType.Int), Get(second, PinType.Int)).Output[0], greater.Input.First(p => p.PinName == "Condition"));
+        Connect(less.Output.First(p => p.PinName == "else"), greater.ExecPin);
+        Connect(greater.Output.First(p => p.PinName == "then"), more.ExecPin);
+        Connect(greater.Output.First(p => p.PinName == "else"), equal.ExecPin);
+
+        Collapse();
+
+        var macro = _graph.Nodes.OfType<K2Node_MacroInstance>().SingleOrDefault();
+        Assert.Equal(collapses, macro != null);
+        if (macro == null) return;
+        Assert.Equal([more.ExecPin, equal.ExecPin], macro.Output.SelectMany(p => p.LinkedTo)); // ">" then "=="; "<" has nothing
+        Assert.Equal(2, _graph.Nodes.OfType<K2Node_VariableGet>().Count());
+        AssertClean();
+    }
+
+    [Fact]
+    public void DoOnce_WithOnlyResetWired()
+    {
+        var start = Event("Start");
+        var end = Assign(start.ExecOutPin, Temp("Temp_bool_IsClosed_Variable_1", PinType.Bool), "false");
+        Assign(end, Temp("Temp_bool_Has_Been_Initd_Variable_1", PinType.Bool), "true");
+
+        Collapse();
+
+        var macro = Assert.Single(_graph.Nodes.OfType<K2Node_MacroInstance>());
+        Assert.Equal("Do Once", macro.Name);
+        Assert.Equal(start.ExecOutPin, macro.Input.Single(p => p.PinName == "Reset").LinkedTo.Single());
+        AssertClean();
+    }
+
+    [Fact]
+    public void AsyncLoadAsset_TakesInItsSequenceAndEvent()
+    {
+        var (start, then, completed) = (Event("Start"), Print(), Print());
+        var sequence = Add(new K2Node_ExecutionSequence(2, null));
+        Connect(start.ExecOutPin, sequence.ExecPin);
+        var onLoaded = In("OnLoaded", PinType.Delegate);
+        onLoaded.Value = $"OnLoaded_{Guid}";
+        var asset = In("Asset", PinType.SoftObject);
+        asset.Value = "/Game/Thing.Thing";
+        var call = Add(new K2Node_CallFunction("LoadAsset", "/Script/Engine.KismetSystemLibrary", [asset, onLoaded], null, false));
+        Connect(sequence.Output[0], call.ExecPin);
+        Connect(sequence.Output[1], then.ExecPin);
+        var loaded = Event($"OnLoaded_{Guid}", Out("Loaded", PinType.Object));
+        var temp = Temp("Temp_object_Variable", PinType.Object);
+        Connect(Assign(loaded.ExecOutPin, temp, loaded.Output[1]), completed.ExecPin);
+        Connect(temp.VarPin, completed.Input[1]);
+
+        Collapse();
+
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_LoadAsset>());
+        Assert.Equal(start.ExecOutPin, node.ExecPin!.LinkedTo.Single());
+        Assert.Equal(then.ExecPin, node.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(completed.ExecPin, node.Output.Single(p => p.PinName == "Completed").LinkedTo.Single());
+        Assert.Equal(completed.Input[1], node.Output.Single(p => p.PinName == "Object").LinkedTo.Single());
+        Assert.Equal("/Game/Thing.Thing", node.Input.Single(p => p.PinName == "Asset").Value);
+        Assert.Equal(4, _graph.Nodes.Count); // Start, both prints, the node
+        AssertClean();
+    }
+
+    [Fact]
+    public void AsyncTask_TakesInItsBindingsAndEvents()
+    {
+        var (start, print) = (Event("Start"), Print());
+        var proxy = Out("ReturnValue", PinType.Object);
+        var factory = Add(new K2Node_CallFunction("CreateProxyObjectForPlayMontage", "/Script/AnimGraphRuntime.PlayMontageCallbackProxy", [In("PlayRate", PinType.Float), proxy], null, false));
+        Connect(start.ExecOutPin, factory.ExecPin);
+        var valid = Add(new K2Node_MacroInstance([In("Exec", PinType.exec), In("Input Object", PinType.Object)], [Out("Is Valid", PinType.exec), Out("Is Not Valid", PinType.exec)], "Is Valid", null));
+        Connect(factory.ExecOutPin, valid.Input[0]);
+        Connect(proxy, valid.Input[1]);
+        var temp = Temp("Temp_name_Variable", PinType.Name);
+        var end = valid.Output[0];
+        foreach (var name in new[] { "OnCompleted", "OnInterrupted" })
+        {
+            var delegatePin = In("Event", PinType.Delegate);
+            delegatePin.Value = $"{name}_{Guid}";
+            var bind = Add(new K2Node_AddDelegate(new DelegateData { Name = name, ContextInputPin = In("Target", PinType.Object), Delegate = delegatePin }, null));
+            Connect(proxy, bind.Input.First(p => p.PinName == "Target"));
+            Connect(end, bind.ExecPin);
+            end = bind.ExecOutPin;
+            var evt = Event($"{name}_{Guid}", Out("NotifyName", PinType.Name));
+            var after = Assign(evt.ExecOutPin, temp, evt.Output[1]);
+            if (name == "OnInterrupted") Connect(after, print.ExecPin);
+        }
+        Connect(end, print.ExecPin);
+        Connect(valid.Output[1], print.ExecPin);
+        Connect(temp.VarPin, print.Input[1]);
+
+        Collapse();
+
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_AsyncTask>());
+        Assert.Equal("Play Montage", node.Name);
+        Assert.Equal(["then", "OnCompleted", "OnInterrupted", "NotifyName"], node.Output.Select(p => p.PinName));
+        Assert.Equal(["then", "OnInterrupted", "NotifyName"], node.Output.Where(p => p.LinkedTo.Count == 1).Select(p => p.PinName));
+        Assert.Equal(start.ExecOutPin, node.ExecPin!.LinkedTo.Single());
+        Assert.Equal(3, _graph.Nodes.Count);
+        AssertClean();
+    }
+
+    private void Collapse()
+    {
+        NodeExpansions.Collapse(_graph, message => Assert.Fail(message));
+        NodeExpansions.ClearSingleUseTemps(_graph);
+    }
+
+    /// <summary>No temporaries left, and every link is two-way between nodes that are still in the graph.</summary>
+    private void AssertClean()
+    {
+        Assert.DoesNotContain(_graph.Nodes, n => n is K2Node_TemporaryVariable or K2Node_AssignmentStatement);
+        foreach (var pin in _graph.Nodes.SelectMany(n => n.Input.Concat(n.Output)))
+        foreach (var other in pin.LinkedTo)
+        {
+            Assert.Contains(other.ParentNode, _graph.Nodes);
+            Assert.Contains(pin, other.LinkedTo);
+        }
+    }
+
+    private T Add<T>(T node) where T : BPNode
+    {
+        _graph.AddNode(node);
+        return node;
+    }
+
+    private static GraphPin In(string name, PinType type) => new(name, EEdGraphPinDirection.EGPD_Input, MakePinType(type));
+    private static GraphPin Out(string name, PinType type) => new(name, EEdGraphPinDirection.EGPD_Output, MakePinType(type));
+
+    private static PropertyData Property(string name, PinType type)
+    {
+        var property = (PropertyData) System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(PropertyData));
+        (property.Name, property.PinType) = (name, MakePinType(type));
+        return property;
+    }
+
+    private K2Node_Event Event(string name, params GraphPin[] parms) => Add(new K2Node_Event(name, parms.ToList(), null));
+    private K2Node_CallFunction Print() => Add(new K2Node_CallFunction("PrintString", "/Script/Engine.KismetSystemLibrary", [In("InString", PinType.String)], null, false));
+    private K2Node_TemporaryVariable Temp(string name, PinType type) => Add(new K2Node_TemporaryVariable(Property(name, type), null));
+    private GraphPin Get(string name, PinType type) => Add(new K2Node_VariableGet(Property(name, type), name, null, null)).VarPin;
+
+    private K2Node_PromotableOperator Operator(string function, GraphPin a, object b)
+    {
+        var op = Add(new K2Node_PromotableOperator(function, [In("A", PinType.Int), In("B", PinType.Int), Out("ReturnValue", PinType.Bool)], null));
+        Connect(a, op.Input[0]);
+        if (b is GraphPin pin) Connect(pin, op.Input[1]);
+        else op.Input[1].Value = (string) b;
+        return op;
+    }
+
+    /// <summary>Adds "temp = value" after an exec pin and returns the assignment's exec output.</summary>
+    private GraphPin Assign(GraphPin after, K2Node_TemporaryVariable temp, object value)
+    {
+        var assign = Add(new K2Node_AssignmentStatement(In("Variable", temp.VarPin.PinType.PinCategory), In("Value", temp.VarPin.PinType.PinCategory), null));
+        Connect(after, assign.ExecPin);
+        Connect(temp.VarPin, assign.VariablePin);
+        if (value is GraphPin pin) Connect(pin, assign.ValuePin);
+        else assign.ValuePin.Value = (string) value;
+        return assign.ExecOutPin;
+    }
+}

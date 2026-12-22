@@ -412,7 +412,11 @@ public static class BlueprintClipboardExporter
                 case "struct":
                     Prop("DefaultValue", Quote(StructDefault(subObject, pin.Value)));
                     break;
-                case "object" or "class" or "softobject" or "softclass" or "interface":
+                case "softobject" or "softclass":
+                    // Soft references are kept as the path's text.
+                    if (pin.Value.StartsWith('/')) Prop("DefaultValue", Quote(NormalizePath(pin.Value)));
+                    break;
+                case "object" or "class" or "interface":
                     // Only real object paths: "self" and bare class names aren't something the editor can load.
                     var objectPath = pin.Value.StartsWith('/') ? pin.Value : pin.ObjectPath;
                     if (pin.Value != None && !string.IsNullOrEmpty(objectPath)) Prop("DefaultObject", Quote(NormalizePath(objectPath)));
@@ -1007,6 +1011,35 @@ public static class BlueprintClipboardExporter
                         PinName = pin => string.Concat(pin.PinName.Split(' ').Select(w => w.Length == 0 ? w : char.ToUpperInvariant(w[0]) + w[1..])),
                     };
 
+                case K2Node_AsyncTask { FactoryFunction: "CreateProxyObjectForPlayMontage" }:
+                    return new NodeWriter { ClassName = "K2Node_PlayMontage", Module = "AnimGraph" };
+
+                // Written from the engine source, no editor sample yet: nodes for UBlueprintAsyncActionBase factories, and AI
+                // tasks. Others (ability tasks, online calls) have node classes of their own that the call doesn't tell.
+                case K2Node_AsyncTask task when !string.IsNullOrEmpty(task.ProxyClass) && task.ProxyClass != None &&
+                                                (task.ActivateFunction == "Activate" || task.ActivateFunction == "ReadyForActivation" && task.FactoryClass.StartsWith("/Script/AIModule.", StringComparison.Ordinal)):
+                    return new NodeWriter
+                    {
+                        ClassName = task.ActivateFunction == "Activate" ? "K2Node_AsyncAction" : "K2Node_LatentGameplayTaskCall",
+                        Module = task.ActivateFunction == "Activate" ? "BlueprintGraph" : "GameplayTasksEditor",
+                        Properties = () =>
+                        [
+                            $"ProxyFactoryFunctionName={Quote(task.FactoryFunction)}",
+                            $"ProxyFactoryClass={ObjectRef(ClassOfClass(task.FactoryClass), task.FactoryClass, format)}",
+                            $"ProxyClass={ObjectRef(ClassOfClass(task.ProxyClass), task.ProxyClass, format)}",
+                        ],
+                    };
+
+                case K2Node_LoadAsset load:
+                    return new NodeWriter { ClassName = load.IsClass ? "K2Node_LoadAssetClass" : "K2Node_LoadAsset" };
+
+                case K2Node_FormatText text:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_FormatText",
+                        Properties = () => text.ArgumentNames.Select((n, i) => $"PinNames({i})={Quote(n)}").ToList(),
+                    };
+
                 case K2Node_ExecutionSequence:
                     return new NodeWriter
                     {
@@ -1159,6 +1192,9 @@ public static class BlueprintClipboardExporter
         ["FlipFlop"] = ("BFFFAAE4434E166F549665AD1AA89B60", [""], ["A", "B", "IsA"]),
         ["Gate"] = ("5FD0ADDB41B99E726A411F8E87B5F37C", ["Enter", "Open", "Close", "Toggle", "bStartClosed"], ["Exit"]),
         ["IsValid"] = ("64422BCD430703FF5CAEA8B79A32AA65", ["exec", "InputObject"], ["Is Valid", "Is Not Valid"]),
+        ["IncrementInt"] = ("ABF609A74436C3ED7357E59E21A41B9A", [" ", "Value"], ["  ", "Result"]),
+        ["DecrementInt"] = ("313497C74768FD0B41B3D18DA5D1DAA4", [" ", "Value"], ["  ", "Result"]),
+        ["CompareInt"] = ("8C6421D24FF3518D73B9DBA737995BC4", ["Exec", "Input", "CompareWith"], [">", "==", "<"]),
     };
 
     /// <summary>
@@ -1179,6 +1215,9 @@ public static class BlueprintClipboardExporter
         "Flip Flop" => "FlipFlop",
         "Gate" => "Gate",
         "Is Valid" => "IsValid",
+        "++" => "IncrementInt",
+        "--" => "DecrementInt",
+        "Compare Int" => "CompareInt",
         _ => null,
     };
 }

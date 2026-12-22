@@ -642,7 +642,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 copiedLinks += clip.LinkCount;
                 foreach (var skip in clip.Skipped)
                 {
-                    var type = skip[..skip.IndexOf(' ')];
+                    var type = skip.StartsWith("K2Node_AsyncTask") ? skip : skip[..skip.IndexOf(' ')]; // async nodes: which one matters
                     skippedTypes[type] = skippedTypes.GetValueOrDefault(type) + 1;
                 }
                 if (file.NameWithoutExtension == "BP_TestHuman")
