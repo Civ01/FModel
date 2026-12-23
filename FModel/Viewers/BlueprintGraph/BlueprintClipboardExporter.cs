@@ -1020,8 +1020,11 @@ public static class BlueprintClipboardExporter
                 case K2Node_AsyncTask { FactoryFunction: "CreateProxyObjectForPlayMontage" }:
                     return new NodeWriter { ClassName = "K2Node_PlayMontage", Module = "AnimGraph" };
 
-                // Written from the engine source, no editor sample yet: nodes for UBlueprintAsyncActionBase factories, and AI
-                // tasks. Others (ability tasks, online calls) have node classes of their own that the call doesn't tell.
+                case K2Node_AsyncTask { FactoryFunction: "CreateMoveToProxyObject", FactoryClass: "/Script/AIModule.AIBlueprintHelperLibrary" }:
+                    return new NodeWriter { ClassName = "K2Node_AIMoveTo", Module = "AIGraph" };
+
+                // Nodes for UBlueprintAsyncActionBase factories (Download Image, …), and AI tasks (those written from the engine
+                // source, no editor sample yet). Others (ability tasks, online calls) have node classes of their own that the call doesn't tell.
                 case K2Node_AsyncTask task when !string.IsNullOrEmpty(task.ProxyClass) && task.ProxyClass != None &&
                                                 (task.ActivateFunction == "Activate" || task.ActivateFunction == "ReadyForActivation" && task.FactoryClass.StartsWith("/Script/AIModule.", StringComparison.Ordinal)):
                     return new NodeWriter

@@ -98,8 +98,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Three kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 138 passed, 3 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 264/276, 5.6 263/276, 5.8 263/276 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 142 passed, 3 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 287/299, 5.6 286/299, 5.8 263/276 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed** |
 
 The script without arguments runs both opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -115,23 +115,23 @@ covered by any of them: check that in FModel itself (§5).
 | `RefGraphTests` | 27 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 7 | direct circular references, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 50 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
-| `BlueprintNodeExpansionTests` | 11 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage; and cases that must be left alone |
+| `BlueprintGraphTests` | 51 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintNodeExpansionTests` | 14 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text; and cases that must be left alone |
 
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v7, upload `*-BP_tests_v7.7z`, in `/home/claude/samples/v7/{4.27,5.6}`, and `*-5.8.7z` in `v7/5.8`: `NN_name.txt`, the
+  gave for the same graphs. Data: v8, upload `*-BP_tests_v8.7z`, in `/home/claude/samples/v8/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
-- **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6.** Compared 2026-12-22: same decompiled graphs and
+- **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
   those at random and we don't.)
-- A cook without `global.utoc/.ucas` (5.8) still loads: `ScriptObjectsFromJmap` rebuilds the engine class names from the jmap.
-  Test only; FModel itself and `bp-tests.sh dump` need the global files.
+- 5.x cooks need the game's `global.utoc/.ucas` next to them, or packages don't load.
 - Groups: 01 print, 02 math, 03 variables, 04 flow (Branch, Switch, Select), 05 macros, 06 casts, 07 function graph, 08 self
   calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
-  17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text.
+  17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
+  18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
   pin difference), our export (`ours.<graph>.txt`) and the decompiled graph (`graph.<graph>.txt`).
 - The test itself never fails on differences: read the score. What can't match:

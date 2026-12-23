@@ -3,10 +3,10 @@
 #   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), then The Isle
 #   tools/dev-env/bp-tests.sh samples            # only the samples
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
-#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6> </BP_Name.uasset> <out.txt>   # bytecode as text
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
-SAMPLES=${SAMPLES:-/home/claude/samples/v7}
+SAMPLES=${SAMPLES:-/home/claude/samples/v8}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/client/TheIsle_Client.jmap}
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
@@ -38,7 +38,8 @@ dump() {
     isle) paks=$ISLE_PAKS jmap=$ISLE_JMAP game=GAME_UE5_6 aes=${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY} ;;
     4.27) paks=$SAMPLES/4.27/Paks jmap=$(sample_jmap 4.27) game=GAME_UE4_27 ;;
     5.6)  paks=$SAMPLES/5.6/Paks jmap=$(sample_jmap 5.6) game=GAME_UE5_6 ;;
-    *)    echo "dump: isle, 4.27 or 5.6 (the 5.8 cook has no global.utoc)" >&2; exit 1 ;;
+    5.8)  paks=$SAMPLES/5.8/Paks jmap=$(sample_jmap 5.8) game=GAME_UE5_8 ;;
+    *)    echo "dump: isle, 4.27, 5.6 or 5.8" >&2; exit 1 ;;
   esac
   BPDUMP_PAKS=$paks BPDUMP_JMAP=$jmap BPDUMP_GAME=$game BPDUMP_AES=$aes BPDUMP_ASSET=$2 BPDUMP_OUT=$(realpath -m "$3") run BlueprintBytecodeDump | grep -E "\[FAIL\]|Exception" || wc -l "$3"
 }

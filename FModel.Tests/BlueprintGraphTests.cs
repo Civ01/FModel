@@ -417,6 +417,15 @@ public class BlueprintClipboardTests
         Assert.Equal(expected, BlueprintClipboardExporter.NormalizePath(path));
     }
 
+    [Fact]
+    public void AIMoveTo_HasItsOwnNodeClass()
+    {
+        var node = new K2Node_AsyncTask("AI MoveTo", "CreateMoveToProxyObject", "/Script/AIModule.AIBlueprintHelperLibrary", [], null) { ProxyClass = "/Script/AIModule.AIAsyncTaskBlueprintProxy" };
+        var clip = BlueprintClipboardExporter.Export([node], Context(EGame.GAME_UE5_6));
+        Assert.Contains("Class=/Script/AIGraph.K2Node_AIMoveTo ", clip.Text);
+        Assert.DoesNotContain("ProxyFactory", clip.Text);
+    }
+
     [Theory]
     [InlineData(EGame.GAME_UE4_27, true, "bIsPureCast=True")]
     [InlineData(EGame.GAME_UE5_7, false, null)]

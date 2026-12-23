@@ -174,7 +174,6 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         provider.SubmitKey(new CUE4Parse.UE4.Objects.Core.Misc.FGuid(), new CUE4Parse.Encryption.Aes.FAesKey(new byte[32]));
         provider.Mount();
         provider.ReadScriptData = true;
-        var usedJmapNames = ScriptObjectsFromJmap.AddIfMissing(provider, jmapPath);
 
         var file = provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith(packagePath["/Game".Length..], StringComparison.OrdinalIgnoreCase))
                    ?? throw new InvalidOperationException($"{packagePath} not found; files: {string.Join(", ", provider.Files.Keys.Take(20))}");
@@ -182,7 +181,6 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         var document = BlueprintDecompiler.Open(provider.LoadPackage(file), file.NameWithoutExtension);
 
         var report = new StringBuilder();
-        if (usedJmapNames) report.AppendLine("no global.utoc: engine class names rebuilt from the jmap");
         var outDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-samples", version);
         Directory.CreateDirectory(outDir);
         var ours = new List<ClipNode>();

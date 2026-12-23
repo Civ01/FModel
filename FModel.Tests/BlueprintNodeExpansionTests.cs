@@ -222,6 +222,39 @@ public class BlueprintNodeExpansionTests
         AssertClean();
     }
 
+    [Theory]
+    [InlineData("Conv_StringToText", true, true)]
+    [InlineData("Conv_StringToText", false, false)] // typed-in value: the user's own "To Text" node
+    [InlineData("Conv_VectorToText", true, false)]  // the compiler never adds this one
+    public void FormatText_TakesInTheCompilersConversions(string conversion, bool wired, bool takenIn)
+    {
+        var toText = Add(new K2Node_CallFunction(conversion, "/Script/Engine.KismetTextLibrary", [In("InValue", PinType.String), Out("ReturnValue", PinType.Text)], null, true));
+        if (wired) Connect(Get("StringProp", PinType.String), toText.Input.First(p => p.PinName == "InValue"));
+        var elements = new List<GraphPin>();
+        foreach (var name in new[] { "who", "empty" })
+        {
+            var (argument, value) = (In("ArgumentName", PinType.Name), In("ArgumentValue", PinType.Text));
+            argument.Value = name;
+            var make = Add(new K2Node_MakeStruct("FormatArgumentData", [argument, value], null));
+            if (name == "who") Connect(toText.Output.First(p => p.PinName == "ReturnValue"), value);
+            elements.Add(In("", PinType.Struct));
+            Connect(make.Output[0], elements[^1]);
+        }
+        var array = Add(new K2Node_MakeArray(elements, MakePinType(PinType.Struct), null));
+        var format = Add(new K2Node_CallFunction("Format", "/Script/Engine.KismetTextLibrary", [In("InPattern", PinType.Text), In("InArgs", PinType.Struct), Out("ReturnValue", PinType.Text)], null, true));
+        Connect(array.Output[0], format.Input.First(p => p.PinName == "InArgs"));
+
+        Collapse();
+
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_FormatText>());
+        Assert.Equal(["who", "empty"], node.ArgumentNames);
+        Assert.Equal(["Format", "who", "empty"], node.Input.Select(p => p.PinName));
+        Assert.Equal(takenIn, node.Input[1].LinkedTo.Single().ParentNode is K2Node_VariableGet);
+        Assert.Equal(takenIn ? PinType.String : PinType.Text, node.Input[1].PinType.PinCategory);
+        Assert.Equal(PinType.Wildcard, node.Input[2].PinType.PinCategory);
+        AssertClean();
+    }
+
     private void Collapse()
     {
         NodeExpansions.Collapse(_graph, message => Assert.Fail(message));

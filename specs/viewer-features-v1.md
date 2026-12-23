@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-22. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-23. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -169,12 +169,12 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
   events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
-  Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, Async Load Asset, Format Text, standard macros. From the
-  engine source, without an editor sample yet: async action nodes, AI Move To, Async Load Class Asset, Format Text arguments.
+  Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
+  Class Asset, Format Text, standard macros. From the engine source, without an editor sample yet: AI task nodes (`K2Node_LatentGameplayTaskCall`).
 - Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.8), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
 
-### 5.7 Results (2026-12-22)
-- Editor samples v7: 264 of 276 nodes match in 4.27, 263 in 5.6 and in 5.8 (same graphs and same misses as 5.6). Why the rest can't: `ENVIRONMENT.md` §4.
+### 5.7 Results (2026-12-23)
+- Editor samples v8: 287 of 299 nodes match in 4.27, 286 in 5.6. 5.8 (without group 18): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,715 nodes and 30,895 links exported (38,788 nodes
   before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
 
@@ -193,7 +193,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 264/276, 5.6 and 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 287/299, 5.6 286/299, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
