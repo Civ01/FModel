@@ -142,6 +142,84 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         Load();
     }
 
+    // ---- search in the open graph ----
+
+    public IReadOnlyList<BlueprintSearchKind> SearchKinds { get; } = Enum.GetValues<BlueprintSearchKind>();
+
+    private BlueprintGraphSearch _search; // index of the shown graph, made on the first search
+    private IReadOnlyList<BPNode> _searchMatches = [];
+    private int _searchIndex = -1;
+
+    private bool _isSearchOpen;
+    /// <summary>Closing the search bar removes the outlines; the text stays for the next time.</summary>
+    public bool IsSearchOpen
+    {
+        get => _isSearchOpen;
+        set
+        {
+            if (SetProperty(ref _isSearchOpen, value)) UpdateSearch();
+        }
+    }
+
+    private string _searchText = "";
+    public string SearchText
+    {
+        get => _searchText;
+        set
+        {
+            if (SetProperty(ref _searchText, value ?? "")) UpdateSearch();
+        }
+    }
+
+    private BlueprintSearchKind _searchKind;
+    public BlueprintSearchKind SearchKind
+    {
+        get => _searchKind;
+        set
+        {
+            if (SetProperty(ref _searchKind, value)) UpdateSearch();
+        }
+    }
+
+    private string _searchStatus;
+    /// <summary>"17 found", "3 of 17" or "No matches"; null without a search text.</summary>
+    public string SearchStatus
+    {
+        get => _searchStatus;
+        private set => SetProperty(ref _searchStatus, value);
+    }
+
+    /// <summary>Moves the view to the next (or previous) match, starting at the top and wrapping around.</summary>
+    public void FindNext(bool backwards = false)
+    {
+        var count = _searchMatches.Count;
+        if (!IsSearchOpen || count == 0) return;
+        _searchIndex = _searchIndex < 0 ? (backwards ? count - 1 : 0) : (_searchIndex + (backwards ? count - 1 : 1)) % count;
+        var node = _searchMatches[_searchIndex];
+        _scene.SetMatches(_searchMatches, node);
+        _scene.Focus(node, View);
+        SearchStatus = $"{_searchIndex + 1} of {count}";
+    }
+
+    /// <summary>Finds and outlines the matches without moving the view.</summary>
+    private void UpdateSearch()
+    {
+        _searchIndex = -1;
+        var searching = IsSearchOpen && !string.IsNullOrWhiteSpace(SearchText) && _scene.Graph != null;
+        if (searching) _search ??= new BlueprintGraphSearch(_scene.Graph.Nodes);
+        _searchMatches = searching ? _search.Find(SearchText, SearchKind) : [];
+        _scene.SetMatches(_searchMatches, null);
+        SearchStatus = !searching ? null : _searchMatches.Count == 0 ? "No matches" : $"{_searchMatches.Count} found";
+    }
+
+    /// <summary>Shows a graph (or nothing) and repeats an open search in it.</summary>
+    private void SetGraph(BPGraph graph)
+    {
+        _scene.SetGraph(graph);
+        _search = null;
+        UpdateSearch();
+    }
+
     /// <summary>Copies the whole open graph to the clipboard in the Unreal Editor's node format.</summary>
     public void CopyOpenedGraph()
     {
@@ -206,7 +284,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         var generation = ++_generation;
         _results.Clear();
         _document = null;
-        _scene.SetGraph(null);
+        SetGraph(null);
         Pages = [];
         _selectedPage = null;
         RaisePropertyChanged(nameof(SelectedPage));
@@ -314,7 +392,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         {
             if (result.Exception != null) Log.Error(result.Exception, "Blueprint graph: decompiling {Package}.{Page} failed", _entry.Path, page.Name);
             else Log.Warning("Blueprint graph: decompiling {Package}.{Page} failed: {Error}", _entry.Path, page.Name, result.Error);
-            _scene.SetGraph(null);
+            SetGraph(null);
             ErrorMessage = $"Couldn't decompile {page}: {result.Error}";
             ProblemsMessage = null;
             Status = null;
@@ -322,7 +400,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         }
 
         ErrorMessage = null;
-        _scene.SetGraph(result.Graph);
+        SetGraph(result.Graph);
         if (fit) View.RequestFit();
 
         var problems = result.Problems;

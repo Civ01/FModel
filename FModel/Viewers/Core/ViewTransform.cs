@@ -128,6 +128,18 @@ public sealed class ViewTransform
         HasBeenFitted = true;
     }
 
+    /// <summary>
+    /// Centers a rectangle, zooming in to at least <paramref name="minScale"/> but never changing a closer zoom. What's too
+    /// big for the view shows its top left part. For uniform, non-flipped scenes.
+    /// </summary>
+    public void Focus(WorldBounds target, double minScale)
+    {
+        ScaleX = ScaleY = Math.Max(ScaleX, minScale);
+        var (width, height) = (Plot.Width / ScaleX, Plot.Height / ScaleY);
+        OriginX = target.Width > width ? target.MinX : target.MinX + (target.Width - width) / 2;
+        OriginY = target.Height > height ? target.MinY : target.MinY + (target.Height - height) / 2;
+    }
+
     /// <summary>Makes the next paint fit the content again (e.g. after the scene got new content).</summary>
     public void RequestFit() => HasBeenFitted = false;
 

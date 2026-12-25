@@ -14,6 +14,7 @@ using FModel.Settings;
 using FModel.ViewModels;
 using FModel.Views;
 using FModel.Views.Resources.Controls;
+using FModel.Views.Resources.Controls.Viewers;
 using ICSharpCode.AvalonEdit.Editing;
 using FormsCursor = System.Windows.Forms.Cursor;
 using RectangleF = System.Drawing.RectangleF;
@@ -198,7 +199,7 @@ public partial class MainWindow
             OnSearchViewClick(null, null);
         else if (_applicationView.Status.IsReady && e.Key == Key.R && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
             OnRefViewClick(null, null);
-        else if (e.Key == Key.F3)
+        else if (e.Key == Key.F3 && !BlueprintGraphViewerView.Contains(e.OriginalSource))
             OnOpenAvalonFinder();
         else if (e.Key == Key.Left && !_applicationView.IsAssetsExplorerVisible && _applicationView.CUE4Parse.TabControl.SelectedTab is { HasImage: true })
             _applicationView.CUE4Parse.TabControl.SelectedTab.GoPreviousImage();

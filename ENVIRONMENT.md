@@ -98,8 +98,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Three kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 142 passed, 3 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 287/299, 5.6 286/299, 5.8 263/276 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 167 passed, 3 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 298/310, 5.6 297/310, 5.8 263/276 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed** |
 
 The script without arguments runs both opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -116,13 +116,14 @@ covered by any of them: check that in FModel itself (§5).
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 7 | direct circular references, counts for nodes that aren't drawn |
 | `BlueprintGraphTests` | 51 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
-| `BlueprintNodeExpansionTests` | 14 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text; and cases that must be left alone |
+| `BlueprintGraphSearchTests` | 23 | what a search term finds per filter, order of matches, moving the view to a match, outlines |
+| `BlueprintNodeExpansionTests` | 16 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; and cases that must be left alone |
 
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v8, upload `*-BP_tests_v8.7z`, in `/home/claude/samples/v8/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v9, upload `*-BP_tests_v9.7z` (5.8 is from v8), in `/home/claude/samples/v9/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -131,7 +132,8 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - Groups: 01 print, 02 math, 03 variables, 04 flow (Branch, Switch, Select), 05 macros, 06 casts, 07 function graph, 08 self
   calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
   17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
-  18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image.
+  18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table.
+- The cooks also hold data and string tables for the planned table viewer: spec §9.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
   pin difference), our export (`ours.<graph>.txt`) and the decompiled graph (`graph.<graph>.txt`).
 - The test itself never fails on differences: read the score. What can't match:
@@ -147,7 +149,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   text, and checks that text (balanced blocks, unique names, every link on both pins).
 - Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 22 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 2, For Each Loop 73, with Break 7, For Loop 9, Is Valid 313,
-  While Loop 7; skipped 14 Assign, 8 temporaries, 3 Switch on Enum, 3 casts, 2 Input Actions.
+  While Loop 7; search index at most 97 ms; skipped 14 Assign, 8 temporaries, 3 Switch on Enum, 3 casts, 2 Input Actions.
 - `TestResults/bp-problems.txt` has the full detail of every warning (leftover `Temp_*` variables with their event, values and
   readers): start there to find missing macros. The archives hold some packages twice, so 21 graphs with warnings are 15 different
   ones. `BPGRAPH_LIMIT=N` caps the package count.
@@ -245,6 +247,7 @@ it). Kill it afterwards with `pkill -f notepad.exe`.
 
 - Depot 412682 is The Isle's **Linux** server (1.5 GB) and 412683 another Windows one. The Linux one isn't useful for
   jmaps (see §8).
+- Server builds have no texture pixels or sound data (checked 2026-12-25: 0 of 579 textures, 0 of 2,059 sounds), so texture or audio features can't be tested with them.
 - The server archives don't contain the client's UI widget Blueprints, so calls on widgets can't be resolved
   ("failed to find function … in object", e.g. `RemoveFromParent`). The graph still renders with a warnings banner.
 

@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
@@ -51,8 +53,83 @@ public partial class BlueprintGraphViewerView : UserControl
         if (ViewModel?.GraphScene.ClearSelection() == true) GraphCanvas.InvalidateVisual();
     }
 
+    /// <summary>Whether an element is part of a Blueprint viewer. The main window leaves F3 to the viewer then.</summary>
+    public static bool Contains(object element)
+    {
+        var current = element as Visual as DependencyObject;
+        while (current is not null and not BlueprintGraphViewerView) current = VisualTreeHelper.GetParent(current);
+        return current != null;
+    }
+
+    private void OnPreviewViewerKeyDown(object sender, KeyEventArgs e)
+    {
+        if (ViewModel is not { HasGraph: true } viewer) return;
+        switch (e.Key)
+        {
+            case Key.F when Keyboard.Modifiers == ModifierKeys.Control:
+                OpenFind();
+                break;
+            case Key.F3 when Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift:
+                if (viewer.IsSearchOpen && !string.IsNullOrWhiteSpace(viewer.SearchText)) viewer.FindNext(Keyboard.Modifiers == ModifierKeys.Shift);
+                else OpenFind();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private void OnFindBoxKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                ViewModel?.FindNext(Keyboard.Modifiers == ModifierKeys.Shift);
+                break;
+            case Key.Escape:
+                CloseFind();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    private void OpenFind()
+    {
+        if (ViewModel == null) return;
+        ViewModel.IsSearchOpen = true;
+        // The box can take focus only after it has become visible.
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            FindBox.Focus();
+            FindBox.SelectAll();
+        });
+    }
+
+    private void CloseFind()
+    {
+        if (ViewModel != null) ViewModel.IsSearchOpen = false;
+        GraphCanvas.Focus();
+    }
+
+    private void OnFindClick(object sender, RoutedEventArgs e) => OpenFind();
+
+    private void OnFindNextClick(object sender, RoutedEventArgs e) => ViewModel?.FindNext();
+
+    private void OnFindPreviousClick(object sender, RoutedEventArgs e) => ViewModel?.FindNext(true);
+
+    private void OnFindCloseClick(object sender, RoutedEventArgs e) => CloseFind();
+
     private void OnCanvasKeyDown(object sender, KeyEventArgs e)
     {
+        // The canvas handles Esc itself while something is selected; the next Esc gets here.
+        if (e.Key == Key.Escape && ViewModel is { IsSearchOpen: true })
+        {
+            CloseFind();
+            e.Handled = true;
+            return;
+        }
         if (ViewModel == null || Keyboard.Modifiers != ModifierKeys.Control) return;
         switch (e.Key)
         {

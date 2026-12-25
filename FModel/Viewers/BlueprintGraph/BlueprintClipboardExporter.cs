@@ -1039,6 +1039,9 @@ public static class BlueprintClipboardExporter
                         ],
                     };
 
+                case K2Node_GetDataTableRow:
+                    return new NodeWriter { ClassName = "K2Node_GetDataTableRow" };
+
                 case K2Node_LoadAsset load:
                     return new NodeWriter { ClassName = load.IsClass ? "K2Node_LoadAssetClass" : "K2Node_LoadAsset" };
 

@@ -607,6 +607,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var flagWords = new Dictionary<string, int>();
         var problemReport = new List<string>();
         int nodesWithFlags = 0, flaggedNodes = 0;
+        int searchHits = 0, componentHits = 0;
+        var slowestSearch = (Ms: 0.0, Name: "");
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
 
@@ -654,6 +656,13 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     foreach (var word in flagLine["Flags: ".Length..].Split("  ·  ")) flagWords[word] = flagWords.GetValueOrDefault(word) + 1;
                 }
 
+                // Search: index the page and look for something common.
+                var searchTime = Stopwatch.StartNew();
+                var search = new BlueprintGraphSearch(result.Graph.Nodes);
+                searchHits += search.Find("get").Count;
+                if (searchTime.Elapsed.TotalMilliseconds > slowestSearch.Ms) slowestSearch = (searchTime.Elapsed.TotalMilliseconds, $"{file.NameWithoutExtension} / {page}, {result.Graph.Nodes.Count} nodes");
+                componentHits += search.Find("e", BlueprintSearchKind.Components).Count;
+
                 // UE clipboard text for the whole page: must be well-formed and self-consistent.
                 var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
                 BlueprintClipboardCheck.Validate(clip);
@@ -692,6 +701,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         output.WriteLine($"problems: {problemReport.Count} graphs, details in {problemPath}");
         output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
                          string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
+        output.WriteLine($"search: {searchHits} hits for \"get\", {componentHits} component nodes with an \"e\"; slowest index + search {slowestSearch.Ms:0} ms ({slowestSearch.Name})");
         output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));
         output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +
                          string.Join(", ", skippedTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")));

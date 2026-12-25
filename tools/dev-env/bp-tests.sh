@@ -6,7 +6,7 @@
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
-SAMPLES=${SAMPLES:-/home/claude/samples/v8}
+SAMPLES=${SAMPLES:-/home/claude/samples/v9}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/client/TheIsle_Client.jmap}
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
@@ -29,7 +29,7 @@ game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~2 min)"
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
-    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|macros:|clipboard:|\[FAIL\]|Exception'
+    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }
 
 dump() {

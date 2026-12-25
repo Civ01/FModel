@@ -30,6 +30,9 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private static readonly SKColor HoverBorder = new(255, 255, 255, 150);
     // The editor's selection outline (orange) and marquee.
     private static readonly SKColor SelectionBorder = new(241, 176, 0);
+    // Search matches (cyan, so they don't look selected); the current one is brighter and thicker.
+    private static readonly SKColor MatchBorder = new(0, 160, 200);
+    private static readonly SKColor CurrentMatchBorder = new(90, 235, 255);
     private static readonly SKColor MarqueeFill = new(255, 255, 255, 24);
     private static readonly SKColor MarqueeBorder = new(255, 255, 255, 150);
     private static readonly SKColor PinText = new(235, 235, 235);
@@ -43,6 +46,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private const float TextSize = 12.5f;          // matches the decompiler's 7 px/char size estimate
     private const float BodyTextSize = 28f;        // operator nodes ("+", "==") show their name as the body
     private const float TextLodScale = 0.35f;      // below this, no text
+    private const double FocusScale = 0.9;         // zoom at which a found node is easy to read
     private const float DetailLodScale = 0.15f;    // below this, nodes are plain blocks
 
     // Pin connector shapes (14×14 box, drawn at x-6, y-7), from UEBlueprintGraphViewer's PinConnectorRenderer.
@@ -98,6 +102,8 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private SKPoint? _pointer;
     private readonly HashSet<BPNode> _selected = [];
     private SKRect? _marquee;
+    private readonly HashSet<BPNode> _matches = [];
+    private BPNode _currentMatch;
 
     // Where moved nodes were laid out. The view model caches graphs, so they're put back when another graph is shown.
     private readonly Dictionary<BPNode, Placement> _home = new();
@@ -146,6 +152,8 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         var hadSelection = _selected.Count > 0;
         _selected.Clear();
         _marquee = null;
+        _matches.Clear();
+        _currentMatch = null;
         _nodes = graph?.Nodes.Where(n => n != null).ToList() ?? [];
         _wires = [];
         _wiresOf = new Dictionary<BPNode, List<Wire>>();
@@ -155,6 +163,24 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
 
         Changed?.Invoke();
         if (hadSelection) SelectionChanged?.Invoke();
+    }
+
+    /// <summary>Outlines search matches; the current one stands out. Empty removes the outlines.</summary>
+    public void SetMatches(IEnumerable<BPNode> matches, BPNode current)
+    {
+        _matches.Clear();
+        _matches.UnionWith(matches);
+        _currentMatch = current;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Moves the view to a node, zoomed in enough to read it.</summary>
+    public void Focus(BPNode node, ViewTransform view)
+    {
+        // Before the first paint of a new graph the pending fit would undo this, so do that first.
+        if (!view.HasBeenFitted && _bounds is { } bounds) view.Fit(bounds, UniformScale, MaxScale);
+        view.Focus(new WorldBounds(node.X, node.Y, node.Right, node.Bottom).Inflate(0.05, 0.1), FocusScale);
+        Changed?.Invoke();
     }
 
     private void UpdateBounds() => _bounds = _nodes.Count == 0
@@ -368,6 +394,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
             var rect = SKRect.Create(node.X, node.Y, node.NodeWidth, node.NodeHeight);
             if (!rect.IntersectsWith(visible)) continue;
             DrawNode(canvas, node, rect, scale, text, fill, stroke);
+            if (_matches.Contains(node)) DrawOutline(canvas, rect, scale, stroke, node == _currentMatch ? CurrentMatchBorder : MatchBorder, node == _currentMatch ? 4f : 2f);
         }
 
         canvas.Restore();
@@ -569,10 +596,12 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         foreach (var pin in node.Output) DrawPin(canvas, node, pin, showText, text, fill, stroke);
     }
 
-    private static void DrawSelection(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke)
+    private static void DrawSelection(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke) => DrawOutline(canvas, rect, scale, stroke, SelectionBorder, 2f);
+
+    private static void DrawOutline(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke, SKColor color, float thickness)
     {
-        var width = Math.Max(2f, 2f / scale); // at least 2 screen px when zoomed out
-        stroke.Color = SelectionBorder;
+        var width = Math.Max(thickness, thickness / scale); // at least that many screen px when zoomed out
+        stroke.Color = color;
         stroke.StrokeWidth = width;
         var outer = SKRect.Inflate(rect, width, width);
         canvas.DrawRoundRect(outer, CornerRadius + width, CornerRadius + width, stroke);

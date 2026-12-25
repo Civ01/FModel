@@ -3,7 +3,9 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:viewers="clr-namespace:FModel.Views.Resources.Controls.Viewers"
              xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
-             xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI">
+             xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
+             xmlns:adonisExtensions="clr-namespace:AdonisUI.Extensions;assembly=AdonisUI"
+             PreviewKeyDown="OnPreviewViewerKeyDown">
     <UserControl.Resources>
         <Style x:Key="ViewerToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Width" Value="24" />
@@ -46,6 +48,10 @@
             <MenuItem Header="Fit to View" InputGestureText="F" Click="OnFitClick" />
         </ContextMenu>
 
+        <Style x:Key="FindButton" TargetType="Button" BasedOn="{StaticResource ViewerToolButton}">
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+
         <ContextMenu x:Key="CanvasMenu">
             <MenuItem Header="Copy Opened Graph" Click="OnCopyGraphClick" IsEnabled="{Binding HasGraph}"
                       ToolTip="Copies the whole graph as Unreal Editor nodes: paste into a Blueprint graph with Ctrl+V" />
@@ -54,6 +60,7 @@
                       ToolTip="Copies the selected nodes as Unreal Editor nodes. Select with Ctrl+drag, Ctrl+click toggles a node." />
             <MenuItem Header="Clear Selection" InputGestureText="Esc" Click="OnClearSelectionClick" IsEnabled="{Binding HasSelection}" />
             <Separator />
+            <MenuItem Header="Find in Graph" InputGestureText="Ctrl+F" Click="OnFindClick" IsEnabled="{Binding HasGraph}" />
             <MenuItem Header="Fit to View" InputGestureText="F" Click="OnFitClick" />
             <MenuItem Header="Decompile Again" Click="OnReloadClick" />
             <Separator />
@@ -78,6 +85,9 @@
                                Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}"
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                    <Button Style="{StaticResource ViewerToolButton}" ToolTip="Find in Graph (Ctrl+F)" Click="OnFindClick" IsEnabled="{Binding HasGraph}">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource SearchIcon}" />
+                    </Button>
                     <Button Style="{StaticResource ViewerToolButton}" ToolTip="Fit to View (F / double-click empty space)" Click="OnFitClick">
                         <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource GridIcon}" />
                     </Button>
@@ -155,6 +165,31 @@
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding Status}"
                        Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}" IsHitTestVisible="False" />
+
+            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0 8 12 0" Padding="6 4" CornerRadius="3" BorderThickness="1"
+                    Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}"
+                    BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.Layer1BorderBrush}}"
+                    TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}"
+                    Visibility="{Binding IsSearchOpen, Converter={StaticResource BoolToVisibilityConverter}}">
+                <StackPanel Orientation="Horizontal">
+                    <TextBox x:Name="FindBox" Width="200" Height="22" Padding="4 1" FontSize="11" VerticalContentAlignment="Center"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnFindBoxKeyDown"
+                             adonisExtensions:WatermarkExtension.Watermark="Find in this graph..."
+                             ToolTip="Event, function, variable or component name. Case, spaces and underscores don't matter." />
+                    <ComboBox Width="96" Height="22" Padding="6 2" FontSize="11" Margin="4 0 0 0"
+                              ItemsSource="{Binding SearchKinds}" SelectedItem="{Binding SearchKind}" ToolTip="What to search" />
+                    <TextBlock MinWidth="64" Margin="8 0 4 0" VerticalAlignment="Center" FontSize="11" Text="{Binding SearchStatus}" />
+                    <Button Style="{StaticResource FindButton}" ToolTip="Previous (Shift+Enter / Shift+F3)" Click="OnFindPreviousClick">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z" />
+                    </Button>
+                    <Button Style="{StaticResource FindButton}" ToolTip="Next (Enter / F3)" Click="OnFindNextClick">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z" />
+                    </Button>
+                    <Button Style="{StaticResource FindButton}" ToolTip="Close (Esc)" Click="OnFindCloseClick">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource CloseIcon}" />
+                    </Button>
+                </StackPanel>
+            </Border>
         </Grid>
     </DockPanel>
 </UserControl>

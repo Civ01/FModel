@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-23. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-25. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -8,7 +8,9 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 |---|---|
 | Curve viewer | Done, confirmed by user 2026-11-23 |
 | Ref-graph | Done, in use |
-| BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.8) |
+| BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
+| BP graph: search | Done 2026-12-25 (§5.6) |
+| String table and data table viewer | Designed, samples in, not started (§9) |
 
 ## 1. Scope
 
@@ -18,7 +20,7 @@ Three read-only viewers inside FModel:
 3. **BP graph**: right-click "Show Blueprint Graph", decompiled with UEBlueprintGraphViewer's core.
 
 Out of scope: `UCurveTable` and `FRichCurve` properties in other assets; ref-graph of native `/Script` imports, soft
-references and pak/loose packages (revisit once their cost is measured); BP graph search, macro drill-in and bytecode
+references and pak/loose packages (revisit once their cost is measured); macro drill-in and bytecode
 panel; saving anything back to assets.
 
 ### Repos and branches
@@ -119,7 +121,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Macro patterns (`Macros/*.json`) are tried largest first. Matching uses a node index, which took `ABP_Dinosaur`'s event
   graph (27k nodes) from 52 s to 3.4 s. How to build new patterns: `ENVIRONMENT.md` §4.
 - **Nodes the compiler splits up** (`Decompiler/NodeExpansions.cs`, after the macro patterns): Play Montage and other async nodes, AI
-  Move To, Async Load Asset, Format Text, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
+  Move To, Async Load Asset, Format Text, Get Data Table Row, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
   places (its copies are merged only if their inputs are equal). Each acts only on the complete shape from the engine source.
 - **Problems** carry details: leftover `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
@@ -151,7 +153,19 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Positions aren't saved: showing another graph or Decompile Again restores the layout. Copy, PNG export and Fit use the
   moved positions.
 
-### 5.6 Copy to the Unreal Editor
+### 5.6 Search
+- **Ctrl+F** (or the toolbar's magnifier) opens a bar over the graph. Typing outlines all matches in cyan and counts them; the view
+  moves only on **Enter / F3** (next) and **Shift+Enter / Shift+F3** (previous), top to bottom, wrapping around. Esc closes.
+- A match is centered and zoomed in to at least 0.9×; a closer zoom is kept. Selection isn't touched.
+- Filter: All, Events (also dispatchers and component events), Functions (also macros, operators, async nodes), Variables (GET/SET, own or
+  another object's; "set health" finds only the SET), Components (component variables and their events).
+- Case, spaces and underscores are ignored and `ReceiveX` is also "Event X", so the editor's wording finds the internal names. Function owners,
+  pin names and pin values aren't searched: too many hits.
+- Searches the opened graph only; it's repeated when another graph is picked. Searching all functions: §8.
+- FModel's window uses F3 for the JSON finder; it leaves the key to the viewer only while the viewer has focus.
+- Code: `BlueprintGraphSearch` (index of names per graph, made on the first search; 97 ms for The Isle's largest graph, 13.7k nodes).
+
+### 5.7 Copy to the Unreal Editor
 - Menu **Copy Opened Graph**; **Copy Selected Nodes** (Ctrl+C). Writes the text the editor's own Ctrl+C produces, for the UE
   version FModel has set for the game. Same version to same version is the supported case (user); others may fail.
 - Version differences. Samples from 4.27, 5.6 and 5.8 confirm both sides; the exact version each change starts in comes from engine history:
@@ -170,15 +184,15 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
   events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, Format Text, standard macros. From the engine source, without an editor sample yet: AI task nodes (`K2Node_LatentGameplayTaskCall`).
-- Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.8), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
+  Class Asset, AI task nodes, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
+- Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.9), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
 
-### 5.7 Results (2026-12-23)
-- Editor samples v8: 287 of 299 nodes match in 4.27, 286 in 5.6. 5.8 (without group 18): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,715 nodes and 30,895 links exported (38,788 nodes
+### 5.8 Results (2026-12-25)
+- Editor samples v9: 298 of 310 nodes match in 4.27, 297 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,711 nodes and 30,887 links exported (38,788 nodes
   before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
 
-### 5.8 Known decompiler gaps
+### 5.9 Known decompiler gaps
 15 different graphs in The Isle still have warnings (30 before the v7 samples):
 
 | Cause | Graphs |
@@ -186,14 +200,14 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 | Functions, variables or classes missing from the server archives or the jmap (mostly client-only widgets). Unknown functions get inferred pins; an unknown variable still stops the graph. | 13 |
 | Unknown: a bool set true on one path and false on another (`BP_HallucinationFog`, `BP_BurrowBase`). Probably a macro from a macro library. | 2 |
 
-### 5.9 Code
+### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
-`BlueprintGraphColors`, `BlueprintGraphTooltips`, `BlueprintGraphFlags`, `BlueprintClipboardExporter`. UI:
+`BlueprintGraphColors`, `BlueprintGraphTooltips`, `BlueprintGraphFlags`, `BlueprintGraphSearch`, `BlueprintClipboardExporter`. UI:
 `BlueprintGraphViewerView` + `BlueprintGraphViewerViewModel`. Entry point: `CUE4ParseViewModel.ShowBlueprintGraph`.
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 287/299, 5.6 286/299, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 298/310, 5.6 297/310, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -212,6 +226,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-18: Menu item enabled only for Blueprint classes in the explorer (user).
 - 2026-12-21: Flags: short list + Verbose toggle, off by default and not saved, to keep FModel's settings clean (user).
 - 2026-12-21: Dragging nodes, positions not saved; Shift-drag kept as a proposal (user).
+- 2026-12-25: BP graph search in the opened graph first; "all functions" later. Table viewer as in §9 (user agreed to start once samples covered it).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -227,4 +242,28 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
   Without a jmap 86% of graphs fail today. Needs decompiler work.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
-- Macro drill-in, graph search, a wider layout for big event graphs.
+- **BP graph search in all functions** of the Blueprint: each has to be decompiled first.
+- Macro drill-in, a wider layout for big event graphs.
+
+## 9. String table and data table viewer (planned)
+One table view for both, opened under the JSON like the other viewers. A string table is Key + Text; a data table is Row Name + one
+column per member of its row struct (Blueprint structs: names without their `_12_<guid>` suffix).
+
+- **Cells:** primitives, names, text, enums and small engine structs (Vector, Rotator, …) as text. Object, class and soft references: text with a
+  blue circle in front that opens the asset with FModel's own navigation. Structs, arrays and maps: a cyan button that opens the details popup.
+- **Details popup:** shows a struct's members, or an array's or map's elements; anything nested opens in the same popup. Back arrow and a
+  clickable path (`Row_1 > Stats > Damage`). Nested data is part of the loaded table, so nothing is read for it.
+- **Right-click on a cell:** to be decided (user): preview with actions below (Open, Copy path, Show Ref-Graph), or preview only.
+- **Text:** click selects a cell, Ctrl+C copies it, double-click selects inside it. Column sorting and a filter box.
+- **Row handles** (`DataTable` + `RowName`) jump to the row; same table: scroll there.
+- **Memory:** only rows on screen have controls. Nothing referenced is loaded until its preview is opened; one preview at a time, opening another
+  or closing cancels the load and frees the image; large textures are decoded at a reduced size. Sounds go to FModel's player only on Play.
+- **Errors** show in the table or popup and never crash FModel.
+
+Order: 1. table with text cells, sorting, filter (string tables complete); 2. reference icons and navigation; 3. struct/array/map popup;
+4. texture preview, then audio.
+
+**Test data.** Samples v9 (4.27, 5.6): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite` (64 rows, 24 columns of every kind, struct in
+struct with Blueprint class references, array of structs, map, array of row handles), `ST_Test` (3 entries, Cyrillic), `ST_2000`. All load in CUE4Parse.
+In 5.6 `CPPEnum` reads `None`: the sample's `global.utoc` has no Synthesis plugin, so the enum's name can't be resolved. Not a parser bug.
+The Isle: 154 data tables, up to 141 rows and 10 columns. It's a server build: **no texture has pixels and no sound has data**, so previews need samples.

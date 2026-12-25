@@ -255,6 +255,39 @@ public class BlueprintNodeExpansionTests
         AssertClean();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the result is used elsewhere too: not the shape the compiler makes
+    public void GetDataTableRow_TakesInItsBranch(bool compilerShape)
+    {
+        var (start, found, notFound) = (Event("Start"), Print(), Print());
+        var call = Add(new K2Node_CallFunction("GetDataTableRowFromName", "/Script/Engine.DataTableFunctionLibrary",
+            [In("Table", PinType.Object), In("RowName", PinType.Name), Out("OutRow", PinType.Struct), Out("ReturnValue", PinType.Bool)], null, false));
+        var branch = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        Connect(start.ExecOutPin, call.ExecPin);
+        Connect(call.ExecOutPin, branch.ExecPin);
+        Connect(call.Output.First(p => p.PinName == "ReturnValue"), branch.Input.First(p => p.PinName == "Condition"));
+        if (!compilerShape) Connect(call.Output.First(p => p.PinName == "ReturnValue"), found.Input[1]);
+        Connect(branch.Output.First(p => p.PinName == "then"), found.ExecPin);
+        Connect(branch.Output.First(p => p.PinName == "else"), notFound.ExecPin);
+
+        Collapse();
+
+        AssertClean();
+        if (!compilerShape)
+        {
+            Assert.Empty(_graph.Nodes.OfType<K2Node_GetDataTableRow>());
+            return;
+        }
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_GetDataTableRow>());
+        Assert.Equal(["execute", "DataTable", "RowName"], node.Input.Select(p => p.PinName));
+        Assert.Equal(["then", "RowNotFound", "ReturnValue"], node.Output.Select(p => p.PinName));
+        Assert.Equal(start.ExecOutPin, node.ExecPin!.LinkedTo.Single());
+        Assert.Equal(found.ExecPin, node.Output[0].LinkedTo.Single());
+        Assert.Equal(notFound.ExecPin, node.Output[1].LinkedTo.Single());
+        Assert.Equal(4, _graph.Nodes.Count);
+    }
+
     private void Collapse()
     {
         NodeExpansions.Collapse(_graph, message => Assert.Fail(message));
