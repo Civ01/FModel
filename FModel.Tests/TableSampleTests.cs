@@ -39,6 +39,14 @@ public class TableSampleTests(ITestOutputHelper output)
         foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset").OrderBy(f => f.Path))
         foreach (var export in provider.LoadPackage(file).GetExports())
         {
+            if (TypeLayout.TryCreate(export, game, path => provider.TryGetGameFile(path, out _)) is { } layout)
+            {
+                var (inside, depth) = Walk(layout, 0);
+                Assert.All(layout.Rows, r => Assert.NotEqual("", r[0].Text)); // every member has a type, every entry a value
+                output.WriteLine($"{layout.Name} ({layout.Description}): {inside} nested tables and layouts up to {depth} deep");
+                report.AppendLine($"== {layout.Name} ({layout.Description})");
+                foreach (var row in layout.Rows) report.AppendLine($"    {row.Name} | {string.Join(" | ", layout.Columns.Select((_, i) => $"{row[i].Text} [{row[i].Kind}{(row[i].CanOpen ? ", opens" : "")}]"))}");
+            }
             if (TableModel.TryCreate(export, game, path => provider.TryGetGameFile(path, out _)) is not { } table) continue;
             var (details, deepest) = Walk(table, 0);
             var line = $"{table.Name} ({table.Description}): {table.Rows.Count} rows, {table.Columns.Count} columns, {details} nested tables up to {deepest} deep";
@@ -100,6 +108,8 @@ public class TableSampleTests(ITestOutputHelper output)
         provider.Mount();
 
         var (tables, rows, unreadable) = (0, 0, 0);
+        var layouts = 0;
+        var types = new SortedSet<string>();
         var (enums, slowest) = (new HashSet<string>(), (Name: "", Milliseconds: 0L));
         foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && Regex.IsMatch(f.Name, "DT_|ST_|Table", RegexOptions.IgnoreCase)))
         foreach (var export in provider.LoadPackage(file).GetExports())
@@ -118,6 +128,23 @@ public class TableSampleTests(ITestOutputHelper output)
                 if (row[i].Note is { } note) enums.Add($"{table.Name}.{table.Columns[i]}: {row[i].Text} = {note}");
             }
         }
+        foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && Regex.IsMatch(f.Name, "^(E_|S_|F_|ST_|Struct|Enum|BP_?S|E[A-Z])|Struct|Enum|Data|Info", RegexOptions.None)))
+        {
+            if (!provider.TryLoadPackage(file, out var package)) continue;
+            foreach (var export in package.GetExports())
+            {
+                if (TypeLayout.TryCreate(export, game, path => provider.TryGetGameFile(path, out _)) is not { } layout) continue;
+                layouts++;
+                Walk(layout, 0);
+                foreach (var row in layout.Rows)
+                {
+                    if (layout.Columns[0] == "Type") types.Add(row[0].Text);
+                    Assert.NotEqual("", row[0].Text);
+                }
+            }
+        }
+        output.WriteLine($"layouts: {layouts} structs and enums, {types.Count} different member types");
+        output.WriteLine($"  Types: {string.Join(", ", types)}");
         output.WriteLine($"tables: {tables} with {rows} rows, {unreadable} unreadable cells, {enums.Count} renamed enum entries, everything of the slowest read in {slowest.Milliseconds} ms ({slowest.Name})");
         foreach (var name in enums.Take(5)) output.WriteLine($"  {name}");
         Assert.Equal(0, unreadable);
@@ -132,7 +159,7 @@ public class TableSampleTests(ITestOutputHelper output)
         {
             var value = row[i];
             _ = (value.Text, value.ExportText, value.Note, value.CanOpen, value.RowHandle);
-            if (value.Kind != TableValueKind.Details) continue;
+            if (value.Kind != TableValueKind.Details || depth > 12) continue;
             var (inner, innerDepth) = Walk(value.Details("x"), depth + 1);
             count += 1 + inner;
             deepest = Math.Max(deepest, innerDepth);

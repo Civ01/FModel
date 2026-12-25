@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using FModel.ViewModels.Viewers;
 using FModel.Viewers.Tables;
 
 namespace FModel.Views.Resources.Controls.Viewers;
@@ -45,12 +46,22 @@ public class TableGrid : DataGrid
 
     private TableCellEventArgs _pressed;
 
-    /// <summary>Left click on a cell, or Ctrl+C.</summary>
-    public event EventHandler<TableCellEventArgs> CellClicked;
+    public static readonly DependencyProperty HostProperty = DependencyProperty.Register(nameof(Host), typeof(TableHostViewModel), typeof(TableGrid));
+
+    /// <summary>Carries out clicks and menu items.</summary>
+    public TableHostViewModel Host
+    {
+        get => (TableHostViewModel) GetValue(HostProperty);
+        set => SetValue(HostProperty, value);
+    }
+
+    /// <summary>Details open one level deeper instead of anew.</summary>
+    public bool InPopup { get; set; }
+    /// <summary>A cell of this grid is about to open the popup.</summary>
+    public event Action PopupOpening;
     /// <summary>A header was clicked (column index, -1 = row name).</summary>
     public event EventHandler<int> HeaderClicked;
-    /// <summary>The cell a context menu is opened for.</summary>
-    public TableCellEventArgs MenuCell { get; private set; }
+    private TableCellEventArgs _menuCell;
 
     public TableGrid()
     {
@@ -73,23 +84,25 @@ public class TableGrid : DataGrid
         BorderThickness = new Thickness(0);
         EnableRowVirtualization = true;
         VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
+        BuildMenu();
     }
 
     private void BuildColumns()
     {
         Columns.Clear();
         if (Table == null) return;
-        // String tables and the popup have one column besides the name: it takes the space that's left.
-        var fill = Table.Columns.Count == 1;
+        // String tables and what the popup shows have few columns: the last one takes the space that's left.
+        var fill = Table.Columns.Count == 1 || !Table.HasCsv;
+        var max = fill && Table.Columns.Count > 1 ? 190 : 340;
         EnableColumnVirtualization = Table.Columns.Count > MaxLoadedColumns;
-        Columns.Add(new TableColumn(-1, Table.NameHeader) { Width = Fit(Table.NameHeader, Table.Rows.Select(r => r.Name), 7, 300) });
+        Columns.Add(new TableColumn(-1, Table.NameHeader) { Width = Fit(Table.NameHeader, Table.Rows.Select(r => r.Name), 7, Math.Min(max, 300)) });
         for (var i = 0; i < Table.Columns.Count; i++)
         {
             var index = i;
             // From some of the rows: measuring all cells would defeat the virtualization.
             var step = Math.Max(1, Table.Rows.Count / 40);
             var sample = Table.Rows.Where((_, row) => row % step == 0).Select(r => r[index].Start(80));
-            Columns.Add(new TableColumn(i, Table.Columns[i]) { Width = fill ? new DataGridLength(1, DataGridLengthUnitType.Star) : Fit(Table.Columns[i], sample, 6.2, 340) });
+            Columns.Add(new TableColumn(i, Table.Columns[i]) { Width = fill && i == Table.Columns.Count - 1 ? new DataGridLength(1, DataGridLengthUnitType.Star) : Fit(Table.Columns[i], sample, 6.2, max) });
         }
     }
 
@@ -152,22 +165,81 @@ public class TableGrid : DataGrid
         var (pressed, released) = (_pressed, CellAt(e.OriginalSource));
         _pressed = null;
         if (pressed != null && released != null && pressed.Row == released.Row && pressed.Column == released.Column && pressed.OnButton == released.OnButton)
-            CellClicked?.Invoke(this, released);
+            OnCellClicked(released);
     }
 
     protected override void OnContextMenuOpening(ContextMenuEventArgs e)
     {
         // By mouse: the cell under it. By keyboard: the selected one.
-        MenuCell = e.CursorLeft >= 0 ? CellAt(e.OriginalSource) : Selected();
-        if (MenuCell == null) e.Handled = true;
-        else base.OnContextMenuOpening(e);
+        _menuCell = e.CursorLeft >= 0 ? CellAt(e.OriginalSource) : Selected();
+        if (_menuCell == null)
+        {
+            e.Handled = true;
+            return;
+        }
+        UpdateMenu(_menuCell);
+        base.OnContextMenuOpening(e);
+    }
+
+    // ---- what clicks and menu items do ----
+
+    private void OnCellClicked(TableCellEventArgs cell)
+    {
+        if (!cell.OnButton) Host?.Copy(cell.Text);
+        else if (cell.Value.Kind == TableValueKind.Details) ShowDetails(cell);
+        else if (cell.Value.CanOpen) Host?.GoTo(cell.Value.Reference);
+    }
+
+    private void ShowDetails(TableCellEventArgs cell)
+    {
+        // From the table: "Row_1 · Stats". Inside the popup the path already says where we are.
+        var title = InPopup ? cell.Row.Name : $"{cell.Row.Name} · {Table.Columns[cell.Column]}";
+        PopupOpening?.Invoke();
+        Host?.ShowDetails(title, cell.Value, InPopup);
+    }
+
+    private readonly MenuItem _goTo = new(), _details = new(), _preview = new() { Header = "Preview" }, _copy = new() { Header = "Copy", InputGestureText = "Ctrl+C" }, _copyRow = new() { Header = "Copy Row as CSV" };
+    private readonly Separator _separator = new();
+
+    private void BuildMenu()
+    {
+        _goTo.Click += (_, _) =>
+        {
+            if (_menuCell?.Value.RowHandle is { } handle) Host?.GoTo(handle.Table, handle.Row);
+            else if (_menuCell?.Value.Reference is { } reference) Host?.GoTo(reference);
+        };
+        _details.Click += (_, _) => { if (_menuCell != null) ShowDetails(_menuCell); };
+        _preview.Click += (_, _) =>
+        {
+            if (_menuCell?.Value.Reference is not { } reference) return;
+            PopupOpening?.Invoke();
+            Host?.ShowPage(new TablePreviewPage(reference), InPopup);
+        };
+        _copy.Click += (_, _) => { if (_menuCell != null) Host?.Copy(_menuCell.Text); };
+        _copyRow.Click += (_, _) => { if (_menuCell != null) Host?.CopyRow(Table, _menuCell.Row); };
+        ContextMenu = new ContextMenu { ItemsSource = new Control[] { _goTo, _details, _preview, _separator, _copy, _copyRow } };
+    }
+
+    private void UpdateMenu(TableCellEventArgs cell)
+    {
+        var value = cell.Value;
+        var row = value.RowHandle;
+        _goTo.Header = row is { } handle ? $"Go To Row {handle.Row.Replace("_", "__")}" : "Go To";
+        _details.Header = value.TypeName != null ? "Show Layout" : "Show Details";
+        Show(_goTo, value.CanOpen || row != null);
+        Show(_details, value.Kind == TableValueKind.Details);
+        Show(_preview, value.CanOpen && value.TypeName == null && TablePreviewPage.Supports(value.Reference));
+        Show(_separator, new[] { _goTo, _details, _preview }.Any(i => i.Visibility == Visibility.Visible));
+        Show(_copyRow, Table.HasCsv);
+
+        static void Show(UIElement item, bool visible) => item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && Selected() is { } cell)
         {
-            CellClicked?.Invoke(this, cell);
+            OnCellClicked(cell);
             e.Handled = true;
             return;
         }

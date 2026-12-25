@@ -10,15 +10,17 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph | Done, in use |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
-| String table and data table viewer | Done 2026-12-25, waiting for user feedback (§9) |
+| String table and data table viewer | Done 2026-12-25, in use (§9) |
+| Struct and enum layout | Done 2026-12-25, waiting for user feedback (§10) |
 
 ## 1. Scope
 
-Four read-only viewers inside FModel:
+Five read-only viewers inside FModel:
 1. **Curve viewer** for `UCurveFloat`, `UCurveVector`, `UCurveLinearColor`.
 2. **Ref-graph**: right-click "Show Ref-Graph", next to the existing "Find References".
 3. **BP graph**: right-click "Show Blueprint Graph", decompiled with UEBlueprintGraphViewer's core.
 4. **Table viewer** for string tables and data tables, also composite ones (§9).
+5. **Layout** of Blueprint structs and enums (§10).
 
 Out of scope: `UCurveTable` and `FRichCurve` properties in other assets; ref-graph of native `/Script` imports, soft
 references and pak/loose packages (revisit once their cost is measured); macro drill-in and bytecode
@@ -230,6 +232,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-25: BP graph search in the opened graph first; "all functions" later. Table viewer as in §9 (user agreed to start once samples covered it).
 - 2026-12-25: Table viewer (user): right-click is the menu only; left click copies the cell; no free-form text selection, for performance; whole row
   as the editor's CSV; popup first, a side panel only if it turns out badly; internal names of Blueprint enum entries on hover.
+- 2026-12-25: Struct/enum layout as an overlay in the bottom right corner of the JSON, not a split view; one shared view for both (user).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -275,9 +278,20 @@ Only rows on screen have controls, for all columns up to 40 of them; in wider ta
 openings and 65 texture previews in a row, memory went up and back down each time.
 
 **Code:** `FModel/Viewers/Tables` (no WPF, tested): `TableFormat` (editor CSV text and cell text), `TableModel` (rows, columns, details, sort, filter).
-WPF: `TableGrid` (the grid, used by table and popup), `TableViewerView`, `ZoomableImage`; view models `TableViewerViewModel`, `TablePreviewPage`.
+WPF: `TableGrid` (the grid with its clicks and menu, used by table and popup), `TablePopup`, `TableViewerView`, `ZoomableImage`; view models
+`TableHostViewModel` (copy, Go To, popup; base of table and layout), `TableViewerViewModel`, `TablePreviewPage`.
 - `TableGrid` has a 2 px row header on purpose: WPF nearly hangs (thousands of layout passes) when it scrolls to a cell in a frozen column while the
   grid is scrolled by a fraction of a pixel, and the row header avoids that.
 
 **Test data:** samples v10 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
 Known: cooked texts have lost their `[…]` package namespace, so `NSLOCTEXT` in a copied row has an empty one.
+
+## 10. Struct and enum layout
+Opening a Blueprint struct (`UUserDefinedStruct`) or enum (`UUserDefinedEnum`) shows its layout over the bottom right corner of the JSON. It's the table
+viewer's popup (§9) by itself: same cells, copy, menu, back arrow. × or Esc closes it; the tab menu's "Show Layout" brings it back.
+
+- **Struct:** name, type in the editor's words ("Map of String to Integer", "Actor Object Reference"), default value. Before 4.25 the types aren't read.
+- **Enum:** name typed in the editor, value, internal name. The compiler's own `…_MAX` entry is left out, as in the editor.
+- **Types that are Blueprint structs or enums** have the cyan bar: their layout opens in the same overlay and is only loaded then. Go To opens the asset.
+- C++ structs and enums aren't assets, so there's nothing to open for them.
+- Code: `TypeLayout` (makes the `TableModel`), `TypeLayoutViewModel`; `ViewerViewModel.IsOverlay` makes `ViewerSplitPanel` lay a viewer over the document.

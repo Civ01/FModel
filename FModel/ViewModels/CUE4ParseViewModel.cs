@@ -1333,6 +1333,11 @@ public class CUE4ParseViewModel : ViewModel
                 ShowTable(tableObject, pkg);
                 return true;
             }
+            case UUserDefinedStruct or UUserDefinedEnum when isNone && updateUi && pointer.Object.Value is { } typeObject:
+            {
+                ShowTable(typeObject, pkg);
+                return true;
+            }
             case UPaperSprite when (isNone || saveTextures) && pointer.Object.Value is UPaperSprite paperSprite:
             {
                 if (saveTextures)
@@ -1872,19 +1877,23 @@ public class CUE4ParseViewModel : ViewModel
         });
     }
 
-    /// <summary>Shows a string table or data table under the JSON. A problem is logged and leaves the JSON as it is.</summary>
+    /// <summary>Shows a string table or data table under the JSON, or the layout of a Blueprint struct or enum over it. A problem is logged and leaves the JSON as it is.</summary>
     private void ShowTable(UObject table, IPackage pkg)
     {
         try
         {
-            if (TableModel.TryCreate(table, Provider.Versions.Game, path => Provider.TryGetGameFile(path, out _)) is not { } model) return;
             var packagePath = TableReference.Soft(pkg.Name).Path;
-            Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(model, packagePath)));
+            if (TableModel.TryCreate(table, Provider.Versions.Game, Exists) is { } model)
+                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(model, packagePath)));
+            else if (TypeLayout.TryCreate(table, Provider.Versions.Game, Exists) is { } layout)
+                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TypeLayoutViewModel(layout, packagePath)));
         }
         catch (Exception e)
         {
             Log.Error(e, "Table: couldn't show {Table}", table.Name);
         }
+
+        bool Exists(string path) => Provider.TryGetGameFile(path, out _);
     }
 
     /// <summary>Plays a sound in the audio player, adding it to the playlist unless it's already there.</summary>

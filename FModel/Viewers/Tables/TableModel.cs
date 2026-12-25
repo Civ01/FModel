@@ -33,6 +33,7 @@ public readonly struct TableValue(object raw, TableFormat format)
 
     public TableValueKind Kind => _value switch
     {
+        TableLink link => link.Load != null ? TableValueKind.Details : CanOpen ? TableValueKind.Reference : TableValueKind.Text,
         TableReference reference => reference.IsNone ? TableValueKind.Text : TableValueKind.Reference,
         StaticArray => TableValueKind.Details,
         UScriptArray array => DetailsIf(array.Properties.Count > 0),
@@ -57,7 +58,7 @@ public readonly struct TableValue(object raw, TableFormat format)
     /// <summary>Something the cell doesn't show: the internal name of a Blueprint enum's entry.</summary>
     public string Note => _value is EnumValue entry && format.EnumDisplayName(entry) != entry.Entry ? entry.Entry : null;
 
-    public TableReference Reference => _value as TableReference is { IsNone: false } reference ? reference : null;
+    public TableReference Reference => ((_value as TableLink)?.Target ?? _value as TableReference) is { IsNone: false } reference ? reference : null;
     public bool CanOpen => Reference is { IsScript: false } reference && format.PackageExists(reference.PackagePath);
 
     /// <summary>For a DataTableRowHandle: its table and row.</summary>
@@ -72,9 +73,13 @@ public readonly struct TableValue(object raw, TableFormat format)
         }
     }
 
-    /// <summary>Members of a struct or elements of a container, as a table with one value column.</summary>
+    /// <summary>For a Blueprint struct or enum type: its name. Then <see cref="Details"/> loads it, so better not on the UI thread.</summary>
+    public string TypeName => _value is TableLink { Load: not null } link ? link.Target.ObjectName : null;
+
+    /// <summary>Members of a struct or elements of a container, as a table with one value column. For a type: its layout.</summary>
     public TableModel Details(string name)
     {
+        if (_value is TableLink { Load: { } load }) return load();
         var value = _value;
         var f = format;
         TableRow Row(string key, object item) => new(key, [new TableValue(item, f)]);
@@ -196,15 +201,22 @@ public sealed class TableModel
         var kind = table is UCompositeDataTable ? "Composite data table" : "Data table";
         var model = new TableModel(table.Name, $"{kind} · {table.RowStructName}", "Row Name", columns, null, format, properties.ToArray()) { HasCsv = true };
         model.Rows = table.RowMap.Select(r => new TableRow(r.Key.Text, r.Value, model)).ToList();
-        ReadEnumNames(table, format);
+        try
+        {
+            if (table.GetOrDefault<FPackageIndex>("RowStruct") is { IsNull: false } index && index.TryLoad<UUserDefinedStruct>(out var type)) ReadEnumNames(type, format);
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Warning(e, "Table: couldn't read the row struct of {Table}", table.Name);
+        }
         return model;
     }
 
     /// <summary>
-    /// Collects the display names of the Blueprint enums a Blueprint row struct uses, also in nested structs. Only those
+    /// Collects the display names of a Blueprint enum, or of those a Blueprint struct uses, also in nested structs. Only those
     /// structs can use them, and only there does the property say which enum it is. Best effort: without them the internal names show.
     /// </summary>
-    private static void ReadEnumNames(UDataTable table, TableFormat format)
+    internal static void ReadEnumNames(UObject root, TableFormat format)
     {
         var seen = new HashSet<UStruct>();
         var queue = new Queue<UStruct>();
@@ -215,14 +227,15 @@ public sealed class TableModel
 
         try
         {
-            Add(table.GetOrDefault<FPackageIndex>("RowStruct"));
+            if (root is UUserDefinedEnum single) AddNames(single.Name, single);
+            if (root is UUserDefinedStruct first && seen.Add(first)) queue.Enqueue(first);
             while (queue.TryDequeue(out var type))
                 foreach (var field in type.ChildProperties ?? [])
                     Visit(field);
         }
         catch (Exception e)
         {
-            Serilog.Log.Warning(e, "Table: couldn't read the enums of {Table}", table.Name);
+            Serilog.Log.Warning(e, "Table: couldn't read the enums of {Type}", root.Name);
         }
 
         void Visit(FField field)
@@ -244,11 +257,16 @@ public sealed class TableModel
         void ReadEnum(FPackageIndex index)
         {
             if (index is not { IsNull: false } || format.EnumDisplayNames.ContainsKey(index.Name) || !index.TryLoad<UUserDefinedEnum>(out var type)) return;
+            AddNames(index.Name, type);
+        }
+
+        void AddNames(string name, UUserDefinedEnum type)
+        {
             var names = new Dictionary<string, string>();
             if (type.GetOrDefault<UScriptMap>("DisplayNameMap") is { } map)
                 foreach (var (key, value) in map.Properties)
                     if (key.GenericValue is FName entry && value?.GenericValue is FText text) names[entry.Text] = text.Text;
-            format.EnumDisplayNames[index.Name] = names;
+            format.EnumDisplayNames[name] = names;
         }
     }
 

@@ -2,12 +2,13 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
+using FModel.ViewModels.Viewers;
 
 namespace FModel.Views.Resources.Controls.Viewers;
 
 /// <summary>
 /// Hosts the tab's document (its first child) and an optional viewer below it:
-/// no viewer = document only; viewer = document on top, splitter, viewer below; viewer-only = viewer fills the panel.
+/// no viewer = document only; overlay viewer = over the whole document, which stays full size; viewer = document on top, splitter, viewer below; viewer-only = viewer fills the panel.
 /// The viewer height is exposed for persisting in user settings.
 /// </summary>
 public class ViewerSplitPanel : Grid
@@ -73,6 +74,7 @@ public class ViewerSplitPanel : Grid
         SetRow(_splitter, 1);
 
         _presenter = new ContentPresenter();
+        SetZIndex(_presenter, 1); // for overlays: the document is added later
         _presenter.SetBinding(ContentPresenter.ContentProperty, new Binding(nameof(Viewer)) { Source = this });
         SetRow(_presenter, 2);
 
@@ -114,6 +116,7 @@ public class ViewerSplitPanel : Grid
         {
             var hasViewer = Viewer != null;
             var document = Document;
+            SetRow(_presenter, Viewer is ViewerViewModel { IsOverlay: true } ? 0 : 2);
 
             if (!hasViewer)
             {
@@ -121,6 +124,13 @@ public class ViewerSplitPanel : Grid
                 SetVisibility(document, true);
                 _splitter.Visibility = Visibility.Collapsed;
                 _presenter.Visibility = Visibility.Collapsed;
+            }
+            else if (Viewer is ViewerViewModel { IsOverlay: true })
+            {
+                SetRows(new GridLength(1, GridUnitType.Star), 0, new GridLength(0), 0, MinDocumentHeight);
+                SetVisibility(document, true);
+                _splitter.Visibility = Visibility.Collapsed;
+                _presenter.Visibility = Visibility.Visible;
             }
             else if (IsViewerOnly)
             {

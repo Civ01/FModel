@@ -32,7 +32,7 @@ game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~2 min)"
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run TableSampleTests |
-    sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^  [A-Z]|\[FAIL\]|Exception'
+    sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^layouts:|^  [A-Z]|\[FAIL\]|Exception'
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
     sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }

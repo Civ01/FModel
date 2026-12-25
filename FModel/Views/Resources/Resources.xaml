@@ -496,6 +496,10 @@
         <viewerControls:TableViewerView />
     </DataTemplate>
 
+    <DataTemplate DataType="{x:Type viewerModels:TypeLayoutViewModel}">
+        <viewerControls:TablePopup DataContext="{Binding Popup}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8 8 24 24" />
+    </DataTemplate>
+
     <DataTemplate DataType="{x:Type viewerModels:RefGraphViewerViewModel}">
         <viewerControls:RefGraphViewerView />
     </DataTemplate>

@@ -14,6 +14,9 @@ public abstract class ViewerViewModel : ViewModel
 
     public abstract IViewerScene Scene { get; }
 
+    /// <summary>Lies over a corner of the document instead of taking space below it.</summary>
+    public virtual bool IsOverlay => false;
+
     public ViewTransform View { get; } = new();
 
     private TabItem _owner;
