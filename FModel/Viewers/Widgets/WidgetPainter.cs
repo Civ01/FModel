@@ -9,7 +9,7 @@ namespace FModel.Viewers.Widgets;
 public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout)
 {
     /// <summary>What children inherit: tint (multiplied) and the foreground color for text that follows it.</summary>
-    private readonly record struct Look(SKColorF Tint, SKColorF Foreground)
+    private readonly record struct Look(SKColorF Tint, SKColorF Foreground, bool Hidden = false)
     {
         public Look Tinted(SKColorF by) => this with { Tint = Multiply(Tint, by) };
     }
@@ -17,7 +17,22 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
     private static readonly SKColorF White = new(1, 1, 1);
     private static readonly SKColor Unknown = new(0xC8, 0x8C, 0xFF);
 
-    public void Draw(SKCanvas canvas, WidgetNode root) => Draw(canvas, root, new Look(White, White), canvas.TotalMatrix);
+    private const float FaintOpacity = 0.25f;
+    /// <summary>Part of the screen from which a hidden widget counts as covering it.</summary>
+    private const float Covering = 0.8f;
+    private WidgetNode _root;
+
+    public void Draw(SKCanvas canvas, WidgetNode root)
+    {
+        _root = root;
+        Draw(canvas, root, new Look(White, White), canvas.TotalMatrix);
+    }
+
+    private bool Covers(WidgetNode node)
+    {
+        var area = SKRect.Intersect(node.Matrix.MapRect(SKRect.Create(node.Size)), SKRect.Create(_root.Size));
+        return area.Width * area.Height >= Covering * _root.Size.Width * _root.Size.Height;
+    }
 
     private void Draw(SKCanvas canvas, WidgetNode node, Look look, SKMatrix view)
     {
@@ -26,6 +41,11 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         var opacity = Math.Clamp(props.Number("RenderOpacity", 1), 0, 1);
         if (opacity <= 0) return;
         if (opacity < 1) look = look.Tinted(new SKColorF(1, 1, 1, opacity));
+        // If the whole Blueprint starts hidden, that says nothing about its parts.
+        if (node != _root && WidgetLayout.HiddenByDefault(node)) look = look with { Hidden = true };
+        node.Faint = look.Hidden && node.Kind is ("Image" or "Border" or "Button" or "Widget") && Covers(node);
+        var own = node.Faint ? look.Tinted(new SKColorF(1, 1, 1, FaintOpacity)) : look; // not for what's inside
+        resources.Widget = node.Name;
         var area = SKRect.Create(node.Size);
 
         var restore = canvas.Save();
@@ -35,10 +55,10 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         switch (node.Kind)
         {
             case "Image":
-                Brush(canvas, props.Struct("Brush"), area, look.Tinted(props.Color("ColorAndOpacity")));
+                Brush(canvas, props.Struct("Brush"), area, own.Tinted(props.Color("ColorAndOpacity")));
                 break;
             case "Border":
-                Brush(canvas, props.Struct("Background"), area, look.Tinted(props.Color("BrushColor")));
+                Brush(canvas, props.Struct("Background"), area, own.Tinted(props.Color("BrushColor")));
                 look = look.Tinted(props.Color("ContentColorAndOpacity"));
                 break;
             case "UserWidget":
@@ -47,7 +67,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
             case "Button":
             {
                 var style = props.Struct("WidgetStyle");
-                Brush(canvas, style.Struct("Normal"), area, look.Tinted(props.Color("BackgroundColor")));
+                Brush(canvas, style.Struct("Normal"), area, own.Tinted(props.Color("BackgroundColor")));
                 look = look.Tinted(props.Color("ColorAndOpacity")) with { Foreground = style.SlateColor("NormalForeground", look.Foreground) };
                 break;
             }
@@ -98,7 +118,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
                 for (var i = 0; i < pieces; i++) Brush(canvas, props.Struct("Image"), SKRect.Create(area.Width * i / pieces, 0, area.Width / pieces, area.Height), look);
                 break;
             }
-            case "Widget" when props.ContainsKey("Brush"): Brush(canvas, props.Struct("Brush"), area, look.Tinted(props.Color("ColorAndOpacity"))); break;
+            case "Widget" when props.ContainsKey("Brush"): Brush(canvas, props.Struct("Brush"), area, own.Tinted(props.Color("ColorAndOpacity"))); break;
             case "Widget" or "ListView" or "TileView" or "TreeView": Placeholder(canvas, node, area); break;
         }
 

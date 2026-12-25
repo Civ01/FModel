@@ -32,6 +32,7 @@ public static class WidgetDescription
         if (FontOf(node) is { } font) lines.Add((font, Tone.Normal));
         if (Image(node) is { } image) lines.Add(($"Image {image.Name}", Tone.Normal));
         if (node.Visibility is "Collapsed" or "Hidden") lines.Add(($"{node.Visibility} by default", Tone.Dim));
+        if (node.Faint) lines.Add(("Covers everything when it's shown: drawn faint here", Tone.Dim));
         if (node.Note != null) lines.Add((node.Note, Tone.Dim));
         return lines;
     }

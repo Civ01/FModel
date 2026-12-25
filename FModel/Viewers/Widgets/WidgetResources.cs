@@ -25,6 +25,15 @@ public sealed record WidgetImage(SKImage Image, SKRect Region, SKSize Size, SKCo
 
 public sealed record WidgetText(IReadOnlyList<(string Text, float Width)> Lines, SKSize Size, float LineHeight, float Ascent, SKTypeface Typeface, float FontSize, WidgetProps Font, float Spacing);
 
+/// <summary>An image or font that can't be shown, why, and the widgets that want it.</summary>
+public sealed record MissingResource(string Name, string Reason, IReadOnlyCollection<string> Widgets)
+{
+    private const int MaxWidgets = 3;
+
+    public override string ToString() => Widgets.Count == 0 ? $"{Name}: {Reason}"
+        : $"{Name}: {Reason} (widget {string.Join(", ", Widgets.Take(MaxWidgets))}{(Widgets.Count > MaxWidgets ? $" and {Widgets.Count - MaxWidgets} more" : "")})";
+}
+
 /// <summary>Images and fonts of a widget preview, loaded once each. Everything missing is reported, nothing throws.</summary>
 /// <param name="decode">Decodes a texture; the last parameter is the largest side needed.</param>
 public sealed partial class WidgetResources(IFileProvider provider, Func<UTexture, int, SKBitmap> decode) : IDisposable
@@ -33,44 +42,69 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
     /// <summary>Font sizes are points at 96 dpi.</summary>
     private const float PixelsPerPoint = 96f / 72f;
 
-    private readonly Dictionary<object, WidgetImage> _images = new();
+    private readonly Dictionary<string, WidgetImage> _images = new();
     private readonly Dictionary<string, SKTypeface> _typefaces = new();
-    private readonly HashSet<string> _missing = [];
+    private readonly Dictionary<string, MissingResource> _missing = new();
 
-    /// <summary>What couldn't be found or read, for the viewer's status.</summary>
-    public IReadOnlyCollection<string> Missing => _missing;
+    public const string NotInArchives = "not in the loaded archives";
+
+    /// <summary>What couldn't be found or read, for the viewer's status and the log.</summary>
+    public IReadOnlyCollection<MissingResource> Missing => _missing.Values;
+
+    /// <summary>The widget being laid out or drawn, to say who wants what's missing.</summary>
+    public string Widget { get; set; }
+
+    private void Miss(string name, string reason)
+    {
+        if (!_missing.TryGetValue(name, out var missing)) _missing[name] = missing = new MissingResource(name, reason, new HashSet<string>());
+        if (Widget != null) ((HashSet<string>) missing.Widgets).Add(Widget);
+    }
+
+    /// <summary>Why an asset didn't load. A package that's there but fails is another problem than one that isn't.</summary>
+    private string WhyNot(string path)
+    {
+        var package = path[..(path.LastIndexOf('.') is > 0 and var dot ? dot : path.Length)];
+        return provider?.TryGetGameFile(package, out _) == true ? "it's in the archives, but couldn't be read" : NotInArchives;
+    }
 
     // ---- images ----
 
     /// <summary>The image of a brush, or null if it's a plain color. <see cref="WidgetImage.Image"/> is null if it couldn't be read.</summary>
     public WidgetImage Image(WidgetProps brush)
     {
-        object key = brush.GetValueOrDefault("ResourceObject") switch
+        var key = brush.GetValueOrDefault("ResourceObject") switch
         {
-            FPackageIndex { IsNull: false } index => index.ResolvedObject?.GetPathName() ?? index.ToString(),
+            FPackageIndex { IsNull: false } index => PathOf(index),
             string { Length: > 0 } path and not "None" => path,
             _ => brush.Enum("ResourceName") is { Length: > 0 } name and not "None" ? "file:" + name : null,
         };
         if (key == null) return null;
-        if (_images.TryGetValue(key, out var image)) return image;
-        try
+        if (!_images.TryGetValue(key, out var image))
         {
-            image = key is string file && file.StartsWith("file:", StringComparison.Ordinal) ? FromFile(brush.Text("ResourceName")) : From(Load(brush.GetValueOrDefault("ResourceObject")));
+            try
+            {
+                image = key.StartsWith("file:", StringComparison.Ordinal) ? FromFile(brush.Text("ResourceName"))
+                    : Load(brush.GetValueOrDefault("ResourceObject")) is { } resource ? From(resource) : new WidgetImage(null, default, default, White, WhyNot(key));
+            }
+            catch (Exception e)
+            {
+                image = new WidgetImage(null, default, default, White, e.Message);
+            }
+            _images[key] = image;
         }
-        catch (Exception e)
-        {
-            image = new WidgetImage(null, default, default, White, e.Message);
-        }
-        if (image is { Image: null, Note: not null }) _missing.Add($"{key}: {image.Note}");
-        return _images[key] = image;
+        if (image is { Image: null, Note: not null }) Miss(key, image.Note);
+        return image;
     }
+
+    /// <summary>Up to UE 5.2 a package doesn't know the names of imports that aren't in the archives.</summary>
+    private static string PathOf(FPackageIndex index) => index.ResolvedObject?.GetPathName() ?? $"import {-index.Index} of {index.Owner?.Name} (its name isn't known)";
 
     private static readonly SKColorF White = new(1, 1, 1);
 
     private UObject Load(object reference) => reference switch
     {
         FPackageIndex index => index.Load(),
-        string path => provider.TryLoadPackageObject(path, out var export) ? export : null,
+        string path => provider?.TryLoadPackageObject(path, out var export) == true ? export : null,
         _ => null,
     };
 
@@ -78,7 +112,7 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
     {
         switch (resource)
         {
-            case null: return new WidgetImage(null, default, default, White, "not in the loaded archives");
+            case null: return new WidgetImage(null, default, default, White, NotInArchives);
             case UTexture texture:
             {
                 var size = new SKSize(texture.PlatformData.SizeX, texture.PlatformData.SizeY);
@@ -116,8 +150,10 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         // Normal maps, noise and masks only if there's nothing better.
         var texture = parameters.Textures.Select(t => (t.Key, Texture: t.Value.Load() as UTexture2D)).Where(t => t.Texture != null)
             .OrderBy(t => Regex.IsMatch($"{t.Key} {t.Texture.Name}", "normal|noise|mask|rough|_N$", RegexOptions.IgnoreCase) ? 1 : 0).Select(t => t.Texture).FirstOrDefault();
-        if (texture != null && From(texture) is { Image: not null } image) return image with { Tint = tint ?? White, Note = note };
-        return tint is { } color ? new WidgetImage(null, default, default, color, null) : new WidgetImage(null, default, default, White, "material without a texture or color to show");
+        var image = texture == null ? null : From(texture);
+        if (image is { Image: not null }) return image with { Tint = tint ?? White, Note = note };
+        return tint is { } color ? new WidgetImage(null, default, default, color, null) : new WidgetImage(null, default, default, White,
+            image == null ? "a material without a texture or color to show" : $"a material whose texture {texture.Name} can't be shown: {image.Note}");
     }
 
     /// <summary>Engine images are packed as files: "../../../Engine/Content/Slate/Common/Button.png".</summary>
@@ -126,7 +162,7 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         var path = name.Replace('\\', '/');
         var at = path.IndexOf("Engine/Content/", StringComparison.OrdinalIgnoreCase);
         path = at >= 0 ? path[at..] : path.TrimStart('.', '/');
-        if (!provider.TrySaveAsset(path, out var data)) return new WidgetImage(null, default, default, White, "not in the loaded archives");
+        if (!provider.TrySaveAsset(path, out var data)) return new WidgetImage(null, default, default, White, NotInArchives);
         var image = path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase) ? FromSvg(data) : SKImage.FromEncodedData(data);
         return image == null
             ? new WidgetImage(null, default, default, White, "not a readable image")
@@ -227,7 +263,7 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         }
         catch (Exception e)
         {
-            _missing.Add($"text styles: {e.Message}");
+            Miss("text styles", e.Message);
         }
         return props.Struct("DefaultTextStyleOverride");
     }
@@ -271,24 +307,30 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         var name = font.Enum("TypefaceFontName", "None");
         var key = font.GetValueOrDefault("FontObject") switch
         {
-            FPackageIndex { IsNull: false } index => index.ResolvedObject?.GetPathName(),
+            FPackageIndex { IsNull: false } index => PathOf(index),
             string path => path,
             _ => null,
         } + "|" + name;
-        if (_typefaces.TryGetValue(key, out var typeface)) return typeface;
+        if (_typefaces.TryGetValue(key, out var typeface))
+        {
+            if (_missing.ContainsKey(MissingName())) Miss(MissingName(), null);
+            return typeface;
+        }
+        string MissingName() => $"font {key.TrimEnd('|')}";
         try
         {
-            if (Load(font.GetValueOrDefault("FontObject")) is UFont asset)
+            var loaded = Load(font.GetValueOrDefault("FontObject"));
+            if (loaded is UFont asset)
             {
                 var fonts = WidgetProps.From(asset).Struct("CompositeFont").Struct("DefaultTypeface").List("Fonts").OfType<WidgetProps>().ToList();
                 var entry = fonts.FirstOrDefault(f => f.Enum("Name").Equals(name, StringComparison.OrdinalIgnoreCase)) ?? fonts.FirstOrDefault();
                 typeface = FromEntry(entry?.Struct("Font"));
             }
-            if (typeface == null && key != "|None") _missing.Add($"font {key.TrimEnd('|')}");
+            if (typeface == null && key != "|None") Miss(MissingName(), loaded == null ? WhyNot(key[..key.LastIndexOf('|')]) : "its font file wasn't found or can't be read");
         }
         catch (Exception e)
         {
-            _missing.Add($"font {key}: {e.Message}");
+            Miss(MissingName(), e.Message);
         }
         return _typefaces[key] = typeface ?? Typefaces.Get("Segoe UI");
     }

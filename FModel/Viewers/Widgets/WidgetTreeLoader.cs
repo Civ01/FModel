@@ -37,6 +37,10 @@ public sealed class WidgetNode
     public SKSize Size;
     public SKMatrix Matrix = SKMatrix.Identity;
     public bool Arranged;
+    /// <summary>One of several texts for the same place, of which a script shows one: never drawn, not even with the hidden widgets.</summary>
+    public bool IsVariant;
+    /// <summary>Hidden by default and as large as the screen (a fade, a loading screen): drawn faint, or it would cover everything else.</summary>
+    public bool Faint;
     /// <summary>Width given the last time, for what wraps.</summary>
     internal float WrapWidth;
 }
@@ -92,8 +96,7 @@ public sealed class WidgetTreeLoader(IFileProvider provider, WidgetDefaults defa
             .GroupBy(t => (t.Parent, Place(t))).SelectMany(t => t.SkipLast(1));
         foreach (var other in texts.Where(t => t.TextIsGuessed).SkipLast(1).Concat(stacked))
         {
-            other.Props["Visibility"] = "Collapsed";
-            other.Note = "One of several variants of this text: a script picks one.";
+            other.IsVariant = true;
         }
         return node;
     }

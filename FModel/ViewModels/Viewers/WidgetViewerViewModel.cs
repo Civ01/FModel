@@ -11,6 +11,7 @@ using FModel.Settings;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
 using FModel.Viewers.Widgets;
+using FModel.Views.Resources.Controls;
 using Serilog;
 using SkiaSharp;
 
@@ -155,13 +156,13 @@ public class WidgetViewerViewModel : ViewerViewModel
                 var (preview, fill) = source();
                 loaded = preview;
                 var (picture, layout) = WidgetScene.Record(preview, showHidden, ref fill);
-                return new Recording(preview, picture, layout, fill, [.. preview.Resources.Missing.Order(StringComparer.OrdinalIgnoreCase)]);
+                return new Recording(preview, picture, layout, fill, [.. preview.Resources.Missing.Select(m => m with { Widgets = [.. m.Widgets] }).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)]);
             }, _timeout, out var error, out var exception);
             Application.Current?.Dispatcher.Invoke(() => Show(generation, result, loaded, error, exception, timer.ElapsedMilliseconds));
         }, TaskScheduler.Default);
     }
 
-    private sealed record Recording(WidgetPreview Preview, SKPicture Picture, WidgetLayout Layout, bool FillScreen, IReadOnlyList<string> Missing);
+    private sealed record Recording(WidgetPreview Preview, SKPicture Picture, WidgetLayout Layout, bool FillScreen, IReadOnlyList<MissingResource> Missing);
 
     private void Show(int generation, Recording result, WidgetPreview loaded, string error, Exception exception, long elapsed)
     {
@@ -185,6 +186,7 @@ public class WidgetViewerViewModel : ViewerViewModel
             if (exception is WidgetPreviewException or InvalidOperationException) Log.Warning("Widget preview: {Package}: {Message}", _entry.Path, exception.Message);
             else Log.Error(exception, "Widget preview failed for {Package}: {Error}", _entry.Path, error);
             ErrorMessage = exception is WidgetPreviewException or InvalidOperationException ? exception.Message : $"Couldn't make the preview ({error}).";
+            FLogger.Append(ELog.Error, () => FLogger.Text($"Widget preview {PackageName}: {ErrorMessage}", Constants.WHITE, true));
             return;
         }
 
@@ -194,9 +196,38 @@ public class WidgetViewerViewModel : ViewerViewModel
         HasContent = true;
         Status = $"{preview.Count:N0} widget{(preview.Count == 1 ? "" : "s")} · {_scene.Size.Width:0} × {_scene.Size.Height:0} px{(preview.Scale == 1 ? "" : $" · UI scale {preview.Scale:0.##}")}";
         var missing = result.Missing;
-        Message = preview.Root.Children.Count == 0 ? preview.Root.Note : (missing.Count == 0 ? null : $"{missing.Count} image{(missing.Count == 1 ? "" : "s")} or font{(missing.Count == 1 ? "" : "s")} can't be shown");
+        Message = preview.Root.Children.Count == 0 ? preview.Root.Note : (missing.Count == 0 ? null : $"{missing.Count} image{(missing.Count == 1 ? "" : "s")} or font{(missing.Count == 1 ? "" : "s")} can't be shown, see the log");
         MessageDetail = missing.Count == 0 ? null : string.Join('\n', missing.Take(40));
+        LogMissing(missing);
         Log.Information("Widget preview: {Package}: {Count} widgets in {Elapsed} ms, {Missing} resources missing", _entry.Path, preview.Count, elapsed, missing.Count);
+    }
+
+    private const int MaxLogLines = 10;
+    private readonly HashSet<string> _logged = [];
+
+    /// <summary>What's missing and why, to the log pane and the log file. Each once per viewer, not again for every toggle.</summary>
+    private void LogMissing(IReadOnlyList<MissingResource> missing)
+    {
+        var added = missing.Where(m => _logged.Add(m.Name)).ToList();
+        if (added.Count == 0) return;
+        var lines = added.Take(MaxLogLines).Select(m => $"    {m}").ToList();
+        if (added.Count > MaxLogLines) lines.Add($"    … and {added.Count - MaxLogLines} more, all in the log file");
+        if (added.Any(m => m.Reason.Contains(WidgetResources.NotInArchives)) && UnloadedArchives() is { } archives) lines.Add($"    {archives}");
+
+        Log.Warning("Widget preview: {Count} image(s) or font(s) missing in {Package}:\n{Missing:l}", added.Count, _entry.Path, string.Join('\n', added.Select(m => $"    {m}")));
+        FLogger.Append(ELog.Warning, () =>
+        {
+            FLogger.Text($"Widget preview {PackageName}: {added.Count} image{(added.Count == 1 ? "" : "s")} or font{(added.Count == 1 ? "" : "s")} can't be shown", Constants.WHITE, true);
+            foreach (var line in lines) FLogger.Text(line, Constants.WHITE, true);
+        });
+    }
+
+    /// <summary>Archives FModel found but couldn't open: what's missing may be in there.</summary>
+    private static string UnloadedArchives()
+    {
+        var names = ApplicationService.ApplicationView.CUE4Parse.Provider.UnloadedVfs.Select(a => a.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (names.Count == 0) return null;
+        return $"{names.Count} archive{(names.Count == 1 ? " isn't" : "s aren't")} loaded, usually for lack of an AES key: {string.Join(", ", names.Take(5))}{(names.Count > 5 ? ", …" : "")}";
     }
 
     public byte[] ExportWidget() => _scene.ExportWidget();

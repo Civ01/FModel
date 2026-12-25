@@ -315,9 +315,11 @@ explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings fil
   the game's fonts with outline and shadow, wrapping, rich text styles, progress bars, sliders, check boxes. A material shows its main texture and color only.
 - **Hover:** name, class, which nested Blueprint it's in, slot settings, size, text, font, image, and why something looks different from the game.
 - **Double-click** on a nested widget Blueprint opens it with its own preview; the menu has Go To for each Blueprint around the widget and its image, copy of name, class and text.
-- **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script shows later); Full screen, on by itself if the root canvas depends on its size, else the
+- **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script shows later; one that covers the screen, like a fade or loading screen, is drawn at 25% so
+  the rest stays visible, and hover prefers what's under it); Full screen, on by itself if the root canvas depends on its size, else the
   widget has the size it asks for. Export as PNG at real size with a transparent background.
-- Errors and missing files show in a banner. Loading runs on its own thread with a large stack and a 60 s limit (`BlueprintDecompiler.Isolated`).
+- Errors and missing images or fonts show in a banner and in FModel's log pane: name, reason, the widgets that use it, and archives that aren't loaded (10 lines at
+  most, everything in the log file; each once per viewer). It doesn't matter which chunk an asset is in, as long as its archive is loaded. Loading runs on its own thread with a large stack and a 60 s limit (`BlueprintDecompiler.Isolated`).
 
 ### What can't match
 Scripts and C++ don't run, so these are missing or show their placeholder: lists and inventories filled at runtime, texts set by code, key icons by input device, selected and

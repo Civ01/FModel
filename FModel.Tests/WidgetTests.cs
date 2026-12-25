@@ -196,6 +196,43 @@ public class WidgetTests
         Assert.Equal(SKColors.Black, bitmap.GetPixel(15, 5));
     }
 
+    private const string Black = """ "Brush":{"DrawAs":"Image","TintColor":{"SpecifiedColor":{"R":0,"G":0,"B":0,"A":1}}},"ColorAndOpacity":{"R":1,"G":1,"B":1,"A":1} """;
+
+    [Theory]
+    [InlineData("Collapsed", true)]
+    [InlineData("Visible", false)]
+    public void HiddenCover_IsFaint_SoTheRestStaysVisible(string visibility, bool faint)
+    {
+        var cover = Node("Image", Black);
+        var inside = Node("Overlay", $"\"Visibility\":\"ESlateVisibility::{visibility}\"", ("", cover)); // hidden by what it's in
+        var root = Node("Overlay", "", ("", inside));
+        var resources = new WidgetResources(null, null);
+        var layout = new WidgetLayout(resources, true);
+        layout.Run(root, new SKSize(10, 10));
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        new WidgetPainter(resources, layout).Draw(canvas, root);
+        Assert.Equal(faint, cover.Faint);
+        Assert.InRange(bitmap.GetPixel(5, 5).Red, faint ? 185 : 0, faint ? 195 : 0);
+    }
+
+    [Fact]
+    public void Missing_SaysWhy_AndWhichWidgetsWantIt()
+    {
+        var resources = new WidgetResources(null, null);
+        var brush = Props(""" "Brush":{"DrawAs":"Image","ResourceObject":"/Game/UI/T_Logo.T_Logo"} """).Struct("Brush");
+        foreach (var widget in new[] { "Logo", "Logo", "Header", "Footer", "Splash" })
+        {
+            resources.Widget = widget;
+            Assert.Null(resources.Image(brush).Image);
+        }
+        var missing = Assert.Single(resources.Missing);
+        Assert.Equal("/Game/UI/T_Logo.T_Logo", missing.Name);
+        Assert.Equal(4, missing.Widgets.Count);
+        Assert.EndsWith("(widget Logo, Header, Footer and 1 more)", missing.ToString());
+    }
+
     [Fact]
     public void ResizedView_FitsAgain_OnlyUntilTheUserMovesIt()
     {

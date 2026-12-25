@@ -32,9 +32,10 @@ public sealed class WidgetLayout(WidgetResources resources, bool showHidden)
     }
 
     /// <summary>Takes no space at all.</summary>
-    private bool Collapsed(WidgetNode node) => !showHidden && node.Visibility == "Collapsed";
+    private bool Collapsed(WidgetNode node) => node.IsVariant || !showHidden && node.Visibility == "Collapsed";
     /// <summary>Isn't drawn; may still take its space.</summary>
-    public bool Hidden(WidgetNode node) => !showHidden && node.Visibility is ("Collapsed" or "Hidden");
+    public bool Hidden(WidgetNode node) => node.IsVariant || !showHidden && HiddenByDefault(node);
+    public static bool HiddenByDefault(WidgetNode node) => node.Visibility is ("Collapsed" or "Hidden");
 
     private IEnumerable<WidgetNode> Taking(WidgetNode node) => node.Children.Where(c => !Collapsed(c));
 
@@ -44,6 +45,7 @@ public sealed class WidgetLayout(WidgetResources resources, bool showHidden)
     {
         foreach (var child in node.Children) Measure(child);
         if (Collapsed(node)) return;
+        if (resources != null) resources.Widget = node.Name;
         var size = Wanted(node);
         node.Desired = new SKSize(Clean(size.Width), Clean(size.Height));
     }

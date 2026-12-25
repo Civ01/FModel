@@ -19,7 +19,7 @@ namespace FModel.Tests;
 /// <summary>
 /// Opt-in: loads, lays out and draws every widget Blueprint of a game and writes them as PNGs, to compare with screenshots.
 /// WIDGETS_PAKS, WIDGETS_JMAP, WIDGETS_GAME (GAME_UE4_27), optional WIDGETS_AES, WIDGETS_ONLY (part of a name)
-/// and WIDGETS_HOVER (x,y in pixels: a second picture with outlines and the hover text).
+/// WIDGETS_HIDDEN=1 (also draws hidden widgets) and WIDGETS_HOVER (x,y in pixels: a second picture with outlines and the hover text).
 /// </summary>
 public class WidgetSampleTests(ITestOutputHelper output)
 {
@@ -56,7 +56,7 @@ public class WidgetSampleTests(ITestOutputHelper output)
                 var preview = WidgetPreview.Load(package, provider, defaults, (texture, size) => texture.Decode(size, new ExportOptions())?.ToSkBitmap());
                 using var scene = new WidgetScene();
                 var fill = preview.FillsScreen;
-                var (picture, layout) = WidgetScene.Record(preview, false, ref fill);
+                var (picture, layout) = WidgetScene.Record(preview, Environment.GetEnvironmentVariable("WIDGETS_HIDDEN") == "1", ref fill);
                 scene.Show(preview, picture, layout, fill);
                 var size = new SKSize(Math.Clamp(scene.Size.Width, 1, 4000), Math.Clamp(scene.Size.Height, 1, 4000));
                 var view = new ViewTransform { Plot = SKRect.Create(size) };
@@ -83,7 +83,7 @@ public class WidgetSampleTests(ITestOutputHelper output)
                     var name = node.Kind == "Widget" ? $"?{node.ClassName}" : node.Kind;
                     kinds[name] = kinds.GetValueOrDefault(name) + 1;
                 }
-                missing.UnionWith(preview.Resources.Missing);
+                missing.UnionWith(preview.Resources.Missing.Select(m => m.ToString()));
                 widgets += preview.Count;
                 drawn++;
                 preview.Resources.Dispose();
