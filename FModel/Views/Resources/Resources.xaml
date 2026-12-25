@@ -492,6 +492,10 @@
         <viewerControls:CurveViewerView />
     </DataTemplate>
 
+    <DataTemplate DataType="{x:Type viewerModels:TableViewerViewModel}">
+        <viewerControls:TableViewerView />
+    </DataTemplate>
+
     <DataTemplate DataType="{x:Type viewerModels:RefGraphViewerViewModel}">
         <viewerControls:RefGraphViewerView />
     </DataTemplate>

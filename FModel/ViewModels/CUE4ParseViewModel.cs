@@ -56,6 +56,7 @@ using CUE4Parse.UE4.Assets.Exports.Houdini;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.Sound;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
+using CUE4Parse.UE4.Assets.Exports.Internationalization;
 using CUE4Parse.UE4.Assets.Exports.Texture;
 using CUE4Parse.UE4.Assets.Exports.Verse;
 using CUE4Parse.UE4.Assets.Exports.Wwise;
@@ -89,6 +90,7 @@ using FModel.Services;
 using FModel.Settings;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.Curves;
+using FModel.Viewers.Tables;
 using FModel.Views;
 using FModel.Views.Resources.Controls;
 using Newtonsoft.Json;
@@ -1326,6 +1328,11 @@ public class CUE4ParseViewModel : ViewModel
                 TabControl.SelectedTab.SetViewer(new CurveViewerViewModel(curveAsset));
                 return true;
             }
+            case UDataTable or UStringTable when isNone && updateUi && pointer.Object.Value is { } tableObject:
+            {
+                ShowTable(tableObject, pkg);
+                return true;
+            }
             case UPaperSprite when (isNone || saveTextures) && pointer.Object.Value is UPaperSprite paperSprite:
             {
                 if (saveTextures)
@@ -1862,6 +1869,47 @@ public class CUE4ParseViewModel : ViewModel
         {
             var audioPlayer = Helper.GetWindow<AudioPlayer>("Audio Player", () => new AudioPlayer().Show());
             audioPlayer.Load(data, savedAudioPath);
+        });
+    }
+
+    /// <summary>Shows a string table or data table under the JSON. A problem is logged and leaves the JSON as it is.</summary>
+    private void ShowTable(UObject table, IPackage pkg)
+    {
+        try
+        {
+            if (TableModel.TryCreate(table, Provider.Versions.Game, path => Provider.TryGetGameFile(path, out _)) is not { } model) return;
+            var packagePath = TableReference.Soft(pkg.Name).Path;
+            Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(model, packagePath)));
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Table: couldn't show {Table}", table.Name);
+        }
+    }
+
+    /// <summary>Plays a sound in the audio player, adding it to the playlist unless it's already there.</summary>
+    public void PlaySound(CancellationToken cancellationToken, USoundWave sound)
+    {
+        sound.Decode(UserSettings.Default.CompressedAudioMode == ECompressedAudio.PlayDecompressed, out var format, out var data);
+        if (data == null || string.IsNullOrEmpty(format))
+        {
+            FLogger.Append(ELog.Warning, () => FLogger.Text($"{sound.Name} can't be played: no sound data in these archives or an unsupported format ({format})", Constants.WHITE, true));
+            return;
+        }
+
+        var player = ApplicationService.ApplicationView.AudioPlayer;
+        // By content: depending on the settings the playlist only knows file names, which don't have to be unique.
+        AudioFile Find() => player.AudioFilesView.Cast<AudioFile>().LastOrDefault(f => f.Data != null && f.Data.AsSpan().SequenceEqual(data));
+
+        if (Application.Current.Dispatcher.Invoke(Find) == null)
+            SaveAndPlaySound(cancellationToken, (sound.Owner?.Name ?? sound.Name).TrimStart('/'), format, data, false, true); // plays by itself only if the playlist was empty
+
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            Helper.GetWindow<AudioPlayer>("Audio Player", () => new AudioPlayer().Show());
+            if (Find() is not { } file) return;
+            player.SelectedAudioFile = file;
+            player.PlayPauseOnForce();
         });
     }
 

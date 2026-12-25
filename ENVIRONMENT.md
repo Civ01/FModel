@@ -98,9 +98,9 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Three kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 167 passed, 3 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler or clipboard export changed | 4.27 298/310, 5.6 297/310, 5.8 263/276 |
-| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed** |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 187 passed, 5 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 298/310, 5.6 297/310, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed**; 154 tables, 0 unreadable cells |
 
 The script without arguments runs both opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
 covered by any of them: check that in FModel itself (§5).
@@ -118,12 +118,13 @@ covered by any of them: check that in FModel itself (§5).
 | `BlueprintGraphTests` | 51 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 23 | what a search term finds per filter, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 16 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; and cases that must be left alone |
+| `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v9, upload `*-BP_tests_v9.7z` (5.8 is from v8), in `/home/claude/samples/v9/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v10, upload `*-BP_tests_v10.7z` (5.8 is from v8), in `/home/claude/samples/v10/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -133,7 +134,11 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
   17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
   18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table.
-- The cooks also hold data and string tables for the planned table viewer: spec §9.
+- The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
+  (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v10/DT_with_struct.csv` (from 4.27; the test's `Known`
+  lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
+  `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
   pin difference), our export (`ours.<graph>.txt`) and the decompiled graph (`graph.<graph>.txt`).
 - The test itself never fails on differences: read the score. What can't match:
@@ -194,6 +199,10 @@ cd /tmp/fmpub-x && (wine FModel.exe > /tmp/fm-x.log 2>&1 &)
   positions change between builds.
 - Logs: stdout (`/tmp/fm-x.log`) and `/tmp/fmpub-x/Output/Logs/FModel-Log-<date>.log`. Viewer lines start with
   `Ref-graph:` and `Viewer: slow frame`.
+- Table viewer: add the samples as extra `PerDirectory` profiles in `AppSettings.json` (copy The Isle's, change `GameName`, `GameDirectory`, `UeVersion`
+  (`0x5060000` = 5.6, `0x41B0000` = 4.27), the jmap path and a zero AES key) and set the top-level `GameDirectory`. Playing a sound ends in a
+  `WasapiOut.set_Device` error here (no sound card); the player still opens with the sound loaded.
+- An endless loop shows as a black window with 100% CPU. Read WPF's code with `ilspycmd` (`dotnet tool install`) from the published DLLs.
 - Settings aren't saved when the process is killed, so the Directory Selector shows on every start.
 - Stop with `pkill -f "fmpub-x/FModel.exe"`. Delete old publish folders: they're 250 MB each and the disk is small.
 

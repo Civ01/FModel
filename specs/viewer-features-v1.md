@@ -10,14 +10,15 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph | Done, in use |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
-| String table and data table viewer | Designed, samples in, not started (§9) |
+| String table and data table viewer | Done 2026-12-25, waiting for user feedback (§9) |
 
 ## 1. Scope
 
-Three read-only viewers inside FModel:
+Four read-only viewers inside FModel:
 1. **Curve viewer** for `UCurveFloat`, `UCurveVector`, `UCurveLinearColor`.
 2. **Ref-graph**: right-click "Show Ref-Graph", next to the existing "Find References".
 3. **BP graph**: right-click "Show Blueprint Graph", decompiled with UEBlueprintGraphViewer's core.
+4. **Table viewer** for string tables and data tables, also composite ones (§9).
 
 Out of scope: `UCurveTable` and `FRichCurve` properties in other assets; ref-graph of native `/Script` imports, soft
 references and pak/loose packages (revisit once their cost is measured); macro drill-in and bytecode
@@ -26,7 +27,7 @@ panel; saving anything back to assets.
 ### Repos and branches
 | Repo | Branch | What |
 |---|---|---|
-| Civ01/FModel | `feature/bp-graph` | The only working branch; contains all three viewers. `feature/curve-viewer` and `feature/ref-graph` were merged into it and deleted (2026-12-22). |
+| Civ01/FModel | `feature/bp-graph` | The only working branch; contains all viewers. `feature/curve-viewer` and `feature/ref-graph` were merged into it and deleted (2026-12-22). |
 | Civ01/CUE4Parse | `feature/fmodel-viewers` | Curve fixes (§3) + `PackageRefIndex` (§4). Submodule of FModel. |
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
@@ -188,7 +189,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.9), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
 
 ### 5.8 Results (2026-12-25)
-- Editor samples v9: 298 of 310 nodes match in 4.27, 297 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v10: 298 of 310 nodes match in 4.27, 297 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,711 nodes and 30,887 links exported (38,788 nodes
   before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
 
@@ -227,6 +228,8 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-21: Flags: short list + Verbose toggle, off by default and not saved, to keep FModel's settings clean (user).
 - 2026-12-21: Dragging nodes, positions not saved; Shift-drag kept as a proposal (user).
 - 2026-12-25: BP graph search in the opened graph first; "all functions" later. Table viewer as in §9 (user agreed to start once samples covered it).
+- 2026-12-25: Table viewer (user): right-click is the menu only; left click copies the cell; no free-form text selection, for performance; whole row
+  as the editor's CSV; popup first, a side panel only if it turns out badly; internal names of Blueprint enum entries on hover.
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -245,25 +248,35 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first.
 - Macro drill-in, a wider layout for big event graphs.
 
-## 9. String table and data table viewer (planned)
-One table view for both, opened under the JSON like the other viewers. A string table is Key + Text; a data table is Row Name + one
-column per member of its row struct (Blueprint structs: names without their `_12_<guid>` suffix).
+## 9. String table and data table viewer
+Opens by itself under the JSON of a `UStringTable` or `UDataTable` (composite tables included), like the curve viewer. A string table is Key +
+Source String; a data table is Row Name (stays in place when scrolling) + one column per member of its row struct. Blueprint structs' members
+lose their `_12_<guid>` suffix.
 
-- **Cells:** primitives, names, text, enums and small engine structs (Vector, Rotator, …) as text. Object, class and soft references: text with a
-  blue circle in front that opens the asset with FModel's own navigation. Structs, arrays and maps: a cyan button that opens the details popup.
-- **Details popup:** shows a struct's members, or an array's or map's elements; anything nested opens in the same popup. Back arrow and a
-  clickable path (`Row_1 > Stats > Damage`). Nested data is part of the loaded table, so nothing is read for it.
-- **Right-click on a cell:** to be decided (user): preview with actions below (Open, Copy path, Show Ref-Graph), or preview only.
-- **Text:** click selects a cell, Ctrl+C copies it, double-click selects inside it. Column sorting and a filter box.
-- **Row handles** (`DataTable` + `RowName`) jump to the row; same table: scroll there.
-- **Memory:** only rows on screen have controls. Nothing referenced is loaded until its preview is opened; one preview at a time, opening another
-  or closing cancels the load and frees the image; large textures are decoded at a reduced size. Sounds go to FModel's player only on Play.
-- **Errors** show in the table or popup and never crash FModel.
+- **Cells:** primitives, names, texts, enums and flat engine structs (Vector, Color, …) as text.
+  - References (object, class, soft): the path, with a blue circle in front that opens the asset with FModel's own navigation. Grey: engine
+    class or not in the loaded archives. The class is in the tooltip.
+  - Structs, arrays, sets, maps: a cyan bar in front that opens the details popup.
+  - Blueprint enums: the name typed in the editor; the internal name (`NewEnumerator1`) on hover.
+- **Left click** on the text copies the cell as shown, so does Ctrl+C. **Right click:** Go To (or Go To Row for a row handle: opens its table at that row,
+  or scrolls there if it's the same one), Show Details, Preview, Copy, Copy Row as CSV. Only what applies is listed; Copy always is.
+- **Copy Row as CSV** gives the row's line as in the editor's own CSV export of the game's UE version, without the header line.
+- **Details popup** lies over the table on the side away from the clicked cell. Deeper values open in the same popup: back arrow or Backspace, clickable
+  path, Esc closes. It has the same cells, clicks and menu as the table.
+- **Preview** of textures and sounds in the same popup. Texture: wheel zooms, drag moves, double-click fits; decoded at 2048 px at most. Sound: length and
+  channels; Play hands it to FModel's audio player. Soft references don't say their class, so those are tried, and the popup says if there's no preview.
+- **Sorting:** header click ascending, again descending, third time the table's own order. Numbers as numbers, `Row_2` before `Row_10`. **Filter** (Ctrl+F):
+  row name or any cell's text. Both run in the background.
+- **Errors** show in the cell, popup or toolbar and go to the log. If the table can't be built at all, only the JSON shows.
 
-Order: 1. table with text cells, sorting, filter (string tables complete); 2. reference icons and navigation; 3. struct/array/map popup;
-4. texture preview, then audio.
+**Memory.** The table only points at the already parsed asset: a cell's text is made when it comes into view and not kept (huge structs: just the start).
+Only rows and columns on screen have controls. At most one previewed asset per table, dropped when its page closes. Checked 2026-12-25 under Wine: 80 table
+openings and 65 texture previews in a row, memory went up and back down each time.
 
-**Test data.** Samples v9 (4.27, 5.6): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite` (64 rows, 24 columns of every kind, struct in
-struct with Blueprint class references, array of structs, map, array of row handles), `ST_Test` (3 entries, Cyrillic), `ST_2000`. All load in CUE4Parse.
-In 5.6 `CPPEnum` reads `None`: the sample's `global.utoc` has no Synthesis plugin, so the enum's name can't be resolved. Not a parser bug.
-The Isle: 154 data tables, up to 141 rows and 10 columns. It's a server build: **no texture has pixels and no sound has data**, so previews need samples.
+**Code:** `FModel/Viewers/Tables` (no WPF, tested): `TableFormat` (editor CSV text and cell text), `TableModel` (rows, columns, details, sort, filter).
+WPF: `TableGrid` (the grid, used by table and popup), `TableViewerView`, `ZoomableImage`; view models `TableViewerViewModel`, `TablePreviewPage`.
+- `TableGrid` has a 2 px row header on purpose: WPF nearly hangs (thousands of layout passes) when it scrolls to a cell in a frozen column while the
+  grid is scrolled by a fraction of a pixel, and the row header avoids that.
+
+**Test data:** samples v10 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
+Known: cooked texts have lost their `[…]` package namespace, so `NSLOCTEXT` in a copied row has an empty one.

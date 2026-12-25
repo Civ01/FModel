@@ -1,0 +1,139 @@
+<UserControl x:Class="FModel.Views.Resources.Controls.Viewers.TableViewerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:viewers="clr-namespace:FModel.Views.Resources.Controls.Viewers"
+             xmlns:viewerModels="clr-namespace:FModel.ViewModels.Viewers"
+             xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
+             xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
+             xmlns:adonisExtensions="clr-namespace:AdonisUI.Extensions;assembly=AdonisUI"
+             PreviewKeyDown="OnPreviewViewerKeyDown">
+    <UserControl.Resources>
+        <Style x:Key="ViewerToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="Margin" Value="2 0 0 0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="ViewerToolIcon" TargetType="Path">
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="Fill" Value="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" />
+        </Style>
+
+        <ContextMenu x:Key="CellMenu">
+            <MenuItem x:Name="GoToItem" Header="Go To" Click="OnGoToClick" />
+            <MenuItem x:Name="DetailsItem" Header="Show Details" Click="OnDetailsClick" />
+            <MenuItem x:Name="PreviewItem" Header="Preview" Click="OnPreviewClick" />
+            <Separator x:Name="CopySeparator" />
+            <MenuItem Header="Copy" InputGestureText="Ctrl+C" Click="OnCopyClick" />
+            <MenuItem x:Name="CopyRowItem" Header="Copy Row as CSV" Click="OnCopyRowClick" />
+        </ContextMenu>
+
+        <DataTemplate DataType="{x:Type viewerModels:TableDetailsPage}">
+            <viewers:TableGrid Table="{Binding Table}" ItemsSource="{Binding Table.Rows}" ContextMenu="{StaticResource CellMenu}"
+                               Loaded="OnPopupGridLoaded" />
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type viewerModels:TablePreviewPage}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Bottom" Margin="8 4" TextElement.FontSize="11"
+                           TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
+                           Visibility="{Binding Info, Converter={x:Static converters:StringToVisibilityConverter.Instance}, FallbackValue=Collapsed}">
+                    <TextBlock DockPanel.Dock="Right" Text="Wheel: zoom · Drag: move · Double-click: fit"
+                               Visibility="{Binding IsSound, Converter={x:Static converters:InvertBoolToVisibilityConverter.Instance}}" />
+                    <TextBlock Text="{Binding Info}" />
+                </DockPanel>
+                <Grid MinHeight="60">
+                    <TextBlock Margin="12" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="11" Text="{Binding Status}" />
+                    <viewers:ZoomableImage Source="{Binding Image}" Margin="4" />
+                    <Button HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14 5" Content="Play in Audio Player" Click="OnPlayClick"
+                            ToolTip="Adds the sound to FModel's audio player and plays it"
+                            Visibility="{Binding IsSound, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </Grid>
+            </DockPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <DockPanel Background="{DynamicResource {x:Static adonisUi:Brushes.Layer0BackgroundBrush}}">
+        <Border DockPanel.Dock="Top" Padding="8 3 6 3" BorderThickness="0 0 0 1"
+                Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}"
+                BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.Layer1BorderBrush}}"
+                TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Margin="8 0 10 0" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}"
+                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                    <Button Style="{StaticResource ViewerToolButton}" ToolTip="Open in Separate Tab"
+                            Command="{Binding Owner.TabCommand}" CommandParameter="Viewer_OpenInNewTab"
+                            Visibility="{Binding Owner.IsViewerOnly, Converter={x:Static converters:InvertBoolToVisibilityConverter.Instance}, FallbackValue=Collapsed}">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19C3,20.1 3.89,21 5,21H19C20.1,21 21,20.1 21,19V12H19V19M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3H14Z" />
+                    </Button>
+                    <Button Style="{StaticResource ViewerToolButton}" ToolTip="Close Viewer"
+                            Command="{Binding Owner.TabCommand}" CommandParameter="Viewer_Close">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource CloseIcon}" />
+                    </Button>
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 6 0" Text="{Binding Table.Name, Mode=OneWay}" />
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Text="{Binding Table.Description, Mode=OneWay}"
+                           Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                <TextBox x:Name="FilterBox" DockPanel.Dock="Left" Width="200" Height="22" Padding="4 1" FontSize="11" VerticalContentAlignment="Center"
+                         Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnFilterKeyDown"
+                         adonisExtensions:WatermarkExtension.Watermark="Filter rows..."
+                         ToolTip="Shows only rows whose name or any cell contains this text (Ctrl+F)" />
+                <TextBlock VerticalAlignment="Center" FontSize="11" Margin="12 0 0 0" Text="{Binding Message}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <Grid x:Name="Area">
+            <viewers:TableGrid x:Name="MainGrid" Table="{Binding Table, Mode=OneWay}" ItemsSource="{Binding Rows}" ContextMenu="{StaticResource CellMenu}"
+                               CellClicked="OnCellClicked" HeaderClicked="OnHeaderClicked" ContextMenuOpening="OnMenuOpening" />
+
+            <Border x:Name="PopupBorder" DataContext="{Binding Popup}" Margin="16 34 24 24" VerticalAlignment="Top" HorizontalAlignment="Right"
+                    MaxHeight="460" BorderThickness="1" CornerRadius="3"
+                    Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}"
+                    BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.AccentBrush}}"
+                    TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}"
+                    Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibilityConverter}}">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="4 3">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource ViewerToolButton}" ToolTip="Close (Esc)" Click="OnPopupCloseClick">
+                            <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource CloseIcon}" />
+                        </Button>
+                        <Button DockPanel.Dock="Left" Style="{StaticResource ViewerToolButton}" Margin="0 0 4 0" ToolTip="Back (Backspace)" Click="OnPopupBackClick"
+                                Visibility="{Binding CanGoBack, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Path Style="{StaticResource ViewerToolIcon}" Data="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" />
+                        </Button>
+                        <ItemsControl ItemsSource="{Binding Pages}" VerticalAlignment="Center" Margin="4 0 0 0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="Crumb" Text="{Binding Title}" FontSize="11" Cursor="Hand" MouseLeftButtonUp="OnCrumbClick"
+                                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.AccentHighlightBrush}}" />
+                                        <TextBlock x:Name="Arrow" Text="  ›  " FontSize="11" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                            <Setter TargetName="Arrow" Property="Visibility" Value="Collapsed" />
+                                            <Setter TargetName="Crumb" Property="FontWeight" Value="SemiBold" />
+                                            <Setter TargetName="Crumb" Property="Cursor" Value="Arrow" />
+                                            <Setter TargetName="Crumb" Property="Foreground" Value="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    <ContentPresenter Content="{Binding Page}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>
