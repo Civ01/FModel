@@ -1767,6 +1767,14 @@ public class CUE4ParseViewModel : ViewModel
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new BlueprintGraphViewerViewModel(entry)));
     }
 
+    /// <summary>Opens <paramref name="entry"/> in a new tab and shows a picture of its widgets under the JSON.</summary>
+    public void ShowWidgetPreview(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new WidgetViewerViewModel(entry)));
+    }
+
     public bool Decompile(GameFile entry, bool AddTab = true)
     {
         if (TabControl.CanAddTabs && AddTab)

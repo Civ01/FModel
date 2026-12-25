@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Builds FModel.Tests and runs the Blueprint and table checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
-#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), then The Isle
+# Builds FModel.Tests and runs the Blueprint, table and widget checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
+#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), widgets, then The Isle
 #   tools/dev-env/bp-tests.sh samples            # only the samples
+#   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of two games
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
 SAMPLES=${SAMPLES:-/home/claude/samples/v10}
+WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/client/TheIsle_Client.jmap}
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
@@ -25,6 +27,16 @@ samples() {
     [[ $v == 5.8 ]] && continue # no tables in this one
     BPSAMPLES=$SAMPLES BPSAMPLES_VERSION=$v BPSAMPLES_JMAP=$(sample_jmap "$v") run TableSampleTests |
       sed 's/.*\[OUTPUT\] /   /' | grep -E 'nested tables|TOTAL|\[FAIL\]|Exception' | sed 's/   TOTAL/== tables '"$v"'/'
+  done
+}
+
+widgets() {
+  local games=("$WIDGETS/Sandfox-WindowsNoEditor/Paks|$(sample_jmap 4.27)|GAME_UE4_27" "$WIDGETS/WildOmission/Paks|$WIDGETS/WildOmission/Wild.jmap|GAME_UE5_3")
+  local paks jmap game
+  for entry in "${games[@]}"; do
+    IFS='|' read -r paks jmap game <<< "$entry"
+    echo "== widgets $game: $paks"
+    WIDGETS_PAKS=$paks WIDGETS_JMAP=$jmap WIDGETS_GAME=$game run WidgetSampleTests | sed 's/.*\[OUTPUT\] /   /' | grep -E 'drawn|missing|^     |FAILED|\[FAIL\]|Exception' || true
   done
 }
 
@@ -54,5 +66,6 @@ case ${1:-all} in
   samples) samples ;;
   game) game ;;
   dump) dump "$2" "$3" "$4" ;;
-  *) samples; game ;;
+  widgets) widgets ;;
+  *) samples; widgets; game ;;
 esac

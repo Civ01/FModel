@@ -83,6 +83,16 @@ public partial class SearchView
         MainWindow.Instance.Activate();
     }
 
+    private async void OnShowWidgetPreview(object sender, RoutedEventArgs e)
+    {
+        if (CurrentListView?.SelectedItem is not GameFile entry)
+            return;
+
+        WindowState = WindowState.Minimized;
+        await _threadWorkerView.Begin(cancellationToken => _applicationView.CUE4Parse.ShowWidgetPreview(cancellationToken, entry));
+        MainWindow.Instance.Activate();
+    }
+
     private async void OnShowRefGraph(object sender, RoutedEventArgs e)
     {
         if (CurrentListView?.SelectedItem is not GameFile entry)

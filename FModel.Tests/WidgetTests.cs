@@ -1,0 +1,211 @@
+using System;
+using System.Text;
+using FModel.Viewers.Core;
+using FModel.Viewers.Widgets;
+using SkiaSharp;
+using Xunit;
+
+namespace FModel.Tests;
+
+/// <summary>Layout, defaults and hover of the widget preview with hand-made widgets; the rules are Slate's.</summary>
+public class WidgetTests
+{
+    /// <summary>Properties as they'd come out of a .jmap.</summary>
+    private static WidgetProps Props(string json)
+    {
+        const string before = """{"names":["x"],"objects":{"/Script/A.B":{"Content":1},"/Script/UMG.Default__Test":{"class":"Test","property_values":{""";
+        return new WidgetDefaults(Encoding.UTF8.GetBytes($"{before}{(string.IsNullOrWhiteSpace(json) ? "" : json + ",")}\"RenderTransformPivot\":{{\"X\":0.5,\"Y\":0.5}}}}}}}}}}")).Get("test");
+    }
+
+    private static WidgetNode Node(string kind, string props = "", params (string Slot, WidgetNode Child)[] children)
+    {
+        var node = new WidgetNode { Name = kind, ClassName = kind, Kind = kind, Props = Props(props) };
+        foreach (var (slot, child) in children)
+        {
+            child.Parent = node;
+            child.Slot = Props(slot);
+            child.SlotClass = kind + "Slot";
+            node.Children.Add(child);
+        }
+        return node;
+    }
+
+    private static WidgetNode Box(float width, float height, string props = "") =>
+        Node("Spacer", $$""" "Size":{"X":{{width}},"Y":{{height}}}{{(props == "" ? "" : "," + props)}}""");
+
+    private static void Layout(WidgetNode root, SKSize? screen = null, bool showHidden = false) => new WidgetLayout(new WidgetResources(null, null), showHidden).Run(root, screen);
+
+    private static SKRect Rect(WidgetNode node) => node.Matrix.MapRect(SKRect.Create(node.Size));
+
+    private static string Canvas(float minX, float minY, float maxX, float maxY, float left, float top, float right, float bottom, float alignX = 0, float alignY = 0, string more = "") =>
+        "\"LayoutData\":{" + $"\"Anchors\":{{\"Minimum\":{Point(minX, minY)},\"Maximum\":{Point(maxX, maxY)}}},\"Alignment\":{Point(alignX, alignY)}," +
+        $"\"Offsets\":{{\"Left\":{left},\"Top\":{top},\"Right\":{right},\"Bottom\":{bottom}}}}}{more}";
+
+    private static string Point(float x, float y) => FormattableString.Invariant($"{{\"X\":{x},\"Y\":{y}}}");
+
+    [Fact]
+    public void Canvas_PlacesByAnchorOffsetAndAlignment()
+    {
+        var (centered, stretched, corner) = (Box(1, 1), Box(1, 1), Box(30, 10));
+        Layout(Node("CanvasPanel", "", (Canvas(.5f, .5f, .5f, .5f, 10, 0, 200, 100, .5f, .5f), centered), (Canvas(0, 0, 1, 0, 5, 6, 7, 40), stretched),
+            (Canvas(1, 1, 1, 1, -4, -2, 0, 0, 1, 1, """,  "bAutoSize":true"""), corner)), new SKSize(1000, 500));
+
+        Assert.Equal(new SKRect(410, 200, 610, 300), Rect(centered));
+        Assert.Equal(new SKRect(5, 6, 993, 46), Rect(stretched));
+        Assert.Equal(new SKRect(966, 488, 996, 498), Rect(corner)); // the size it asks for
+    }
+
+    [Fact]
+    public void Box_SharesWhatIsLeft_AndAlignsInItsCell()
+    {
+        var (first, one, three) = (Box(100, 20), Box(5, 5), Box(5, 5));
+        Layout(Node("HorizontalBox", "",
+            (""" "Padding":{"Left":10,"Top":0,"Right":10,"Bottom":0},"VerticalAlignment":"EVerticalAlignment::VAlign_Center" """, first),
+            (""" "Size":{"SizeRule":"ESlateSizeRule::Fill","Value":1} """, one),
+            (""" "Size":{"SizeRule":"ESlateSizeRule::Fill","Value":3},"HorizontalAlignment":"HAlign_Right","VerticalAlignment":"VAlign_Bottom" """, three)), new SKSize(520, 60));
+
+        Assert.Equal(new SKRect(10, 20, 110, 40), Rect(first));
+        Assert.Equal(new SKRect(120, 0, 220, 60), Rect(one));
+        Assert.Equal(new SKRect(515, 55, 520, 60), Rect(three));
+    }
+
+    [Fact]
+    public void Grid_SizesColumnsByTheirWidest_AndFillsTheRest()
+    {
+        var (a, b, c) = (Box(50, 10), Box(80, 10), Box(20, 30));
+        Layout(Node("GridPanel", """ "ColumnFill":[0,1] """, (""" "Row":0,"Column":0 """, a), (""" "Row":1,"Column":0 """, b), (""" "Row":1,"Column":1 """, c)), new SKSize(300, 100));
+        Assert.Equal(new SKRect(0, 0, 80, 10), Rect(a));
+        Assert.Equal(new SKRect(0, 10, 80, 40), Rect(b));
+        Assert.Equal(new SKRect(80, 10, 300, 40), Rect(c));
+    }
+
+    [Fact]
+    public void ScaleBox_KeepsProportions()
+    {
+        var child = Box(100, 50);
+        Layout(Node("ScaleBox", """ "Stretch":"EStretch::ScaleToFit" """, (""" "HorizontalAlignment":"HAlign_Center","VerticalAlignment":"VAlign_Center" """, child)), new SKSize(400, 400));
+        Assert.Equal(new SKRect(0, 100, 400, 300), Rect(child));
+    }
+
+    [Fact]
+    public void SizeBox_OverridesTheContentsSize()
+    {
+        var root = Node("SizeBox", """ "bOverride_WidthOverride":1,"WidthOverride":64,"HeightOverride":99 """, ("", Box(10, 20)));
+        Layout(root);
+        Assert.Equal(new SKSize(64, 20), root.Size); // the height isn't switched on
+    }
+
+    [Theory]
+    [InlineData("Collapsed", false, 10)] // gives up its space
+    [InlineData("Hidden", false, 40)] // keeps it
+    [InlineData("Collapsed", true, 40)]
+    public void InvisibleWidgets(string visibility, bool showHidden, float height)
+    {
+        var root = Node("VerticalBox", "", ("", Box(5, 10)), ("", Box(5, 30, $"\"Visibility\":\"ESlateVisibility::{visibility}\"")));
+        Layout(root, null, showHidden);
+        Assert.Equal(height, root.Size.Height);
+        Assert.Equal(!showHidden, new WidgetLayout(null, showHidden).Hidden(root.Children[1]));
+    }
+
+    [Fact]
+    public void RenderTransform_TurnsAroundThePivot()
+    {
+        var child = Box(100, 20, """ "RenderTransform":{"Translation":{"X":5,"Y":0},"Scale":{"X":1,"Y":1},"Shear":{"X":0,"Y":0},"Angle":90} """);
+        Layout(Node("Overlay", "", ("", child)), new SKSize(100, 20));
+        var rect = Rect(child);
+        Assert.Equal((45, -40, 20, 100), (MathF.Round(rect.Left), MathF.Round(rect.Top), MathF.Round(rect.Width), MathF.Round(rect.Height)));
+    }
+
+    [Fact]
+    public void Text_WrapsAtTheWidthItGets()
+    {
+        var text = Node("TextBlock", """ "Text":"several words that do not fit into one line","AutoWrapText":true,"Font":{"Size":12} """);
+        Layout(Node("VerticalBox", "", ("", text)), new SKSize(90, 500));
+        var single = Node("TextBlock", """ "Text":"several words that do not fit into one line","Font":{"Size":12} """);
+        Layout(single);
+        Assert.True(text.Size.Height >= single.Size.Height * 3);
+        Assert.True(single.Size.Width > 90);
+    }
+
+    [Fact]
+    public void Defaults_AreMergedMemberByMember()
+    {
+        var merged = Props(""" "Style":{"Normal":{"DrawAs":"Box","Margin":4},"Size":1},"Text":"a" """).With(Props(""" "style":{"Normal":{"Margin":9}} """));
+        Assert.Equal("Box", merged.Struct("Style").Struct("Normal").Enum("DrawAs"));
+        Assert.Equal(9, merged.Struct("Style").Struct("Normal").Number("Margin"));
+        Assert.Equal(1, merged.Struct("Style").Number("Size"));
+        Assert.Equal("a", merged.Text("Text"));
+    }
+
+    [Theory]
+    [InlineData(1080, 2)]
+    [InlineData(1500, 2)] // constant until the next key
+    [InlineData(2160, 4)]
+    [InlineData(100, 1)]
+    [InlineData(9000, 4)]
+    public void UiScale_ComesFromTheLastCurve(float pixels, float expected)
+    {
+        const string ini = """
+            [/Script/Engine.UserInterfaceSettings]
+            UIScaleCurve=(EditorCurveData=(Keys=),ExternalCurve=None)
+            ApplicationScale=1.000000
+            UIScaleCurve=(EditorCurveData=(Keys=((Time=480.0,Value=1.0),(InterpMode=RCIM_Constant,Time=1080.000000,Value=2.000000),(Time=2160.0,Value=4.0))),ExternalCurve=None)
+            """;
+        Assert.Equal(expected, WidgetPreview.UiScale(ini, pixels));
+        Assert.Equal(1, WidgetPreview.UiScale("[Other]", pixels));
+    }
+
+    [Fact]
+    public void UiScale_BetweenKeys_IsInterpolated() =>
+        Assert.Equal(0.75f, WidgetPreview.UiScale("UIScaleCurve=(EditorCurveData=(Keys=((Time=0,Value=0.5),(Time=1000,Value=1.0))))", 500));
+
+    [Fact]
+    public void NeedsScreen_OnlyIfSomethingRefersToItsSize()
+    {
+        bool Needs(string slot) => WidgetPreview.NeedsScreen(Node("UserWidget", "", ("", Node("CanvasPanel", "", (slot, Box(1, 1))))));
+        Assert.True(Needs(Canvas(0, 0, 1, 1, 0, 0, 0, 0)));
+        Assert.True(Needs(Canvas(1, 1, 1, 1, -10, 0, 5, 5)));
+        Assert.False(Needs(Canvas(.5f, .5f, .5f, .5f, 0, 0, 320, 32, .5f, .5f))); // a button
+        Assert.False(Needs(Canvas(0, 0, 0, 0, 10, 10, 5, 5)));
+        Assert.False(WidgetPreview.NeedsScreen(Node("UserWidget", "", ("", Node("Overlay")))));
+    }
+
+    [Fact]
+    public void HoverText_DescribesTheSlot()
+    {
+        var root = Node("CanvasPanel", "", (Canvas(0, 0, 1, 0, 5, 6, 7, 40, more: ""","ZOrder":3"""), Box(1, 1)));
+        Assert.Equal("CanvasPanel: anchors (0, 0) – (1, 0) · left 5 · Y 6 · right 7 · height 40 · Z 3", WidgetDescription.Slot(root.Children[0]));
+        root = Node("VerticalBox", "", (""" "Size":{"SizeRule":"Fill","Value":2},"HorizontalAlignment":"HAlign_Center","VerticalAlignment":"VAlign_Fill","Padding":{"Left":4,"Top":4,"Right":4,"Bottom":4} """, Box(1, 1)));
+        Assert.Equal("VerticalBox: fill 2 · align center / fill · padding 4", WidgetDescription.Slot(root.Children[0]));
+    }
+
+    [Fact]
+    public void Painter_DrawsBrushesTintsAndOpacity()
+    {
+        var root = Node("Border", """ "Background":{"DrawAs":"Image","TintColor":{"SpecifiedColor":{"R":1,"G":0,"B":0,"A":1}}},"BrushColor":{"R":1,"G":1,"B":1,"A":1},"RenderOpacity":0.5 """);
+        var resources = new WidgetResources(null, null);
+        var layout = new WidgetLayout(resources, false);
+        layout.Run(root, new SKSize(10, 10));
+        using var bitmap = new SKBitmap(20, 20);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.Black);
+        new WidgetPainter(resources, layout).Draw(canvas, root);
+        var pixel = bitmap.GetPixel(5, 5);
+        Assert.InRange(pixel.Red, 126, 129);
+        Assert.Equal(0, pixel.Green);
+        Assert.Equal(SKColors.Black, bitmap.GetPixel(15, 5));
+    }
+
+    [Fact]
+    public void ResizedView_FitsAgain_OnlyUntilTheUserMovesIt()
+    {
+        var view = new ViewTransform { Plot = SKRect.Create(100, 100) };
+        view.Fit(new WorldBounds(0, 0, 10, 10), true);
+        Assert.True(view.FollowsFit);
+        view.PanByScreen(1, 0);
+        Assert.False(view.FollowsFit);
+        view.Fit(new WorldBounds(0, 0, 10, 10), true);
+        view.ZoomAt(5, 5, 2, 2, 0.1, 10);
+        Assert.False(view.FollowsFit);
+    }
+}

@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-25. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-26. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -12,15 +12,17 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | BP graph: search | Done 2026-12-25 (§5.6) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
 | Struct and enum layout | Done 2026-12-25, waiting for user feedback (§10) |
+| Widget Blueprint preview | First version 2026-12-26: layout, images, text; waiting for user feedback (§11) |
 
 ## 1. Scope
 
-Five read-only viewers inside FModel:
+Six read-only viewers inside FModel:
 1. **Curve viewer** for `UCurveFloat`, `UCurveVector`, `UCurveLinearColor`.
 2. **Ref-graph**: right-click "Show Ref-Graph", next to the existing "Find References".
 3. **BP graph**: right-click "Show Blueprint Graph", decompiled with UEBlueprintGraphViewer's core.
 4. **Table viewer** for string tables and data tables, also composite ones (§9).
 5. **Layout** of Blueprint structs and enums (§10).
+6. **Widget preview**: right-click "Show Widget Preview", a picture of a widget Blueprint (§11).
 
 Out of scope: `UCurveTable` and `FRichCurve` properties in other assets; ref-graph of native `/Script` imports, soft
 references and pak/loose packages (revisit once their cost is measured); macro drill-in and bytecode
@@ -45,11 +47,12 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
   `ViewerTheme`, `SceneImageExporter`, `Typefaces`, and the scene interfaces `IViewerScene`, `IInteractiveScene` (clickable
   items), `ISelectableScene` (Ctrl selection), `IDraggableScene` (movable items).
 - **`SkiaCanvasView`** hosts a scene: wheel zooms, left/middle/right-drag pans, F or double-click on empty space fits,
-  right-click without dragging opens the menu. Redraws on demand only. Logs frames ≥100 ms (at most every 5 s).
+  right-click without dragging opens the menu. A resized view fits again until the user pans or zooms. Redraws on demand only. Logs frames ≥100 ms (at most every 5 s).
 - **Split view:** a viewer opens under the asset's JSON in the same tab (`ViewerSplitPanel`); the splitter position is one
   shared user setting (`ViewerPaneHeight`). "Open in Separate Tab" and close (×) in the toolbar.
 - **View models** (`FModel/ViewModels/Viewers`) own the camera, so it survives moving to another tab. Heavy work runs off
   the UI thread, which only swaps in the finished scene.
+- **`ViewerViewModel.Release`** is called when a tab closes or its viewer is replaced, for viewers that hold images. A closed viewer the tab can bring back keeps them.
 - **PNG export:** viewport or whole content at 2× resolution, saved with FModel's usual path rules. No hover cards in exports.
 - `FModel.Tests` (xunit v3, not in `FModel.slnx`) covers all viewers headlessly; what each test covers and how to run them: `ENVIRONMENT.md` §4. CI: `.github/workflows/fork-build.yml`.
 
@@ -233,6 +236,8 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-25: Table viewer (user): right-click is the menu only; left click copies the cell; no free-form text selection, for performance; whole row
   as the editor's CSV; popup first, a side panel only if it turns out badly; internal names of Blueprint enum entries on hover.
 - 2026-12-25: Struct/enum layout as an overlay in the bottom right corner of the JSON, not a split view; one shared view for both (user).
+- 2026-12-26: Widget preview (user asked for a rough one, with the packed Slate images or ImGui). Slate's layout rules and Skia, not ImGui: ImGui has none of
+  Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -249,6 +254,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first.
+- **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
 - Macro drill-in, a wider layout for big event graphs.
 
 ## 9. String table and data table viewer
@@ -295,3 +301,40 @@ viewer's popup (§9) by itself: same cells, copy, menu, back arrow. × or Esc cl
 - **Types that are Blueprint structs or enums** have the cyan bar: their layout opens in the same overlay and is only loaded then. Go To opens the asset.
 - C++ structs and enums aren't assets, so there's nothing to open for them.
 - Code: `TypeLayout` (makes the `TableModel`), `TypeLayoutViewModel`; `ViewerViewModel.IsOverlay` makes `ViewerSplitPanel` lay a viewer over the document.
+
+## 11. Widget Blueprint preview
+"Show Widget Preview" (explorer, search, tab menu) shows a widget Blueprint under its JSON the way the game first lays it out, on a 1920 × 1080 screen. In the
+explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings file, like the BP graph.
+
+### What it does
+- **Properties:** cooked widgets store only what differs from the engine's defaults, and those are in the jmap (`UMG.Default__Button` …). Order: engine default,
+  each Blueprint class on the way down, the widget's own; structs merge member by member.
+- **Layout** follows `ComputeDesiredSize` / `OnArrangeChildren` of Slate: canvas, boxes, overlay, grids, wrap, scroll, size, scale and switcher panels, render transforms,
+  the project's UI scale curve (`DefaultEngine.ini`). Nested widget Blueprints and named slots are filled in.
+- **Drawing:** brushes (image, 9-slice box, border, rounded box, tiling, tint), textures, sprites, the engine's own packed images (`Engine/Content/Slate`, png and svg),
+  the game's fonts with outline and shadow, wrapping, rich text styles, progress bars, sliders, check boxes. A material shows its main texture and color only.
+- **Hover:** name, class, which nested Blueprint it's in, slot settings, size, text, font, image, and why something looks different from the game.
+- **Double-click** on a nested widget Blueprint opens it with its own preview; the menu has Go To for each Blueprint around the widget and its image, copy of name, class and text.
+- **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script shows later); Full screen, on by itself if the root canvas depends on its size, else the
+  widget has the size it asks for. Export as PNG at real size with a transparent background.
+- Errors and missing files show in a banner. Loading runs on its own thread with a large stack and a 60 s limit (`BlueprintDecompiler.Isolated`).
+
+### What can't match
+Scripts and C++ don't run, so these are missing or show their placeholder: lists and inventories filled at runtime, texts set by code, key icons by input device, selected and
+hovered looks, materials' effects, the game behind the UI. Widgets drawn by the game's own C++ code get a dashed box with their class name.
+Guesses, each said on hover: a nested Blueprint's own "…Text" property goes into its placeholder text; of several texts on top of each other only the topmost shows.
+
+### Results (2026-12-26)
+Compared by eye with the user's game screenshots. Everything not listed under "What can't match" sits where it does in the game.
+
+| Game | Widget Blueprints | Failed | Not shown | Slowest |
+|---|---|---|---|---|
+| The Siege and the Sandfox (4.27) | 87 (5,170 widgets) | 0 | 0 | 0.6 s, frame 56 ms |
+| Wild Omission (5.3) | 61 (4,706 widgets) | 0 | 1 (map drawn at runtime) | 0.3 s, frame 6 ms |
+
+Known difference: Sandfox's navigation map is yellow/green instead of its region colors, which a script gives the material.
+Memory: replacing the preview of that map ten times stays level.
+
+### Code
+`FModel/Viewers/Widgets`: `WidgetDefaults` (jmap) → `WidgetTreeLoader` (tree of `WidgetNode`) → `WidgetLayout` → `WidgetPainter`, with images and fonts from `WidgetResources`;
+`WidgetPreview` ties them together, `WidgetScene` shows a recording of the result (`SKPicture`), `WidgetDescription` writes the hover text.

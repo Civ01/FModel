@@ -118,9 +118,11 @@ public class SkiaCanvasView : SKElement
         var size = ViewportSize;
         var view = View;
         view.FlipY = Scene.FlipY;
-        view.Plot = Scene.GetPlotRect(size);
+        var plot = Scene.GetPlotRect(size);
+        var resized = plot.Size != view.Plot.Size;
+        view.Plot = plot;
 
-        if ((_fitRequested || !view.HasBeenFitted) && Scene.GetContentBounds() is { } bounds)
+        if ((_fitRequested || !view.HasBeenFitted || resized && view.FollowsFit) && Scene.GetContentBounds() is { } bounds)
         {
             view.Fit(bounds, Scene.UniformScale, Scene.MaxScale);
             _fitRequested = false;

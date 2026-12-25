@@ -64,6 +64,9 @@ public sealed class ViewTransform
 
     public bool HasBeenFitted { get; private set; }
 
+    /// <summary>Not panned or zoomed since the last fit: a resized view should fit again.</summary>
+    public bool FollowsFit { get; private set; }
+
     public float ToScreenX(double wx) => (float) (Plot.Left + (wx - OriginX) * ScaleX);
     public float ToScreenY(double wy) => FlipY
         ? (float) (Plot.Bottom - (wy - OriginY) * ScaleY)
@@ -83,6 +86,7 @@ public sealed class ViewTransform
     /// <summary>Moves the view by a screen-space delta (content follows the pointer).</summary>
     public void PanByScreen(double dx, double dy)
     {
+        FollowsFit = false;
         OriginX -= dx / ScaleX;
         OriginY += FlipY ? dy / ScaleY : -dy / ScaleY;
     }
@@ -93,6 +97,7 @@ public sealed class ViewTransform
     /// </summary>
     public void ZoomAt(double sx, double sy, double factorX, double factorY, double minZoom, double maxZoom, double maxScale = double.PositiveInfinity)
     {
+        FollowsFit = false;
         var wx = ToWorldX(sx);
         var wy = ToWorldY(sy);
 
@@ -125,7 +130,7 @@ public sealed class ViewTransform
         var cy = (bounds.MinY + bounds.MaxY) * 0.5;
         OriginX = cx - plotW * 0.5 / ScaleX;
         OriginY = cy - plotH * 0.5 / ScaleY;
-        HasBeenFitted = true;
+        HasBeenFitted = FollowsFit = true;
     }
 
     /// <summary>
@@ -134,6 +139,7 @@ public sealed class ViewTransform
     /// </summary>
     public void Focus(WorldBounds target, double minScale)
     {
+        FollowsFit = false;
         ScaleX = ScaleY = Math.Max(ScaleX, minScale);
         var (width, height) = (Plot.Width / ScaleX, Plot.Height / ScaleY);
         OriginX = target.Width > width ? target.MinX : target.MinX + (target.Width - width) / 2;

@@ -33,6 +33,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         References,
         RefGraph,
         BlueprintGraph,
+        WidgetPreview,
         Decompile,
     }
 
@@ -65,6 +66,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
             "Assets_Show_References" => (EAction.Show, EShowAssetType.References, EBulkType.None),
             "Assets_Show_RefGraph" => (EAction.Show, EShowAssetType.RefGraph, EBulkType.None),
             "Assets_Show_BlueprintGraph" => (EAction.Show, EShowAssetType.BlueprintGraph, EBulkType.None),
+            "Assets_Show_WidgetPreview" => (EAction.Show, EShowAssetType.WidgetPreview, EBulkType.None),
             "Assets_Decompile" => (EAction.Show, EShowAssetType.Decompile, EBulkType.Code),
 
             "Save_Data" => (EAction.Export, EShowAssetType.None, EBulkType.Raw),
@@ -86,7 +88,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
         {
             if (action is EAction.Show)
             {
-                if (showtype is EShowAssetType.References or EShowAssetType.RefGraph or EShowAssetType.BlueprintGraph)
+                if (showtype is EShowAssetType.References or EShowAssetType.RefGraph or EShowAssetType.BlueprintGraph or EShowAssetType.WidgetPreview)
                     assets = [assets.FirstOrDefault()];
 
                 Action<GameFile> entryAction = showtype switch
@@ -97,6 +99,7 @@ public class RightClickMenuCommand : ViewModelCommand<ApplicationViewModel>
                     EShowAssetType.References => entry => contextViewModel.CUE4Parse.FindReferences(entry),
                     EShowAssetType.RefGraph => entry => contextViewModel.CUE4Parse.ShowRefGraph(cancellationToken, entry),
                     EShowAssetType.BlueprintGraph => entry => contextViewModel.CUE4Parse.ShowBlueprintGraph(cancellationToken, entry),
+                    EShowAssetType.WidgetPreview => entry => contextViewModel.CUE4Parse.ShowWidgetPreview(cancellationToken, entry),
                     _ => throw new ArgumentOutOfRangeException("Unsupported asset action type."),
                 };
 

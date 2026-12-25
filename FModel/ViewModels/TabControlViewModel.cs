@@ -373,8 +373,7 @@ public class TabItem : ViewModel
         ScrollTrigger = null;
         Application.Current.Dispatcher.Invoke(() =>
         {
-            SetClosedViewer(null);
-            Viewer = null;
+            ReleaseViewers();
             IsViewerOnly = false;
             _images.Clear();
             SelectedImage = null;
@@ -475,9 +474,19 @@ public class TabItem : ViewModel
         Application.Current.Dispatcher.Invoke(() =>
         {
             if (viewer != null) viewer.Owner = this;
-            SetClosedViewer(null);
+            ReleaseViewers();
             Viewer = viewer;
         });
+    }
+
+    /// <summary>Removes the tab's viewer and the closed one, and frees what they hold.</summary>
+    public void ReleaseViewers()
+    {
+        var (viewer, closed) = (Viewer, _closedViewer);
+        SetClosedViewer(null);
+        Viewer = null;
+        viewer?.Release();
+        if (closed != viewer) closed?.Release();
     }
 
     /// <summary>Hides the viewer; it can be shown again with <see cref="ReopenViewer"/>.</summary>
@@ -699,6 +708,7 @@ public class TabControlViewModel : ViewModel
             }
 
             _tabItems.Remove(tabToDelete);
+            tabToDelete?.ReleaseViewers();
             OnTabRemove?.Invoke(this, new TabEventArgs(tabToDelete));
         });
     }
@@ -732,6 +742,7 @@ public class TabControlViewModel : ViewModel
             foreach (var t in _tabItems.Where(t => t != tab).ToList())
             {
                 _tabItems.Remove(t);
+                t.ReleaseViewers();
             }
         });
     }
@@ -741,7 +752,9 @@ public class TabControlViewModel : ViewModel
         Application.Current.Dispatcher.Invoke(() =>
         {
             SelectedTab = null;
+            var tabs = _tabItems.ToList();
             _tabItems.Clear();
+            foreach (var tab in tabs) tab.ReleaseViewers();
         });
     }
 }

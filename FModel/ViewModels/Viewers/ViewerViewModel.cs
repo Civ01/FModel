@@ -19,6 +19,11 @@ public abstract class ViewerViewModel : ViewModel
 
     public ViewTransform View { get; } = new();
 
+    /// <summary>
+    /// Frees what the garbage collector wouldn't free soon (images). Called on the UI thread when no tab shows or keeps the viewer anymore.
+    /// </summary>
+    public virtual void Release() { }
+
     private TabItem _owner;
     /// <summary>Tab currently showing this viewer.</summary>
     public TabItem Owner
