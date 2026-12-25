@@ -23,7 +23,7 @@ public sealed class TableCellEventArgs(TableRow row, int column, bool onButton) 
 }
 
 /// <summary>
-/// Shows a <see cref="TableModel"/>. Only the rows and columns on screen have controls, which are reused while scrolling, and
+/// Shows a <see cref="TableModel"/>. Only the rows on screen have controls (in wide tables also only the columns), which are reused while scrolling, and
 /// a cell's text is made when it comes into view: size doesn't matter.
 /// </summary>
 public class TableGrid : DataGrid
@@ -36,6 +36,12 @@ public class TableGrid : DataGrid
         get => (TableModel) GetValue(TableProperty);
         set => SetValue(TableProperty, value);
     }
+
+    /// <summary>
+    /// Up to this many columns, the rows on screen have controls for all of them: scrolling sideways then only moves them, which
+    /// is some 20 times faster than making cells on the way. The price is paid once, on opening. Rows are always made on demand.
+    /// </summary>
+    private const int MaxLoadedColumns = 40;
 
     private TableCellEventArgs _pressed;
 
@@ -75,7 +81,7 @@ public class TableGrid : DataGrid
         if (Table == null) return;
         // String tables and the popup have one column besides the name: it takes the space that's left.
         var fill = Table.Columns.Count == 1;
-        EnableColumnVirtualization = !fill;
+        EnableColumnVirtualization = Table.Columns.Count > MaxLoadedColumns;
         Columns.Add(new TableColumn(-1, Table.NameHeader) { Width = Fit(Table.NameHeader, Table.Rows.Select(r => r.Name), 7, 300) });
         for (var i = 0; i < Table.Columns.Count; i++)
         {

@@ -270,7 +270,8 @@ lose their `_12_<guid>` suffix.
 - **Errors** show in the cell, popup or toolbar and go to the log. If the table can't be built at all, only the JSON shows.
 
 **Memory.** The table only points at the already parsed asset: a cell's text is made when it comes into view and not kept (huge structs: just the start).
-Only rows and columns on screen have controls. At most one previewed asset per table, dropped when its page closes. Checked 2026-12-25 under Wine: 80 table
+Only rows on screen have controls, for all columns up to 40 of them; in wider tables only for the columns on screen. (Measured
+2026-12-25, 27 columns, Wine: a sideways scroll step takes 1-2 ms instead of 17-37 ms, a vertical one 4-9 ms instead of 3-9 ms; opening costs about 0.3 s more there.) At most one previewed asset per table, dropped when its page closes. Checked 2026-12-25 under Wine: 80 table
 openings and 65 texture previews in a row, memory went up and back down each time.
 
 **Code:** `FModel/Viewers/Tables` (no WPF, tested): `TableFormat` (editor CSV text and cell text), `TableModel` (rows, columns, details, sort, filter).
