@@ -39,7 +39,7 @@ public static class AssetClassResolver
             var package = provider.LoadPackage(file);
             var mainIndex = package.GetExportIndex(file.NameWithoutExtension, StringComparison.OrdinalIgnoreCase);
             if (mainIndex < 0) mainIndex = package.GetExportIndex($"{file.NameWithoutExtension}_C", StringComparison.OrdinalIgnoreCase);
-            if (mainIndex < 0) mainIndex = 0;
+            if (mainIndex < 0) mainIndex = FirstTopLevel(package);
 
             var resolved = new FPackageIndex(package, mainIndex + 1).ResolvedObject;
             var className = resolved?.Class?.Name.Text;
@@ -56,6 +56,17 @@ public static class AssetClassResolver
 
         _cache[id] = result;
         return result;
+    }
+
+    /// <summary>
+    /// For assets whose file has another name: the first export that isn't inside another one. A static mesh's first export
+    /// can be its BodySetup, for example.
+    /// </summary>
+    private static int FirstTopLevel(IPackage package)
+    {
+        for (var i = 0; i < package.ExportMapLength; i++)
+            if (new FPackageIndex(package, i + 1).ResolvedObject?.Outer is null or ResolvedPackageObject) return i;
+        return 0;
     }
 
     private static void EnsureProvider(AbstractVfsFileProvider provider)

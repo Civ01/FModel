@@ -82,29 +82,43 @@
                     </Button>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Wraps to a second row in a narrow window; a label stays with its box. -->
+                <WrapPanel VerticalAlignment="Center">
                     <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 4 0" Text="Ref-graph:" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 14 0" Text="{Binding RootName}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
-                    <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Show"
-                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
-                    <ComboBox Width="110" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
-                              ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" />
-                    <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Depth"
-                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
-                    <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
-                              ItemsSource="{Binding Depths}" SelectedItem="{Binding Depth}" />
-                    <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Circular"
-                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
-                    <ComboBox Width="84" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
-                              SelectedValuePath="Tag" SelectedValue="{Binding CircularMode}"
-                              ToolTip="Outline nodes that are circular with the root, in any Show mode">
-                        <ComboBoxItem Content="None" Tag="{x:Static refGraph:CircularMode.None}" />
-                        <ComboBoxItem Content="Direct" Tag="{x:Static refGraph:CircularMode.Direct}"
-                                      ToolTip="The node imports the root and the root imports the node" />
-                        <ComboBoxItem Content="Full chain" Tag="{x:Static refGraph:CircularMode.FullChain}" IsEnabled="False"
-                                      ToolTip="Cycles through any number of packages (not available yet)" ToolTipService.ShowOnDisabled="True" />
-                    </ComboBox>
-                    <ToggleButton Height="22" Padding="6 0" Margin="0 0 12 0" FontSize="11" Cursor="Hand"
+                    <StackPanel Orientation="Horizontal" Margin="0 1">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Show"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="110" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                                  ItemsSource="{Binding Directions}" SelectedItem="{Binding Direction}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0 1">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Depth"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="48" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                                  ItemsSource="{Binding Depths}" SelectedItem="{Binding Depth}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0 1">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Circular"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="84" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                                  SelectedValuePath="Tag" SelectedValue="{Binding CircularMode}"
+                                  ToolTip="Outline nodes that are circular with the root, in any Show mode">
+                            <ComboBoxItem Content="None" Tag="{x:Static refGraph:CircularMode.None}" />
+                            <ComboBoxItem Content="Direct" Tag="{x:Static refGraph:CircularMode.Direct}"
+                                          ToolTip="The node imports the root and the root imports the node" />
+                            <ComboBoxItem Content="Full chain" Tag="{x:Static refGraph:CircularMode.FullChain}" IsEnabled="False"
+                                          ToolTip="Cycles through any number of packages (not available yet)" ToolTipService.ShowOnDisabled="True" />
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0 1">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Type"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="130" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                                  ItemsSource="{Binding Types}" SelectedItem="{Binding SelectedType}" DisplayMemberPath="Label"
+                                  ToolTip="Highlight assets of one class and dim all others. What leads to them from the root stays half visible." />
+                    </StackPanel>
+                    <ToggleButton Height="22" Padding="6 0" Margin="0 1 12 1" FontSize="11" Cursor="Hand"
                                   IsChecked="{Binding RadialLayout}" IsEnabled="{Binding CanUseRadialLayout}"
                                   ToolTip="Radial spread: rings around the root instead of columns on one side. Available when Show is Referencers or Dependencies."
                                   ToolTipService.ShowOnDisabled="True">
@@ -117,7 +131,7 @@
                     <CheckBox VerticalAlignment="Center" FontSize="11" Content="All edges" IsChecked="{Binding ShowAllEdges}"
                               ToolTip="Dense graph: by default only the edge that brought each node into the graph is drawn. Hovering a node always shows all of its edges."
                               Visibility="{Binding IsDense, Converter={StaticResource BoolToVisibilityConverter}}" />
-                </StackPanel>
+                </WrapPanel>
             </DockPanel>
         </Border>
 

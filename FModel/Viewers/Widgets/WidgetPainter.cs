@@ -21,12 +21,16 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
     /// <summary>Part of the screen from which a hidden widget counts as covering it.</summary>
     private const float Covering = 0.8f;
     private WidgetNode _root;
+    private bool _content; // something worth seeing is drawn already
 
     public void Draw(SKCanvas canvas, WidgetNode root)
     {
-        _root = root;
+        (_root, _content) = (root, false);
         Draw(canvas, root, new Look(White, White), canvas.TotalMatrix);
     }
+
+    /// <summary>With the hidden widgets, a fully transparent color counts as one a script or animation sets later.</summary>
+    private SKColorF Shown(SKColorF color) => layout.ShowHidden && color.Alpha <= 0 ? color.WithAlpha(1) : color;
 
     private bool Covers(WidgetNode node)
     {
@@ -39,11 +43,19 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         if (!node.Arranged || layout.Hidden(node)) return;
         var props = node.Props;
         var opacity = Math.Clamp(props.Number("RenderOpacity", 1), 0, 1);
-        if (opacity <= 0) return;
+        if (opacity <= 0)
+        {
+            // Waits for an animation to fade it in.
+            if (!layout.ShowHidden) return;
+            opacity = 1;
+            if (node != _root) look = look with { Hidden = true };
+        }
         if (opacity < 1) look = look.Tinted(new SKColorF(1, 1, 1, opacity));
         // If the whole Blueprint starts hidden, that says nothing about its parts.
         if (node != _root && WidgetLayout.HiddenByDefault(node)) look = look with { Hidden = true };
-        node.Faint = look.Hidden && node.Kind is ("Image" or "Border" or "Button" or "Widget") && Covers(node);
+        // Hidden, or on top of texts and controls: a fade or loading screen that goes away in the game. Not in a widget of its own size, which images often fill.
+        node.Faint = layout.AtScreen && (look.Hidden || layout.ShowHidden && _content) && node.Kind is ("Image" or "Border" or "Button" or "Widget") && Covers(node);
+        _content |= !node.Faint && node.Kind is ("TextBlock" or "RichTextBlock" or "Button" or "CheckBox" or "Slider" or "ProgressBar" or "EditableText" or "EditableTextBox");
         var own = node.Faint ? look.Tinted(new SKColorF(1, 1, 1, FaintOpacity)) : look; // not for what's inside
         resources.Widget = node.Name;
         var area = SKRect.Create(node.Size);
@@ -59,10 +71,10 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
                 break;
             case "Border":
                 Brush(canvas, props.Struct("Background"), area, own.Tinted(props.Color("BrushColor")));
-                look = look.Tinted(props.Color("ContentColorAndOpacity"));
+                look = look.Tinted(Shown(props.Color("ContentColorAndOpacity")));
                 break;
             case "UserWidget":
-                look = look.Tinted(props.Color("ColorAndOpacity")) with { Foreground = props.SlateColor("ForegroundColor", look.Foreground) };
+                look = look.Tinted(Shown(props.Color("ColorAndOpacity"))) with { Foreground = props.SlateColor("ForegroundColor", look.Foreground) };
                 break;
             case "Button":
             {
@@ -81,7 +93,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
             case "ProgressBar": ProgressBar(canvas, props, area, look); break;
             case "Slider": Slider(canvas, props, area, look); break;
             case "TextBlock":
-                Text(canvas, node, area, look.Tinted(White), props.SlateColor("ColorAndOpacity", look.Foreground), props);
+                Text(canvas, node, area, look.Tinted(White), Shown(props.SlateColor("ColorAndOpacity", look.Foreground)), props);
                 break;
             case "RichTextBlock":
             {

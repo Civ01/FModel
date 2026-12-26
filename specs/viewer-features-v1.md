@@ -87,6 +87,9 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 - **Radial** (toolbar and canvas menu): rings around the root. Only for a single direction; Both keeps columns.
 - **Circular** None / Direct / Full chain (disabled, §8). Direct outlines in red every node that imports the root and is
   imported by it, checked against the whole index. The status line counts them, including ones not drawn.
+- **Type** dropdown: the classes in the graph with their number (Texture2D (5)). Picking one dims all other nodes; what leads to the matches from the root (say, a
+  material on the way to a texture) stays half visible, with its edges. Nothing moves or disappears; hovering a node shows its neighbours as usual. The list fills
+  while classes are read; the choice stays through new depths, directions and roots, and isn't saved. Only finds what's within the depth.
 - **All edges**, shown above 1,500 edges: by default a dense graph draws only the edge that discovered each node; hovering
   always shows all of a node's edges.
 - Double-click opens the asset. Node menu: open, re-root, expand here, ref-graph in a new tab, Find References, copy
@@ -94,7 +97,8 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 
 ### Node colors
 Name-prefix guesses first (`T_`, `BP_`, …), then the real class from each package header in the background. Above 500
-uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 ms per read.
+uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 ms per read. The class is that of the export named like the file, else of the
+first export that isn't inside another one.
 
 ### Code
 - CUE4Parse `PackageRefIndex`: one pass over all mounted container headers, cached, rebuilt after mount/unmount. For a
@@ -238,6 +242,7 @@ uncached header reads: a log warning and a banner with Stop. Measured 0.6–2.7 
 - 2026-12-25: Struct/enum layout as an overlay in the bottom right corner of the JSON, not a split view; one shared view for both (user).
 - 2026-12-26: Widget preview (user asked for a rough one, with the packed Slate images or ImGui). Slate's layout rules and Skia, not ImGui: ImGui has none of
   Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
+- 2026-12-26: Ref-graph Type filter (user's proposal: hide or dim the rest). Dimmed, so that the way to a match stays readable; hiding with a new layout is an option.
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -315,8 +320,8 @@ explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings fil
   the game's fonts with outline and shadow, wrapping, rich text styles, progress bars, sliders, check boxes. A material shows its main texture and color only.
 - **Hover:** name, class, which nested Blueprint it's in, slot settings, size, text, font, image, and why something looks different from the game.
 - **Double-click** on a nested widget Blueprint opens it with its own preview; the menu has Go To for each Blueprint around the widget and its image, copy of name, class and text.
-- **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script shows later; one that covers the screen, like a fade or loading screen, is drawn at 25% so
-  the rest stays visible, and hover prefers what's under it); Full screen, on by itself if the root canvas depends on its size, else the
+- **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script or animation shows later, also fully transparent ones; on a full screen, one that covers everything or
+  lies over texts and controls, like a fade or loading screen, is drawn at 25% so the rest stays visible, and hover prefers what's under it); Full screen, on by itself if the root canvas depends on its size, else the
   widget has the size it asks for. Export as PNG at real size with a transparent background.
 - Errors and missing images or fonts show in a banner and in FModel's log pane: name, reason, the widgets that use it, and archives that aren't loaded (10 lines at
   most, everything in the log file; each once per viewer). It doesn't matter which chunk an asset is in, as long as its archive is loaded. Loading runs on its own thread with a large stack and a 60 s limit (`BlueprintDecompiler.Isolated`).
@@ -334,6 +339,8 @@ Compared by eye with the user's game screenshots. Everything not listed under "W
 | The Siege and the Sandfox (4.27) | 87 (5,170 widgets) | 0 | 0 | 0.6 s, frame 56 ms |
 | Wild Omission (5.3) | 61 (4,706 widgets) | 0 | 1 (map drawn at runtime) | 0.3 s, frame 6 ms |
 
+Open: The Isle's `WBP_Title` came out black with hidden widgets on (user, 2026-12-26; the client's files are too large to share). Its outlines show several widgets of
+screen size on top of each other. Faint covers and showing transparent widgets are the attempts so far; its JSON (Save Properties) would tell.
 Known difference: Sandfox's navigation map is yellow/green instead of its region colors, which a script gives the material.
 Memory: replacing the preview of that map ten times stays level.
 

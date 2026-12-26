@@ -32,7 +32,8 @@ public static class WidgetDescription
         if (FontOf(node) is { } font) lines.Add((font, Tone.Normal));
         if (Image(node) is { } image) lines.Add(($"Image {image.Name}", Tone.Normal));
         if (node.Visibility is "Collapsed" or "Hidden") lines.Add(($"{node.Visibility} by default", Tone.Dim));
-        if (node.Faint) lines.Add(("Covers everything when it's shown: drawn faint here", Tone.Dim));
+        if (node.Props.Number("RenderOpacity", 1) is var opacity and < 1) lines.Add((opacity <= 0 ? "Opacity 0 by default: an animation or script fades it in" : $"Opacity {Number(opacity)}", Tone.Dim));
+        if (node.Faint) lines.Add(("Covers everything: drawn faint here", Tone.Dim));
         if (node.Note != null) lines.Add((node.Note, Tone.Dim));
         return lines;
     }

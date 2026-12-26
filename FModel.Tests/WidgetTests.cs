@@ -217,6 +217,49 @@ public class WidgetTests
         Assert.InRange(bitmap.GetPixel(5, 5).Red, faint ? 185 : 0, faint ? 195 : 0);
     }
 
+    [Theory]
+    [InlineData(false, false, 0)] // as the game starts: black
+    [InlineData(true, true, 190)]
+    public void VisibleCoverOverText_IsFaint_OnlyWithHiddenWidgets(bool showHidden, bool faint, int brightness)
+    {
+        var cover = Node("Image", Black);
+        var root = Node("Overlay", "", ("", Node("TextBlock")), ("", cover));
+        Assert.InRange(Brightness(root, showHidden), brightness - 3, brightness + 3);
+        Assert.Equal(faint, cover.Faint);
+
+        // An image that fills a widget of its own size, like a button's icon, isn't a cover.
+        var resources = new WidgetResources(null, null);
+        var layout = new WidgetLayout(resources, showHidden);
+        layout.Run(root, null);
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        new WidgetPainter(resources, layout).Draw(canvas, root);
+        Assert.False(cover.Faint);
+    }
+
+    [Theory]
+    [InlineData(false, 255)]
+    [InlineData(true, 0)]
+    public void TransparentUntilFadedIn_ShowsWithHiddenWidgets(bool showHidden, int brightness)
+    {
+        var picture = Node("Image", Black);
+        var small = Node("SizeBox", """ "bOverride_WidthOverride":1,"WidthOverride":7,"bOverride_HeightOverride":1,"HeightOverride":7,"RenderOpacity":0 """, ("", picture));
+        Assert.InRange(Brightness(Node("Overlay", "", (""" "HorizontalAlignment":"HAlign_Center","VerticalAlignment":"VAlign_Center" """, small)), showHidden), brightness - 3, brightness + 3);
+    }
+
+    /// <summary>In the middle of a white 10 × 10 screen.</summary>
+    private static double Brightness(WidgetNode root, bool showHidden)
+    {
+        var resources = new WidgetResources(null, null);
+        var layout = new WidgetLayout(resources, showHidden);
+        layout.Run(root, new SKSize(10, 10));
+        using var bitmap = new SKBitmap(10, 10);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        new WidgetPainter(resources, layout).Draw(canvas, root);
+        return bitmap.GetPixel(5, 5).Red;
+    }
+
     [Fact]
     public void Missing_SaysWhy_AndWhichWidgetsWantIt()
     {

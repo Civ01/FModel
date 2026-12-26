@@ -68,7 +68,7 @@
                         <CheckBox VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Content="Outlines" IsChecked="{Binding ShowOutlines}"
                                   ToolTip="Boxes around all widgets: yellow for those with something to see, blue for panels" />
                         <CheckBox VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Content="Hidden widgets" IsChecked="{Binding ShowHidden}"
-                                  ToolTip="Also shows widgets that stay hidden until a script shows them" />
+                                  ToolTip="Also shows widgets that are hidden or fully transparent until a script or animation shows them. What would cover the whole screen is drawn faint" />
                         <CheckBox VerticalAlignment="Center" FontSize="11" Content="Full screen" IsChecked="{Binding FillScreen}"
                                   ToolTip="Lays it out for a screen of 1920 × 1080. Off: the size it asks for itself, for parts of other widgets" />
                     </StackPanel>

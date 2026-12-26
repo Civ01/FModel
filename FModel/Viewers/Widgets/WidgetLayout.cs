@@ -15,6 +15,7 @@ public sealed class WidgetLayout(WidgetResources resources, bool showHidden)
 
     public void Run(WidgetNode root, SKSize? screen)
     {
+        AtScreen = screen != null;
         // Wrapping depends on the width a widget got, which is known only after arranging. The engine takes several frames too.
         for (var pass = 0; pass < 3; pass++)
         {
@@ -30,6 +31,12 @@ public sealed class WidgetLayout(WidgetResources resources, bool showHidden)
         node.Desired = default;
         foreach (var child in node.Children) Reset(child);
     }
+
+    /// <summary>Laid out for a whole screen, not at a size of its own.</summary>
+    public bool AtScreen { get; private set; }
+
+    /// <summary>Also shows what starts hidden.</summary>
+    public bool ShowHidden => showHidden;
 
     /// <summary>Takes no space at all.</summary>
     private bool Collapsed(WidgetNode node) => node.IsVariant || !showHidden && node.Visibility == "Collapsed";

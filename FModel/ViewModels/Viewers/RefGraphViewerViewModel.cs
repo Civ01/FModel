@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Threading;
@@ -8,12 +9,31 @@ using System.Windows;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
 using CUE4Parse.UE4.IO.Objects;
+using FModel.Framework;
 using FModel.Services;
 using FModel.Viewers.Core;
 using FModel.Viewers.RefGraph;
 using Serilog;
 
 namespace FModel.ViewModels.Viewers;
+
+/// <summary>An asset class in the Type dropdown; without a name it's "All types".</summary>
+public class RefGraphTypeItem(string className) : ViewModel
+{
+    public string ClassName { get; } = className;
+
+    private int _count;
+    public int Count
+    {
+        get => _count;
+        set
+        {
+            if (SetProperty(ref _count, value)) RaisePropertyChanged(nameof(Label));
+        }
+    }
+
+    public string Label => ClassName == null ? "All types" : $"{ClassName} ({Count})";
+}
 
 /// <summary>
 /// Package reference graph around a root asset, built from the IoStore container headers
@@ -102,6 +122,53 @@ public class RefGraphViewerViewModel : ViewerViewModel
         _scene.NotifyNodesChanged();
         UpdateStatus();
     }
+
+    /// <summary>Classes in the graph for the Type dropdown; the first entry is "All types". Grows while classes are being read.</summary>
+    public ObservableCollection<RefGraphTypeItem> Types { get; } = [new RefGraphTypeItem(null)];
+
+    private RefGraphTypeItem _selectedType;
+    /// <summary>Dims every node that isn't of this class. Stays through new depths, directions and roots; not saved.</summary>
+    public RefGraphTypeItem SelectedType
+    {
+        get => _selectedType ??= Types[0];
+        set
+        {
+            if (!SetProperty(ref _selectedType, value ?? Types[0])) return;
+            _scene.TypeFilter = _selectedType.ClassName;
+            UpdateTypes();
+        }
+    }
+
+    /// <summary>Updates the list in place, so that an open dropdown neither closes nor jumps.</summary>
+    private void UpdateTypes()
+    {
+        var classes = RefGraphTypeFilter.Classes(_scene.Graph);
+        Types[0].Count = _scene.Graph?.Nodes.Count ?? 0;
+        var known = classes.Select(c => c.ClassName).ToHashSet();
+        for (var i = Types.Count - 1; i > 0; i--)
+        {
+            if (known.Contains(Types[i].ClassName)) continue;
+            // The selected one stays, or the filter would be gone while a new graph's classes are still being read.
+            if (Types[i] == SelectedType) Types[i].Count = 0;
+            else Types.RemoveAt(i);
+        }
+        foreach (var (name, count) in classes)
+        {
+            var at = 1;
+            while (at < Types.Count && string.Compare(Types[at].ClassName, name, StringComparison.OrdinalIgnoreCase) < 0) at++;
+            while (at < Types.Count && Types[at].ClassName != name && string.Equals(Types[at].ClassName, name, StringComparison.OrdinalIgnoreCase)) at++;
+            if (at == Types.Count || Types[at].ClassName != name) Types.Insert(at, new RefGraphTypeItem(name));
+            Types[at].Count = count;
+        }
+    }
+
+    /// <summary>Classes were read in the background: list them, refresh the filter and redraw.</summary>
+    private void OnTypesResolved(RefGraphModel graph) => Application.Current?.Dispatcher.BeginInvoke(() =>
+    {
+        if (!ReferenceEquals(graph, _scene.Graph)) return;
+        UpdateTypes();
+        _scene.RefreshFilter();
+    });
 
     private int _depth = 1;
     public int Depth
@@ -280,6 +347,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 _index = index;
                 var sceneTimer = Stopwatch.StartNew();
                 _scene.SetGraph(graph);
+                UpdateTypes();
                 ApplyCircular();
                 Log.Debug("Ref-graph: scene geometry for {Edges} edges built in {Elapsed} ms", graph.Edges.Count, sceneTimer.ElapsedMilliseconds);
                 if (fit) View.RequestFit();
@@ -360,11 +428,11 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 if (stopwatch.ElapsedMilliseconds - lastNotify > 150)
                 {
                     lastNotify = stopwatch.ElapsedMilliseconds;
-                    _scene.NotifyNodesChanged();
+                    OnTypesResolved(graph);
                 }
             }
 
-            _scene.NotifyNodesChanged();
+            OnTypesResolved(graph);
             Log.Information("Ref-graph: resolved {Reads} package headers in {Elapsed} ms{Stopped}",
                 reads, stopwatch.ElapsedMilliseconds, token.IsCancellationRequested ? " (stopped)" : "");
         }, token).ContinueWith(_ =>

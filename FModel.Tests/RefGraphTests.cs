@@ -251,6 +251,55 @@ public class RefGraphTests
     }
 
     [Fact]
+    public void TypeFilter_FindsMatches_AndTheWayToThem()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        RefNode Node(string name) => g.Nodes.Single(n => n.Name == name);
+        foreach (var node in g.Nodes)
+            node.ClassName = node.Name switch { "T_Hero" => "Texture2D", "M_Hero" => "Material", "WBP_Hud" => null, _ => "Other" };
+
+        var filter = new RefGraphTypeFilter(g, "Texture2D");
+        Assert.Equal([Node("T_Hero")], filter.Matches);
+        Assert.Equal(["BP_Hero", "M_Hero"], filter.OnTheWay.Select(n => n.Name).Order());
+        Assert.Equal(["BP_Hero>M_Hero", "M_Hero>T_Hero"], filter.Edges.Select(i => $"{g.Edges[i].From.Name}>{g.Edges[i].To.Name}").Order());
+        Assert.Equal([("Material", 1), ("Other", 3), ("Texture2D", 1)], RefGraphTypeFilter.Classes(g)); // WBP_Hud isn't known yet
+
+        // Referencers are found against the direction of their edges.
+        Node("WBP_Hud").ClassName = "WidgetBlueprintGeneratedClass";
+        filter = new RefGraphTypeFilter(g, "WidgetBlueprintGeneratedClass");
+        Assert.Equal(["WBP_Hud>BP_Hero"], filter.Edges.Select(i => $"{g.Edges[i].From.Name}>{g.Edges[i].To.Name}"));
+        Assert.Empty(new RefGraphTypeFilter(g, "Gone").Matches);
+    }
+
+    [Fact]
+    public void TypeFilter_DimsTheRest_ButNotAroundThePointer()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Dependencies, 2);
+        foreach (var node in g.Nodes) (node.ClassName, node.Kind) = (node.Name, AssetKind.Texture);
+        RefGraphLayout.Apply(g, _ => 200);
+        var scene = new RefGraphScene(g) { TypeFilter = "T_Hero" };
+        var size = new SKSize(1200, 700);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(size) };
+        view.Fit(scene.GetContentBounds()!.Value, true, scene.MaxScale);
+        using var bitmap = new SKBitmap(1200, 700);
+        using var canvas = new SKCanvas(bitmap);
+        // Brightness of the colored stripe on a card's left edge.
+        int Stripe(string name)
+        {
+            var n = g.Nodes.Single(x => x.Name == name);
+            return bitmap.GetPixel((int) view.ToScreenX(n.X + 2), (int) view.ToScreenY(n.Y + n.Height / 2)).Red;
+        }
+        scene.Render(canvas, size, view, ViewerTheme.Dark);
+        Assert.True(Stripe("T_Hero") > Stripe("M_Hero") && Stripe("M_Hero") > Stripe("SK_Hero"));
+        Assert.Equal(Stripe("T_Hero"), Stripe("BP_Hero")); // the root
+
+        var root = g.Root;
+        scene.UpdateHover(view.ToScreen(root.X + root.Width / 2, root.Y + root.Height / 2), view);
+        scene.Render(canvas, size, view, ViewerTheme.Dark);
+        Assert.Equal(Stripe("BP_Hero"), Stripe("SK_Hero"));
+    }
+
+    [Fact]
     public void Scene_RendersHitTestsAndHovers()
     {
         var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);

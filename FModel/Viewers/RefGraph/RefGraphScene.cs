@@ -53,6 +53,31 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
     public bool IsDense => _graph != null && _graph.Edges.Count > DenseEdgeThreshold;
     public bool DrawsAllEdges => !IsDense || _showAllEdges;
 
+    private RefGraphTypeFilter _filter;
+    private SKPath _filterEdges = new();
+    private string _typeFilter;
+    /// <summary>Class whose nodes stand out while all others are dimmed; null for no filter. Positions don't change.</summary>
+    public string TypeFilter
+    {
+        get => _typeFilter;
+        set
+        {
+            _typeFilter = value;
+            RefreshFilter();
+        }
+    }
+
+    /// <summary>Finds the filtered nodes again, after the graph or the nodes' classes changed. Only on the thread that draws.</summary>
+    public void RefreshFilter()
+    {
+        _filter = _graph == null || _typeFilter == null ? null : new RefGraphTypeFilter(_graph, _typeFilter);
+        _filterEdges.Dispose();
+        _filterEdges = new SKPath();
+        if (_filter != null)
+            foreach (var i in _filter.Edges) _filterEdges.AddPath(_edgePaths[i]);
+        Changed?.Invoke();
+    }
+
     public event Action Changed;
 
     public RefGraphModel Graph => _graph;
@@ -93,7 +118,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
                 _edgesOf[edge.To].Add(i);
             }
         }
-        Changed?.Invoke();
+        RefreshFilter();
     }
 
     private void BuildEdgeGeometry()
@@ -206,8 +231,13 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
         // Hairlines (StrokeWidth 0): always 1 device pixel and no stroking/tessellation, which matters with
         // thousands of curves. A real width only when zoomed in enough for it to show.
         var width = scale >= 1f ? 1.4f : 0f;
-        using var normal = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = theme.TextDim.WithAlpha(focus == null ? (byte) 150 : (byte) 40) };
+        using var normal = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = width, Color = theme.TextDim.WithAlpha(focus != null ? (byte) 40 : _filter != null ? (byte) 25 : (byte) 150) };
         canvas.DrawPath(DrawsAllEdges ? _allEdges : _primaryEdges, normal);
+        if (_filter != null)
+        {
+            normal.Color = theme.TextDim.WithAlpha(focus != null ? (byte) 40 : (byte) 150);
+            canvas.DrawPath(_filterEdges, normal);
+        }
 
         if (_hovered == null || !_edgesOf.TryGetValue(_hovered, out var lit)) return;
         using var highlight = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2.2f / Math.Min(scale, 1f), Color = theme.Accent };
@@ -310,6 +340,9 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
 
             var dimmed = focus != null && node != _hovered && !focus.Contains(node);
             var alpha = dimmed ? (byte) 90 : (byte) 255;
+            // Around the pointer everything shows as usual.
+            if (_filter != null && !node.IsRoot && (focus == null || dimmed) && !_filter.Matches.Contains(node))
+                alpha = Math.Min(alpha, _filter.OnTheWay.Contains(node) ? (byte) 130 : (byte) 45);
             var kindColor = AssetKinds.Color(node.Kind);
 
             fill.Color = (node == _hovered ? Lighten(theme.PlotBackground, 0.08f) : theme.PlotBackground).WithAlpha(alpha);
@@ -343,7 +376,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
                 canvas.DrawText(Ellipsize(node.Name, name, textWidth, middle: false), textLeft, rect.Top + 19, name);
 
                 var kindLabel = node.ClassName ?? AssetKinds.Label(node.Kind);
-                detail.Color = kindColor.WithAlpha(dimmed ? (byte) 90 : (byte) 230);
+                detail.Color = kindColor.WithAlpha(Math.Min(alpha, (byte) 230));
                 var kindText = node.Kind == AssetKind.Other && node.ClassName == null ? "" : kindLabel;
                 var kindWidth = kindText.Length > 0 ? detail.MeasureText(kindText + "  ") : 0;
                 if (kindText.Length > 0) canvas.DrawText(kindText, textLeft, rect.Top + 35, detail);
