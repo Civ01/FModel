@@ -36,7 +36,7 @@ panel; saving anything back to assets.
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
 
-Upstream sync: 2026-12-22 to FModel `dev` `f0206ee3`, CUE4Parse `04ed2299` (the version FModel `dev` uses). UEBlueprintGraphViewer
+Upstream sync: 2026-12-26 to FModel `dev` `0c760dfd`, CUE4Parse `158f7469` (the version FModel `dev` uses). UEBlueprintGraphViewer
 has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 
 ## 2. Shared foundation
