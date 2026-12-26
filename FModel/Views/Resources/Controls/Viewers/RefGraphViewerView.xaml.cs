@@ -1,11 +1,14 @@
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using CUE4Parse.FileProvider.Objects;
 using FModel.Services;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.Core;
 using FModel.Viewers.RefGraph;
+using Serilog;
 
 namespace FModel.Views.Resources.Controls.Viewers;
 
@@ -24,6 +27,7 @@ public partial class RefGraphViewerView : UserControl
     {
         // A node under the pointer gets the node menu, empty space the canvas menu.
         _menuNode = GraphCanvas.ContextItem as RefNode;
+        ViewModel?.SetMenuTargets(_menuNode);
         var menu = (ContextMenu) FindResource(_menuNode != null ? "NodeMenu" : "CanvasMenu");
         menu.DataContext = DataContext;
         GraphCanvas.ContextMenu = menu;
@@ -75,12 +79,56 @@ public partial class RefGraphViewerView : UserControl
 
     private void OnCopyPath(object sender, RoutedEventArgs e)
     {
-        if (_menuNode != null) Clipboard.SetText(_menuNode.Path);
+        if (ViewModel is { HasTargets: true }) Copy(ViewModel.TargetPaths);
+    }
+
+    private static void Copy(string text)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+        }
+        catch (Exception e)
+        {
+            // Another app can hold the clipboard; never let that escape.
+            Log.Error(e, "Ref-graph: copying to the clipboard failed");
+            FLogger.Append(ELog.Warning, () => FLogger.Text($"Ref-graph: couldn't copy ({e.Message})", Constants.WHITE, true));
+        }
+    }
+
+    private void OnExportRaw(object sender, RoutedEventArgs e) => _ = ViewModel?.ExportTargets(AssetExport.Raw);
+
+    private void OnExportConverted(object sender, RoutedEventArgs e) => _ = ViewModel?.ExportTargets(AssetExport.Converted);
+
+    private void OnSelectAll(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.GraphScene.SelectAll() == true) GraphCanvas.InvalidateVisual();
+    }
+
+    private void OnClearSelection(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel?.GraphScene.ClearSelection() == true) GraphCanvas.InvalidateVisual();
+    }
+
+    private void OnCanvasKeyDown(object sender, KeyEventArgs e)
+    {
+        if (ViewModel == null || Keyboard.Modifiers != ModifierKeys.Control) return;
+        switch (e.Key)
+        {
+            case Key.C when ViewModel.HasSelection:
+                Copy(ViewModel.SelectedPaths);
+                e.Handled = true;
+                break;
+            case Key.A:
+                OnSelectAll(sender, e);
+                e.Handled = true;
+                break;
+        }
     }
 
     private void OnCopyName(object sender, RoutedEventArgs e)
     {
-        if (_menuNode != null) Clipboard.SetText(_menuNode.Name);
+        if (_menuNode != null) Copy(_menuNode.Name);
     }
 
     private void OnShowInExplorer(object sender, RoutedEventArgs e)

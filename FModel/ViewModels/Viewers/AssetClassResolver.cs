@@ -37,11 +37,7 @@ public static class AssetClassResolver
         try
         {
             var package = provider.LoadPackage(file);
-            var mainIndex = package.GetExportIndex(file.NameWithoutExtension, StringComparison.OrdinalIgnoreCase);
-            if (mainIndex < 0) mainIndex = package.GetExportIndex($"{file.NameWithoutExtension}_C", StringComparison.OrdinalIgnoreCase);
-            if (mainIndex < 0) mainIndex = FirstTopLevel(package);
-
-            var resolved = new FPackageIndex(package, mainIndex + 1).ResolvedObject;
+            var resolved = new FPackageIndex(package, FindMainExport(package, file) + 1).ResolvedObject;
             var className = resolved?.Class?.Name.Text;
             var kind = AssetKinds.FromClass(className);
             if (kind == AssetKind.Other && resolved?.GetObjectType() is { } type)
@@ -56,6 +52,14 @@ public static class AssetClassResolver
 
         _cache[id] = result;
         return result;
+    }
+
+    /// <summary>Index of the export a package stands for: the one named like its file, else the first top-level one.</summary>
+    public static int FindMainExport(IPackage package, GameFile file)
+    {
+        var index = package.GetExportIndex(file.NameWithoutExtension, StringComparison.OrdinalIgnoreCase);
+        if (index < 0) index = package.GetExportIndex($"{file.NameWithoutExtension}_C", StringComparison.OrdinalIgnoreCase);
+        return index < 0 ? FirstTopLevel(package) : index;
     }
 
     /// <summary>

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using FModel.Services;
 using FModel.Viewers.Core;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
@@ -367,7 +368,8 @@ public class SkiaCanvasView : SKElement
             FitToView();
             e.Handled = true;
         }
-        else if (e.Key == Key.Escape && Scene is ISelectableScene selectable && selectable.ClearSelection())
+        // While FModel is working, Esc stops that (handled by the main window).
+        else if (e.Key == Key.Escape && !ApplicationService.ThreadWorkerView.CanBeCanceled && Scene is ISelectableScene selectable && selectable.ClearSelection())
         {
             InvalidateVisual();
             e.Handled = true;

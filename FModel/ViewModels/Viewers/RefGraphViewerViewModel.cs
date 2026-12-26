@@ -218,6 +218,48 @@ public class RefGraphViewerViewModel : ViewerViewModel
         private set => SetProperty(ref _status, value);
     }
 
+    private int _selectedCount;
+    public int SelectedCount
+    {
+        get => _selectedCount;
+        private set
+        {
+            if (SetProperty(ref _selectedCount, value)) RaisePropertyChanged(nameof(HasSelection));
+        }
+    }
+
+    public bool HasSelection => _selectedCount > 0;
+
+    private IReadOnlyList<RefNode> _targets = [];
+    private bool _targetsSelection;
+
+    /// <summary>
+    /// What the opened menu exports and copies: the selection, or only <paramref name="node"/> if that isn't part of it.
+    /// </summary>
+    public void SetMenuTargets(RefNode node)
+    {
+        _targetsSelection = node == null || _scene.IsSelected(node);
+        _targets = _targetsSelection ? _scene.SelectedNodes : [node];
+        RaisePropertyChanged(nameof(HasTargets));
+        RaisePropertyChanged(nameof(TargetsLabel));
+        RaisePropertyChanged(nameof(TargetsWithMaterialsLabel));
+        RaisePropertyChanged(nameof(CopyPathLabel));
+    }
+
+    public bool HasTargets => _targets.Count > 0;
+    public string TargetsLabel => LabelTargets("");
+    public string TargetsWithMaterialsLabel => LabelTargets(" + Materials and Textures");
+    public string CopyPathLabel => _targets.Count > 1 ? $"Copy Paths ({_targets.Count})" : "Copy Path";
+
+    private string LabelTargets(string extra) => _targetsSelection ? $"Selected{extra} ({_targets.Count})" : $"This Asset{extra}";
+
+    public string TargetPaths => string.Join(Environment.NewLine, _targets.Select(n => n.Path));
+    public string SelectedPaths => string.Join(Environment.NewLine, _scene.SelectedNodes.Select(n => n.Path));
+
+    /// <summary>Adds the menu's targets to FModel's export queue.</summary>
+    public Task ExportTargets(AssetExport kind) =>
+        AssetQueue.Add(_targets.Select(n => TryGetFile(n, out var file) ? file : null).Where(f => f != null).ToList(), kind);
+
     private bool _isBusy;
     public bool IsBusy
     {
@@ -245,6 +287,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
     {
         _root = root;
         RootName = root.NameWithoutExtension;
+        _scene.SelectionChanged += () => SelectedCount = _scene.SelectedCount;
         _scene.ContainerOf = node => TryGetFile(node, out var file) && file is VfsEntry entry ? entry.Vfs.Name : null;
         Rebuild(fit: true);
     }

@@ -36,7 +36,18 @@
             <MenuItem Header="Show Ref-Graph in New Tab" Click="OnShowRefGraphInNewTab" />
             <MenuItem Header="Find References" Click="OnFindReferences" />
             <Separator />
-            <MenuItem Header="Copy Path" Click="OnCopyPath" />
+            <MenuItem Header="Export" IsEnabled="{Binding HasTargets}" ToolTip="Adds the selected assets to FModel's export queue (Views, Export Session). Select with Ctrl+drag or Ctrl+click."
+                      ToolTipService.ShowOnDisabled="True">
+                <MenuItem Header="Raw Data" ToolTip="The packages' files as they are">
+                    <MenuItem Header="{Binding TargetsLabel}" Click="OnExportRaw" />
+                </MenuItem>
+                <MenuItem Header="Converted" ToolTip="Textures, models, animations and materials in the formats of FModel's export settings. Other assets are left out.">
+                    <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnExportConverted"
+                              ToolTip="As FModel exports them: a mesh brings its materials and their textures (unless Auto-Export Attached Materials is off), a material its textures" />
+                </MenuItem>
+            </MenuItem>
+            <Separator />
+            <MenuItem Header="{Binding CopyPathLabel}" Click="OnCopyPath" />
             <MenuItem Header="Copy Name" Click="OnCopyName" />
             <MenuItem Header="Show in Explorer" Click="OnShowInExplorer" />
         </ContextMenu>
@@ -46,6 +57,20 @@
             <MenuItem Header="Radial Spread" IsCheckable="True" IsChecked="{Binding RadialLayout}" IsEnabled="{Binding CanUseRadialLayout}"
                       ToolTip="Arrange the graph in rings around the root (Referencers or Dependencies only)"
                       ToolTipService.ShowOnDisabled="True" />
+            <Separator />
+            <MenuItem Header="Select All" InputGestureText="Ctrl+A" Click="OnSelectAll" ToolTip="With a type picked, only the assets of that type" />
+            <MenuItem Header="Clear Selection" InputGestureText="Esc" Click="OnClearSelection" IsEnabled="{Binding HasSelection}" />
+            <MenuItem Header="Export" IsEnabled="{Binding HasTargets}" ToolTip="Adds the selected assets to FModel's export queue (Views, Export Session). Select with Ctrl+drag or Ctrl+click."
+                      ToolTipService.ShowOnDisabled="True">
+                <MenuItem Header="Raw Data" ToolTip="The packages' files as they are">
+                    <MenuItem Header="{Binding TargetsLabel}" Click="OnExportRaw" />
+                </MenuItem>
+                <MenuItem Header="Converted" ToolTip="Textures, models, animations and materials in the formats of FModel's export settings. Other assets are left out.">
+                    <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnExportConverted"
+                              ToolTip="As FModel exports them: a mesh brings its materials and their textures (unless Auto-Export Attached Materials is off), a material its textures" />
+                </MenuItem>
+            </MenuItem>
+            <MenuItem Header="{Binding CopyPathLabel}" InputGestureText="Ctrl+C" Click="OnCopyPath" IsEnabled="{Binding HasTargets}" />
             <Separator />
             <MenuItem Header="Export Visible Area as PNG" Click="OnExportViewportClick" />
             <MenuItem Header="Export Whole Graph as PNG" Click="OnExportContentClick" />
@@ -149,9 +174,16 @@
         </Border>
 
         <Grid>
-            <viewers:SkiaCanvasView x:Name="GraphCanvas" Scene="{Binding Scene}" View="{Binding View}"
+            <viewers:SkiaCanvasView x:Name="GraphCanvas" Scene="{Binding Scene}" View="{Binding View}" KeyDown="OnCanvasKeyDown"
                                     ItemActivated="OnNodeActivated" ContextMenuOpening="OnCanvasContextMenuOpening"
                                     ContextMenu="{StaticResource CanvasMenu}" />
+            <!-- Over the graph and not in the toolbar, where it could wrap the row and move the graph under the pointer. -->
+            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8" Padding="8 3" CornerRadius="3" IsHitTestVisible="False" Opacity="0.9"
+                    Background="{DynamicResource {x:Static adonisUi:Brushes.Layer2BackgroundBrush}}"
+                    Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}">
+                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding SelectedCount, StringFormat={}{0} selected}"
+                           Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" />
+            </Border>
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding Status}"
                        Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}" IsHitTestVisible="False" />

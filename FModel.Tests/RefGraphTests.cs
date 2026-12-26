@@ -394,4 +394,130 @@ public class RefGraphTests
     [InlineData("", 10, new string[0])]
     public void HoverCard_BreaksLongPathsAtSlashes(string path, int width, string[] lines) =>
         Assert.Equal(lines, HoverCard.WrapPath(path, width, s => s.Length));
+
+    private static (RefGraphScene Scene, ViewTransform View) Show(RefGraphModel g)
+    {
+        RefGraphLayout.Apply(g, _ => 200);
+        var scene = new RefGraphScene(g);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(new SKSize(1200, 700)) };
+        view.Fit(scene.GetContentBounds()!.Value, true, scene.MaxScale);
+        return (scene, view);
+    }
+
+    private static SKRect Box(ViewTransform view, params RefNode[] nodes)
+    {
+        var a = view.ToScreen(nodes.Min(n => n.X) + 5, nodes.Min(n => n.Y) + 5);
+        var b = view.ToScreen(nodes.Max(n => n.X + n.Width) - 5, nodes.Max(n => n.Y + n.Height) - 5);
+        return new SKRect(a.X, a.Y, b.X, b.Y);
+    }
+
+    [Fact]
+    public void Selection_BoxAddToggleAllClear()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        var (scene, view) = Show(g);
+        var changes = 0;
+        scene.SelectionChanged += () => changes++;
+        RefNode Node(string name) => g.Nodes.Single(n => n.Name == name);
+        SKPoint Center(RefNode n) => view.ToScreen(n.X + n.Width / 2, n.Y + n.Height / 2);
+
+        Assert.True(scene.SelectInRect(Box(view, g.Root), view, false));
+        Assert.Equal([g.Root], scene.SelectedNodes);
+        Assert.False(scene.SelectInRect(Box(view, g.Root), view, false)); // the same again
+        Assert.True(scene.SelectInRect(Box(view, Node("T_Hero")), view, true));
+        Assert.Equal(2, scene.SelectedCount);
+        Assert.True(scene.SelectInRect(Box(view, Node("M_Hero")), view, false)); // replaces
+        Assert.Equal([Node("M_Hero")], scene.SelectedNodes);
+
+        Assert.True(scene.ToggleAt(Center(g.Root), view));
+        Assert.True(scene.IsSelected(g.Root));
+        Assert.True(scene.ToggleAt(Center(g.Root), view));
+        Assert.False(scene.IsSelected(g.Root));
+        Assert.False(scene.ToggleAt(new SKPoint(1, 1), view)); // empty space
+        Assert.Equal(5, changes);
+
+        Assert.True(scene.SelectAll());
+        Assert.Equal(g.Nodes, scene.SelectedNodes);
+        Assert.True(scene.ClearSelection());
+        Assert.False(scene.ClearSelection());
+
+        scene.SetGraph(null);
+        Assert.False(scene.SelectAll());
+        Assert.False(scene.SelectInRect(new SKRect(0, 0, 1200, 700), view, true));
+    }
+
+    [Fact]
+    public void Selection_TakesOnlyTheFilteredType_ExceptByClick()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        foreach (var node in g.Nodes) node.ClassName = node.Name.StartsWith("T_") ? "Texture2D" : "Other";
+        var (scene, view) = Show(g);
+        var textures = g.Nodes.Where(n => n.ClassName == "Texture2D").ToList();
+        scene.SelectAll();
+        scene.TypeFilter = "Texture2D";
+        Assert.Equal(g.Nodes.Count, scene.SelectedCount); // the filter alone changes nothing
+
+        scene.SelectAll();
+        Assert.Equal(textures, scene.SelectedNodes);
+        scene.ClearSelection();
+        scene.SelectInRect(new SKRect(0, 0, 1200, 700), view, false);
+        Assert.Equal(textures, scene.SelectedNodes);
+        scene.ToggleAt(view.ToScreen(g.Root.X + 100, g.Root.Y + 10), view);
+        Assert.True(scene.IsSelected(g.Root));
+    }
+
+    [Fact]
+    public void Selection_StaysOnPackagesThatAreStillDrawn()
+    {
+        var deep = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        var (scene, _) = Show(deep);
+        scene.SelectAll();
+        var changes = 0;
+        scene.SelectionChanged += () => changes++;
+
+        var shallow = Build(Sample(), "BP_Hero", RefDirection.Both, 1);
+        RefGraphLayout.Apply(shallow, _ => 200);
+        Assert.True(shallow.Nodes.Count < deep.Nodes.Count);
+        scene.SetGraph(shallow);
+        Assert.Equal(shallow.Nodes, scene.SelectedNodes); // the new graph's nodes, not the old ones
+        Assert.Equal(1, changes);
+        scene.SetGraph(null);
+        Assert.Equal(0, scene.SelectedCount);
+        Assert.Equal(2, changes);
+    }
+
+    [Fact]
+    public void Selection_IsOutlined_AlsoWhenDimmed()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        foreach (var node in g.Nodes) node.ClassName = node.Name;
+        var (scene, view) = Show(g);
+        using var bitmap = new SKBitmap(1200, 700);
+        using var canvas = new SKCanvas(bitmap);
+        int Orange()
+        {
+            scene.Render(canvas, new SKSize(1200, 700), view, ViewerTheme.Dark);
+            return bitmap.Pixels.Count(p => p == SelectionStyle.Border);
+        }
+
+        Assert.Equal(0, Orange());
+        scene.ToggleAt(view.ToScreen(g.Root.X + 100, g.Root.Y + 10), view);
+        var one = Orange();
+        Assert.True(one > 0);
+        scene.TypeFilter = "T_Hero";
+        Assert.Equal(one, Orange());
+    }
+
+    [Fact]
+    public void QueueSummary_SaysWhatHappened()
+    {
+        Assert.Equal("Queued 3 of 3 assets for export", new QueueSummary(3) { Queued = 3 }.ToString());
+        Assert.Equal("Queued 0 of 1 asset for export: 1 has nothing to convert", new QueueSummary(1) { NothingToConvert = 1 }.ToString());
+        var summary = new QueueSummary(60) { Queued = 30, NothingToConvert = 15, AlreadyQueued = 1, Stopped = true };
+        for (var i = 0; i < 12; i++) summary.Failures.Add(($"Game/A{i}.uasset", "broken"));
+        Assert.Equal("Queued 30 of 60 assets for export: 15 have nothing to convert, 1 is already queued, 12 failed, stopped", summary.ToString());
+        Assert.Equal(QueueSummary.MaxListed + 1, summary.FailureLines().Count());
+        Assert.Equal("    … and 2 more, see the log file", summary.FailureLines().Last());
+        Assert.True(summary.HasProblems);
+    }
 }

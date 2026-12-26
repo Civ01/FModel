@@ -11,7 +11,7 @@ namespace FModel.Viewers.RefGraph;
 /// layered layout, straight spokes for the radial one),
 /// "+N" badges for hidden/unresolved references, hover highlighting and a legend. Pure Skia, no WPF.
 /// </summary>
-public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHoverScene
+public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHoverScene, ISelectableScene
 {
     /// <summary>Outline for nodes circular with the root.</summary>
     public static readonly SKColor CircularColor = new(0xE5, 0x48, 0x4D);
@@ -30,6 +30,8 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
     private Dictionary<RefNode, List<int>> _edgesOf = new();
     private RefNode _hovered;
     private SKPoint? _card;
+    private HashSet<RefNode> _selected = [];
+    private SKRect? _marquee;
 
     // Edge geometry is static per graph: built once, drawn as one path (thousands of edges per frame otherwise).
     private SKPath[] _edgePaths = [];
@@ -82,6 +84,14 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
 
     public event Action Changed;
 
+    /// <summary>Raised when the set of selected nodes changes.</summary>
+    public event Action SelectionChanged;
+
+    /// <summary>Selected nodes in graph order.</summary>
+    public IReadOnlyList<RefNode> SelectedNodes => _graph?.Nodes.Where(_selected.Contains).ToList() ?? [];
+    public int SelectedCount => _selected.Count;
+    public bool IsSelected(RefNode node) => _selected.Contains(node);
+
     public RefGraphModel Graph => _graph;
     public RefNode HoveredNode => _hovered;
 
@@ -105,6 +115,10 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
         _graph = graph;
         _hovered = null;
         _card = null;
+        _marquee = null;
+        // Packages that are still drawn stay selected.
+        var selected = _selected.Count;
+        _selected = graph == null ? [] : _selected.Select(n => graph.TryGetNode(n.Id, out var now) ? now : null).Where(n => n != null).ToHashSet();
         _neighbours = new Dictionary<RefNode, HashSet<RefNode>>();
         _edgesOf = new Dictionary<RefNode, List<int>>();
         BuildEdgeGeometry();
@@ -125,6 +139,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
             }
         }
         RefreshFilter();
+        if (_selected.Count != selected) SelectionChanged?.Invoke();
     }
 
     private void BuildEdgeGeometry()
@@ -210,6 +225,45 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
         return true;
     }
 
+    public bool SetMarquee(SKRect? screenRect)
+    {
+        if (_marquee == screenRect) return false;
+        _marquee = screenRect;
+        return true;
+    }
+
+    /// <summary>With a type filter, the box and Select All only take nodes of that class.</summary>
+    private IEnumerable<RefNode> Selectable => _graph == null ? [] : _filter == null ? _graph.Nodes : _filter.Matches;
+
+    public bool SelectInRect(SKRect screenRect, ViewTransform view, bool additive)
+    {
+        var world = SelectionStyle.ToWorld(screenRect, view);
+        var hits = Selectable.Where(n => SKRect.Create(n.X, n.Y, n.Width, n.Height).IntersectsWith(world)).ToHashSet();
+        if (additive) hits.UnionWith(_selected);
+        return Select(hits);
+    }
+
+    /// <summary>Any node, also one the type filter dims.</summary>
+    public bool ToggleAt(SKPoint pointer, ViewTransform view)
+    {
+        if (NodeAt(pointer, view) is not { } node) return false;
+        if (!_selected.Remove(node)) _selected.Add(node);
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
+    public bool SelectAll() => Select(Selectable.ToHashSet());
+
+    public bool ClearSelection() => Select([]);
+
+    private bool Select(HashSet<RefNode> nodes)
+    {
+        if (_selected.SetEquals(nodes)) return false;
+        _selected = nodes;
+        SelectionChanged?.Invoke();
+        return true;
+    }
+
     public bool WantsHoverCard => _hovered != null && _card == null;
 
     public bool ShowHoverCard(SKPoint pointer)
@@ -258,6 +312,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
 
         canvas.Restore();
         DrawLegend(canvas, viewport, theme, typeface);
+        if (_marquee is { } marquee) SelectionStyle.DrawMarquee(canvas, marquee);
         DrawHoverCard(canvas, viewport, theme, typeface);
     }
 
@@ -420,6 +475,8 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
                 canvas.DrawText(Ellipsize(ShortDirectory(node.Directory), detail, textWidth - kindWidth, middle: true), textLeft + kindWidth, rect.Top + 35, detail);
             }
 
+            // Never dimmed: what's selected has to be seen, with a filter too.
+            if (_selected.Contains(node)) SelectionStyle.DrawOutline(canvas, rect, CornerRadius, scale, stroke, SelectionStyle.Border);
             DrawBadges(canvas, theme, typeface, node, rect, alpha);
         }
     }

@@ -8,7 +8,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 |---|---|
 | Curve viewer | Done, confirmed by user 2026-11-23 |
 | Ref-graph | Done, in use |
-| Ref-graph: select and queue for export | Spec only, not built (§12) |
+| Ref-graph: select and export | Step 1 done 2026-12-26 (selection, raw, converted), waiting for user feedback; full chain and strict next (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
@@ -248,16 +248,13 @@ first export that isn't inside another one.
   Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
 - 2026-12-26: Ref-graph Type filter (user's proposal: hide or dim the rest). Dimmed, so that the way to a match stays readable; hiding with a new layout is an option.
 - 2026-12-26: Ref-graph hover card with path and container, after a delay (user's proposal).
-- 2026-12-26: Ref-graph export (user): only selected entries are queued; what FModel's exporters add on their own stays as it is. Strict goes to the backburner, to keep
-  CUE4Parse easy to maintain.
+- 2026-12-26: Ref-graph export (user): same as FModel first, then full chain, then strict. Raw Data and Converted as submenus with the variants inside. Strict comes last because
+  it's the only one that changes CUE4Parse. FModel's queue, not one asset at a time (5-20 times slower, §12).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
-- **Ref-graph export: strict.** Queue Converted exports exactly the selected assets, without the materials, textures and DNA files FModel's exporters add (§12).
-  - Needs a "nothing extra" mark per queued item in CUE4Parse (`ExporterBase`, `MeshExporter`, `SkinnedAssetExporter`, `MaterialExporter`, `ExportSession`), which makes upstream
-    merges harder; that's why it waits (user). glTF and USD meshes would lose materials that aren't selected.
 - **Circular: Full chain.** Flag packages in a cycle with the root through any number of hops (same strongly connected component).
   - Where: `CircularReferences.Find` case `FullChain`, `IsSupported`, and the disabled dropdown item in `RefGraphViewerView.xaml`.
   - Measured: per root (forward ∩ backward closure) 0.1 ms median, 6.3 ms worst on ARK; one Tarjan pass over the index 45 ms on ARK, 6 ms on The Isle.
@@ -362,23 +359,33 @@ Memory: replacing the preview of that map ten times stays level.
 `FModel/Viewers/Widgets`: `WidgetDefaults` (jmap) → `WidgetTreeLoader` (tree of `WidgetNode`) → `WidgetLayout` → `WidgetPainter`, with images and fonts from `WidgetResources`;
 `WidgetPreview` ties them together, `WidgetScene` shows a recording of the result (`SKPicture`), `WidgetDescription` writes the hover text.
 
-## 12. Ref-graph: select and queue for export (spec, not built)
+## 12. Ref-graph: select and export
 Select nodes in the ref-graph and add their assets to FModel's own export queue (Views → Export Session), which does the exporting, progress, cancel and list of failures.
+
+| Step | What | State |
+|---|---|---|
+| 1 | Selection; Raw Data ▸ Selected; Converted ▸ Selected + Materials and Textures | Done 2026-12-26 |
+| 2 | Full Chain for both, with a warning when it's large | Agreed, not built |
+| 3 | Converted ▸ Selected Only (strict) | Agreed, not built |
 
 ### Selecting
 - As in the BP graph (§5.5): Ctrl+drag a box, Ctrl+Shift+drag adds, Ctrl+click toggles a node, Ctrl+A all, Esc clears. Left-drag still pans. Same outline as there.
 - **With a Type filter** the box and Ctrl+A take only matching nodes (pick Texture2D, Ctrl+A: every texture in the graph). Ctrl+click takes any node. While classes are still being
   read, only the ones known so far match.
-- The status line shows "12 selected". Only drawn nodes can be selected, so the depth and the 2,000-node limit apply.
+- "12 selected" shows over the graph's top right corner, not in the toolbar: there it can wrap the row, which moves the graph under the pointer. Only drawn nodes can be selected.
 - After a new depth, direction, Expand or re-root, nodes that are still drawn stay selected (by package ID). Changing the filter leaves the selection alone. It isn't saved.
+- Esc stops FModel's work first if there is some, and clears the selection only otherwise (both graphs).
 
 ### Menu
-- Right-click on a selected node acts on the whole selection, on another node only on that one (the selection stays). On empty space: on the selection.
-- **Queue Raw Data (12)**, **Queue Converted (12)**, **Copy Paths** (one per line; replaces Copy Path when several are selected), Select All, Clear Selection.
+Right-click on a selected node acts on the whole selection ("Selected (12)"), on another node only on that one ("This Asset"; the selection stays), on empty space on the selection.
+
+- **Export ▸ Raw Data ▸** Selected (12) · *Selected + Full Chain (340)*
+- **Export ▸ Converted ▸** *Selected Only (12)* · Selected + Materials and Textures (12) · *Selected + Full Chain (340)*
+- **Copy Paths (12)** (also Ctrl+C), one per line. Empty space also has Select All and Clear Selection.
+
+Raw Data has no strict variant because it never adds anything. *Italic: steps 2 and 3.*
 
 ### What gets queued
-Only the selected assets, never what they reference in the graph.
-
 - **Raw Data:** the package's files as they are (`RawDataExporter`). Exactly the selection.
 - **Converted:** the package's main asset, found like the node's class (§4, Node colors), if it's a texture, sprite, flipbook, static or skeletal mesh, geometry collection, groom,
   animation or material. A skeleton only if FModel's "Treat Skeletons as Empty Meshes" is on, as in FModel's own menu. Anything else is counted as "nothing to convert".
@@ -394,21 +401,43 @@ Only the selected assets, never what they reference in the graph.
 - Not included: JSON, audio and code (FModel writes them straight to disk, audio also needs the open tab); levels and Blueprints as scenes (one level can add hundreds of assets).
 
 ### How it works
-- FModel's `CUE4ParseViewModel.Extract` can't be used: it resets the current tab for every asset, which would close the graph. A new class, `ViewModels/Viewers/AssetQueue`, loads each
+- FModel's `CUE4ParseViewModel.Extract` can't be used: it resets the current tab for every asset, which would close the graph. `ViewModels/Viewers/AssetQueue` loads each
   package and calls the public `ExportSessionViewModel.Instance.Session.Add` instead. It opens no tab and shows no JSON.
-- **No upstream file changes**, neither in FModel nor CUE4Parse. Changed are only files our fork added: `RefGraphScene` (implements `ISelectableScene`, which `SkiaCanvasView` already
-  handles), `RefGraphViewerView`, `RefGraphViewerViewModel`, `AssetClassResolver` (shares how it finds the main asset). The drawing of box and outline moves from `BlueprintGraphScene` to
-  `Viewers/Core`.
+- **No upstream file changes** in steps 1 and 2. `RefGraphScene` implements `ISelectableScene`, `SelectionStyle` (Core) draws box and outline for both graphs, `QueueSummary` words the log line.
 - What an upstream merge can break: `ExportSession.Add`, `RawDataExporter`, `ExportSessionViewModel` (`Session`, `IsRunning`, `ExportAutomaticallyAsync`). A rename shows as a compile error in
   `AssetQueue` only.
-- Runs on FModel's worker (`ThreadWorkerView.Begin`), so Stop works; what's queued by then stays queued. FModel refuses it while it's busy, as for its own menus.
+- Runs on FModel's worker (`ThreadWorkerView.Begin`), so Esc stops it; what's queued by then stays queued. FModel refuses it while it's busy, as for its own menus.
 
 ### Errors
-- An asset that can't be read or converted is skipped and logged with its reason, 10 lines at most in the log pane, all in the log file. The rest carries on.
-- One summary line: "Queued 42 of 60 selected: 15 have nothing to convert, 2 are already queued, 1 failed."
+- An asset that can't be read is skipped and logged with its reason, 10 at most in the log pane, all in the log file. The rest carries on.
+- One summary line: "Queued 42 of 60 assets for export: 15 have nothing to convert, 2 are already queued, 1 failed".
 - **Already queued:** the queue knows an asset by its path only, so raw and converted of the same asset can't be in it together; the second is refused silently. Told by `TotalQueued` not
-  growing, and counted.
+  growing, and counted. No queue of our own needed.
 - **While an export runs**, nothing is added and the log says so: the queue is emptied when the export ends, so late additions could get lost.
+- Failures during the export itself show in the Export Session window, as always.
+
+### Step 2: full chain
+- Follows dependencies only, from all selected assets, down to the last one, past the drawn depth and the 2,000-node limit. Each asset once, so circular references end by themselves.
+- Hard references only (what `PackageRefIndex` knows); assets loaded through soft references are missing. Engine assets are included.
+- The menu shows the count. Counting reads no files: 5 ms for The Isle's largest sampled chain. Large selections are counted in the background.
+- **Above 1,000 assets a pop-up asks first**, before anything is loaded: the total, which selected asset most of them come from, how many per level, and
+  [Export all] [Only down to level N] [Cancel]. The limit is fixed, no setting. No size on disk: what's known up front can leave out separately stored texture and mesh data.
+- Converted loads everything before exporting: measure the memory with a chain of thousands first, and lower its limit if needed.
+
+Chain sizes, up to 300 random assets per name prefix (typical / largest), measured 2026-12-26:
+
+| | Wild Omission | The Isle |
+|---|---|---|
+| `T_` | 1 / 1 | 1 / 1 |
+| `SM_` | 10 / 30 | 37 / 102 |
+| `MI_` | - | 34 / 266 |
+| `BP_` | 21 / 841 | 118 / 8,459 (1 in 10 has about 6,800 or more) |
+
+### Step 3: strict
+- Queue marks an asset as "only this one"; while it exports, whatever its exporter adds is ignored. Everything from FModel's own menus stays as it is.
+- All additions go through `ExportSession.Add`, so by reading the code only `ExportSession.cs` in CUE4Parse changes, 10-20 lines. Upstream changes that file often (34 commits from May to
+  December 2026). Needs a test that only the selection comes out: if upstream adds assets another way, strict would silently stop being strict.
+- glTF and USD meshes lose materials that aren't selected.
 
 ### Measured (2026-12-26, outside FModel, all nodes of a graph)
 | Graph | Assets | Queue raw | Queue converted | Held in memory until exported |
@@ -417,9 +446,9 @@ Only the selected assets, never what they reference in the graph.
 | Wild Omission `DT_Items`, depth 5 | 821 | 2 ms | 495 in 0.7 s | 67 MB |
 | The Isle `BP_TestHuman`, depth 5 | 2,000 | 8 ms | 44 in 2 s | 3 MB (server: no pixels or meshes) |
 
-Exporting the 821 took 5 s with a peak of 1.2 GB for the whole process; that's FModel's exporters, not the queueing.
+Exporting the 821 took 5 s with a peak of 1.2 GB for the whole process; that's FModel's exporters, not the queueing. One asset at a time instead of the queue: 23 s instead of 5 s for 139
+assets, 114 s instead of 6 s for 495, because nothing runs in parallel and shared textures are exported again for every material.
 
-### Checks before it's done
-- Unit tests: box, add, toggle, all, clear; with a filter; kept after a rebuild, dropped with the node; nothing selected in an empty graph.
-- In FModel with Wild Omission (has textures and meshes): graph tab stays open, files arrive for raw and converted, a broken asset doesn't stop the rest, raw then converted of one asset is
-  reported, Stop halfway, queueing while an export runs, memory back down after the export or Clear.
+### Checked (step 1)
+In FModel under Wine with Wild Omission: the graph stays open; 49 nodes gave 27 converted and then 22 raw with 27 reported as already queued, exported as 91 files' worth of assets (1 failed: a render
+target, which has no picture in it); all 113 textures through the Type filter; refused while an export runs; Esc halfway; a copy with damaged data: 34 skipped with their reasons, 465 queued.

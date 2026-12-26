@@ -28,13 +28,9 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private static readonly SKColor NodeBody = new(18, 18, 18, 232);
     private static readonly SKColor NodeBorder = new(0, 0, 0, 255);
     private static readonly SKColor HoverBorder = new(255, 255, 255, 150);
-    // The editor's selection outline (orange) and marquee.
-    private static readonly SKColor SelectionBorder = new(241, 176, 0);
     // Search matches (cyan, so they don't look selected); the current one is brighter and thicker.
     private static readonly SKColor MatchBorder = new(0, 160, 200);
     private static readonly SKColor CurrentMatchBorder = new(90, 235, 255);
-    private static readonly SKColor MarqueeFill = new(255, 255, 255, 24);
-    private static readonly SKColor MarqueeBorder = new(255, 255, 255, 150);
     private static readonly SKColor PinText = new(235, 235, 235);
     private static readonly SKColor TitleShadow = new(0, 0, 0, 220);
     private static readonly SKColor CompactText = new(255, 255, 255, 140);
@@ -228,9 +224,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
 
     public bool SelectInRect(SKRect screenRect, ViewTransform view, bool additive)
     {
-        var world = new SKRect((float) view.ToWorldX(screenRect.Left), (float) view.ToWorldY(screenRect.Top),
-            (float) view.ToWorldX(screenRect.Right), (float) view.ToWorldY(screenRect.Bottom));
-        world = SKRect.Create(Math.Min(world.Left, world.Right), Math.Min(world.Top, world.Bottom), Math.Abs(world.Width), Math.Abs(world.Height));
+        var world = SelectionStyle.ToWorld(screenRect, view);
         var hits = _nodes.Where(n => SKRect.Create(n.X, n.Y, n.NodeWidth, n.NodeHeight).IntersectsWith(world)).ToList();
         if (!additive && _selected.SetEquals(hits)) return false;
         if (!additive) _selected.Clear();
@@ -394,18 +388,12 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
             var rect = SKRect.Create(node.X, node.Y, node.NodeWidth, node.NodeHeight);
             if (!rect.IntersectsWith(visible)) continue;
             DrawNode(canvas, node, rect, scale, text, fill, stroke);
-            if (_matches.Contains(node)) DrawOutline(canvas, rect, scale, stroke, node == _currentMatch ? CurrentMatchBorder : MatchBorder, node == _currentMatch ? 4f : 2f);
+            if (_matches.Contains(node)) SelectionStyle.DrawOutline(canvas, rect, CornerRadius, scale, stroke, node == _currentMatch ? CurrentMatchBorder : MatchBorder, node == _currentMatch ? 4f : 2f);
         }
 
         canvas.Restore();
 
-        if (_marquee is { } marquee)
-        {
-            using var mf = new SKPaint { Color = MarqueeFill, Style = SKPaintStyle.Fill };
-            using var mb = new SKPaint { Color = MarqueeBorder, Style = SKPaintStyle.Stroke, StrokeWidth = 1, PathEffect = SKPathEffect.CreateDash([4, 3], 0) };
-            canvas.DrawRect(marquee, mf);
-            canvas.DrawRect(marquee, mb);
-        }
+        if (_marquee is { } marquee) SelectionStyle.DrawMarquee(canvas, marquee);
 
         if (ShowTooltips && _drag == null) DrawTooltip(canvas, viewport, theme, typeface);
     }
@@ -549,17 +537,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         foreach (var pin in node.Output) DrawPin(canvas, node, pin, showText, text, fill, stroke);
     }
 
-    private static void DrawSelection(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke) => DrawOutline(canvas, rect, scale, stroke, SelectionBorder, 2f);
-
-    private static void DrawOutline(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke, SKColor color, float thickness)
-    {
-        var width = Math.Max(thickness, thickness / scale); // at least that many screen px when zoomed out
-        stroke.Color = color;
-        stroke.StrokeWidth = width;
-        var outer = SKRect.Inflate(rect, width, width);
-        canvas.DrawRoundRect(outer, CornerRadius + width, CornerRadius + width, stroke);
-        stroke.StrokeWidth = 1f;
-    }
+    private static void DrawSelection(SKCanvas canvas, SKRect rect, float scale, SKPaint stroke) => SelectionStyle.DrawOutline(canvas, rect, CornerRadius, scale, stroke, SelectionStyle.Border);
 
     private static void DrawTopRounded(SKCanvas canvas, SKRect rect, bool squareBottom, SKPaint paint)
     {
