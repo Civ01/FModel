@@ -11,7 +11,7 @@ namespace FModel.Viewers.RefGraph;
 /// layered layout, straight spokes for the radial one),
 /// "+N" badges for hidden/unresolved references, hover highlighting and a legend. Pure Skia, no WPF.
 /// </summary>
-public sealed class RefGraphScene : IViewerScene, IInteractiveScene
+public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHoverScene
 {
     /// <summary>Outline for nodes circular with the root.</summary>
     public static readonly SKColor CircularColor = new(0xE5, 0x48, 0x4D);
@@ -23,11 +23,13 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
     private const float DetailSize = 10f;
     public const float MinNodeWidth = 150f;
     public const float MaxNodeWidth = 300f;
+    private const float MaxCardText = 620f;
 
     private RefGraphModel _graph;
     private Dictionary<RefNode, HashSet<RefNode>> _neighbours = new();
     private Dictionary<RefNode, List<int>> _edgesOf = new();
     private RefNode _hovered;
+    private SKPoint? _card;
 
     // Edge geometry is static per graph: built once, drawn as one path (thousands of edges per frame otherwise).
     private SKPath[] _edgePaths = [];
@@ -83,6 +85,9 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
     public RefGraphModel Graph => _graph;
     public RefNode HoveredNode => _hovered;
 
+    /// <summary>Name of the container a node's package is read from, for its hover card; asked when the card is drawn. May return null.</summary>
+    public Func<RefNode, string> ContainerOf { get; set; }
+
     public bool FlipY => false;
     public bool UniformScale => true;
     public bool PanWithLeftButton => true;
@@ -99,6 +104,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
     {
         _graph = graph;
         _hovered = null;
+        _card = null;
         _neighbours = new Dictionary<RefNode, HashSet<RefNode>>();
         _edgesOf = new Dictionary<RefNode, List<int>>();
         BuildEdgeGeometry();
@@ -200,7 +206,35 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
         var hovered = pointer is { } p ? NodeAt(p, view) : null;
         if (hovered == _hovered) return false;
         _hovered = hovered;
+        _card = null;
         return true;
+    }
+
+    public bool WantsHoverCard => _hovered != null && _card == null;
+
+    public bool ShowHoverCard(SKPoint pointer)
+    {
+        if (!WantsHoverCard) return false;
+        _card = pointer;
+        return true;
+    }
+
+    public bool HideHoverCard()
+    {
+        if (_card == null) return false;
+        _card = null;
+        return true;
+    }
+
+    private void DrawHoverCard(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
+    {
+        if (_card is not { } at || _hovered == null) return;
+        using var text = new SKPaint { TextSize = theme.FontSize, Typeface = typeface };
+        var lines = HoverCard.WrapPath(_hovered.Path, Math.Min(MaxCardText, HoverCard.TextWidth(viewport)), line => text.MeasureText(line))
+            .Select(line => new TooltipLine(line)).ToList();
+        if (ContainerOf?.Invoke(_hovered) is { Length: > 0 } container)
+            lines.Add(new TooltipLine($"Container: {container}", TooltipLineKind.Dim));
+        HoverCard.Draw(canvas, viewport, theme, typeface, lines, at);
     }
 
     public void Render(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme)
@@ -224,6 +258,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene
 
         canvas.Restore();
         DrawLegend(canvas, viewport, theme, typeface);
+        DrawHoverCard(canvas, viewport, theme, typeface);
     }
 
     private void DrawEdges(SKCanvas canvas, ViewerTheme theme, SKRect visible, HashSet<RefNode> focus, float scale)

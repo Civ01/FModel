@@ -47,6 +47,19 @@ public interface IInteractiveScene
     object HitTest(SKPoint pointer, ViewTransform view);
 }
 
+/// <summary>A scene that shows a card about the hovered item once the pointer has rested on it for a moment. The view does the waiting.</summary>
+public interface IDelayedHoverScene
+{
+    /// <summary>Something is hovered and its card isn't open yet.</summary>
+    bool WantsHoverCard { get; }
+
+    /// <summary>Opens the card at a screen point (DIPs). It stays there until another item is hovered. Returns true if a redraw is needed.</summary>
+    bool ShowHoverCard(SKPoint pointer);
+
+    /// <summary>Returns true if a redraw is needed.</summary>
+    bool HideHoverCard();
+}
+
 /// <summary>A scene whose items can be moved with a left-drag. Screen coordinates are DIPs.</summary>
 public interface IDraggableScene
 {

@@ -1,17 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FModel.Viewers.Core;
 using SkiaSharp;
 using UEBlueprintGraphViewer.Nodes;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
 using static UEBlueprintGraphViewer.Engine.EngineEnums;
 
 namespace FModel.Viewers.BlueprintGraph;
-
-/// <summary>One tooltip line. <see cref="Swatch"/> draws a small color dot before the text (pin/node color).</summary>
-public readonly record struct TooltipLine(string Text, TooltipLineKind Kind = TooltipLineKind.Normal, SKColor? Swatch = null);
-
-public enum TooltipLineKind { Title, Normal, Dim }
 
 /// <summary>Hover text for Blueprint graph nodes and pins, worded like the Unreal Editor's own tooltips.</summary>
 public static class BlueprintGraphTooltips

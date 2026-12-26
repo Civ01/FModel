@@ -46,6 +46,7 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 - **`FModel/Viewers/Core`** (no WPF, so scenes render headless in tests and PNG export): `ViewTransform`, `AxisTicks`,
   `ViewerTheme`, `SceneImageExporter`, `Typefaces`, and the scene interfaces `IViewerScene`, `IInteractiveScene` (clickable
   items), `ISelectableScene` (Ctrl selection), `IDraggableScene` (movable items).
+- **`HoverCard`** draws the card next to the pointer for the ref-graph and BP graph. `IDelayedHoverScene`: the canvas opens the card once the pointer has rested for 500 ms.
 - **`SkiaCanvasView`** hosts a scene: wheel zooms, left/middle/right-drag pans, F or double-click on empty space fits,
   right-click without dragging opens the menu. A resized view fits again until the user pans or zooms. Redraws on demand only. Logs frames ≥100 ms (at most every 5 s).
 - **Split view:** a viewer opens under the asset's JSON in the same tab (`ViewerSplitPanel`); the splitter position is one
@@ -90,6 +91,8 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 - **Type** dropdown: the classes in the graph with their number (Texture2D (5)). Picking one dims all other nodes; what leads to the matches from the root (say, a
   material on the way to a texture) stays half visible, with its edges. Nothing moves or disappears; hovering a node shows its neighbours as usual. The list fills
   while classes are read; the choice stays through new depths, directions and roots, and isn't saved. Only finds what's within the depth.
+- **Hover card:** when the pointer rests on a node for half a second, a card shows the full path (as Copy Path gives it, wrapped at slashes if long) and the container
+  the package is read from (`pakchunk2-WindowsServer.utoc`; with patches, the one that wins). It stays put until the pointer leaves the node; clicks and the wheel close it.
 - **All edges**, shown above 1,500 edges: by default a dense graph draws only the edge that discovered each node; hovering
   always shows all of a node's edges.
 - Double-click opens the asset. Node menu: open, re-root, expand here, ref-graph in a new tab, Find References, copy
@@ -243,6 +246,7 @@ first export that isn't inside another one.
 - 2026-12-26: Widget preview (user asked for a rough one, with the packed Slate images or ImGui). Slate's layout rules and Skia, not ImGui: ImGui has none of
   Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
 - 2026-12-26: Ref-graph Type filter (user's proposal: hide or dim the rest). Dimmed, so that the way to a match stays readable; hiding with a new layout is an option.
+- 2026-12-26: Ref-graph hover card with path and container, after a delay (user's proposal).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -260,6 +264,8 @@ first export that isn't inside another one.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
+- **Widget preview: curtain rule.** "No texts or controls above" doesn't count lists, combo boxes and widgets drawn by C++ yet, so a page with a plain background and only
+  a list on it, lying over another page, would lose its background. Not seen in a game so far. Fix: count those kinds in `WidgetPainter.IsContent`.
 - Macro drill-in, a wider layout for big event graphs.
 
 ## 9. String table and data table viewer

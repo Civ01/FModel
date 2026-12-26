@@ -9,6 +9,7 @@ using System.Windows;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
 using CUE4Parse.UE4.IO.Objects;
+using CUE4Parse.UE4.VirtualFileSystem;
 using FModel.Framework;
 using FModel.Services;
 using FModel.Viewers.Core;
@@ -244,6 +245,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
     {
         _root = root;
         RootName = root.NameWithoutExtension;
+        _scene.ContainerOf = node => TryGetFile(node, out var file) && file is VfsEntry entry ? entry.Vfs.Name : null;
         Rebuild(fit: true);
     }
 

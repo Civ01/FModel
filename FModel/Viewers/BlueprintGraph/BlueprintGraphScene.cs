@@ -414,54 +414,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     {
         if (_pointer is not { } p || _hovered == null) return;
         var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin, VerboseFlags) : BlueprintGraphTooltips.ForNode(_hovered, VerboseFlags);
-        if (lines.Count == 0) return;
-
-        using var paint = new SKPaint { IsAntialias = true, TextSize = theme.FontSize, Typeface = typeface };
-        var metrics = paint.FontMetrics;
-        var lineHeight = metrics.Descent - metrics.Ascent + 2;
-        const float pad = 7f, swatch = 10f;
-
-        float LineWidth(TooltipLine line)
-        {
-            paint.FakeBoldText = line.Kind == TooltipLineKind.Title;
-            return paint.MeasureText(line.Text) + (line.Swatch != null ? swatch + 6 : 0);
-        }
-
-        var width = Math.Min(lines.Max(LineWidth) + pad * 2, Math.Max(120, viewport.Width - 8));
-        var height = lineHeight * lines.Count + pad * 2 - 2;
-
-        var x = p.X + 16;
-        var y = p.Y + 18;
-        if (x + width > viewport.Width - 4) x = p.X - 12 - width;
-        if (y + height > viewport.Height - 4) y = p.Y - 12 - height;
-        x = Math.Max(4, x);
-        y = Math.Max(4, y);
-
-        var rect = SKRect.Create(x, y, width, height);
-        using (var bg = new SKPaint { IsAntialias = true, Color = theme.CardBackground })
-            canvas.DrawRoundRect(rect, 4, 4, bg);
-        using (var border = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 1, Color = theme.CardBorder })
-            canvas.DrawRoundRect(rect, 4, 4, border);
-
-        canvas.Save();
-        canvas.ClipRect(SKRect.Inflate(rect, -2, -2));
-        using var dot = new SKPaint { IsAntialias = true };
-        var baseline = y + pad - metrics.Ascent;
-        foreach (var line in lines)
-        {
-            var tx = x + pad;
-            if (line.Swatch is { } color)
-            {
-                dot.Color = color;
-                canvas.DrawCircle(tx + swatch / 2, baseline - (metrics.CapHeight > 0 ? metrics.CapHeight : -metrics.Ascent * 0.7f) / 2, swatch / 2, dot);
-                tx += swatch + 6;
-            }
-            paint.FakeBoldText = line.Kind == TooltipLineKind.Title;
-            paint.Color = line.Kind == TooltipLineKind.Dim ? theme.TextDim : theme.Text;
-            canvas.DrawText(line.Text, tx, baseline, paint);
-            baseline += lineHeight;
-        }
-        canvas.Restore();
+        HoverCard.Draw(canvas, viewport, theme, typeface, lines, p);
     }
 
     private void DrawGrid(SKCanvas canvas, ViewTransform view, float scale)

@@ -330,4 +330,68 @@ public class RefGraphTests
         using var data = image.Encode(SKEncodedImageFormat.Png, 100);
         File.WriteAllBytes(Path.Combine(dir, "sample-hover.png"), data.ToArray());
     }
+
+    [Fact]
+    public void HoverCard_OpensOnRequestAndClosesWithTheNode()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
+        var asked = new List<RefNode>();
+        var scene = new RefGraphScene(g) { ContainerOf = n => { asked.Add(n); return "pakchunk23-Windows.utoc"; } };
+        var viewport = new SKSize(1200, 600);
+        var view = new ViewTransform { Plot = scene.GetPlotRect(viewport) };
+        view.Fit(scene.GetContentBounds()!.Value, scene.UniformScale, scene.MaxScale);
+        var other = g.Nodes.First(n => !n.IsRoot);
+        SKPoint Center(RefNode n) => view.ToScreen(n.X + n.Width / 2, n.Y + n.Height / 2);
+
+        using var surface = SKSurface.Create(new SKImageInfo(1200, 600));
+        void Render() => scene.Render(surface.Canvas, viewport, view, ViewerTheme.Dark);
+
+        Assert.False(scene.WantsHoverCard);
+        Assert.False(scene.ShowHoverCard(new SKPoint(2, 2))); // nothing hovered
+
+        scene.UpdateHover(Center(g.Root), view);
+        Render();
+        Assert.True(scene.WantsHoverCard);
+        Assert.Empty(asked); // not before the pointer has rested
+
+        Assert.True(scene.ShowHoverCard(Center(g.Root)));
+        Assert.False(scene.WantsHoverCard);
+        Render();
+        Assert.Equal([g.Root], asked);
+        using (var image = surface.Snapshot())
+        using (var data = image.Encode(SKEncodedImageFormat.Png, 100))
+        {
+            var dir = Path.Combine(AppContext.BaseDirectory, "TestResults", "refgraph-renders");
+            Directory.CreateDirectory(dir);
+            File.WriteAllBytes(Path.Combine(dir, "hover-card.png"), data.ToArray());
+        }
+
+        scene.UpdateHover(Center(g.Root) + new SKPoint(1, 0), view); // still the same node
+        Assert.False(scene.WantsHoverCard);
+        scene.UpdateHover(Center(other), view);
+        Render();
+        Assert.True(scene.WantsHoverCard);
+        Assert.Single(asked); // closed
+
+        scene.ShowHoverCard(Center(other));
+        Assert.True(scene.HideHoverCard());
+        scene.ShowHoverCard(Center(other));
+        SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport);
+        Assert.Single(asked); // not in an export
+
+        scene.UpdateHover(Center(other), view);
+        scene.ShowHoverCard(Center(other));
+        scene.SetGraph(g);
+        Assert.False(scene.HideHoverCard()); // gone with the old graph
+    }
+
+    [Theory]
+    [InlineData("Game/Content/A.uasset", 40, new[] { "Game/Content/A.uasset" })]
+    [InlineData("Game/Content/Maps/A.uasset", 14, new[] { "Game/Content/", "Maps/A.uasset" })]
+    [InlineData("Game/VeryLongFolder/A.uasset", 8, new[] { "Game/", "VeryLong", "Folder/", "A.uasset" })]
+    [InlineData("Game/A", 0, new[] { "G", "a", "m", "e", "/", "A" })]
+    [InlineData("", 10, new string[0])]
+    public void HoverCard_BreaksLongPathsAtSlashes(string path, int width, string[] lines) =>
+        Assert.Equal(lines, HoverCard.WrapPath(path, width, s => s.Length));
 }

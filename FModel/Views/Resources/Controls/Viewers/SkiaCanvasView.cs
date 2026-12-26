@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using FModel.Viewers.Core;
 using SkiaSharp;
 using SkiaSharp.Views.Desktop;
@@ -53,6 +54,7 @@ public class SkiaCanvasView : SKElement
     private bool _movingItem;
     private bool _selecting;
     private bool _selectAdditive;
+    private readonly DispatcherTimer _hoverTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     public SKSize ViewportSize => new((float) ActualWidth, (float) ActualHeight);
 
@@ -68,6 +70,8 @@ public class SkiaCanvasView : SKElement
         FocusVisualStyle = null;
         ClipToBounds = true;
         SizeChanged += (_, _) => InvalidateVisual();
+        Unloaded += (_, _) => HideHoverCard();
+        _hoverTimer.Tick += OnHoverTimer;
     }
 
     public void FitToView()
@@ -88,6 +92,8 @@ public class SkiaCanvasView : SKElement
     private static void OnSceneChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var view = (SkiaCanvasView) d;
+        view._hoverTimer.Stop();
+        (e.OldValue as IDelayedHoverScene)?.HideHoverCard();
         if (e.OldValue is IViewerScene oldScene) oldScene.Changed -= view.OnSceneContentChanged;
         if (e.NewValue is IViewerScene newScene) newScene.Changed += view.OnSceneContentChanged;
         view.InvalidateVisual();
@@ -144,6 +150,26 @@ public class SkiaCanvasView : SKElement
     private const int SlowFrameMs = 100;
     private long _lastSlowFrameLog;
 
+    /// <summary>Waits anew, so a card only opens once the pointer rests. Does nothing for an item whose card is open already.</summary>
+    private void WaitForHoverCard()
+    {
+        _hoverTimer.Stop();
+        if (Scene is IDelayedHoverScene { WantsHoverCard: true }) _hoverTimer.Start();
+    }
+
+    private void HideHoverCard()
+    {
+        _hoverTimer.Stop();
+        if ((Scene as IDelayedHoverScene)?.HideHoverCard() == true) InvalidateVisual();
+    }
+
+    private void OnHoverTimer(object sender, EventArgs e)
+    {
+        _hoverTimer.Stop();
+        if (IsMouseOver && _panButton == null && (Scene as IDelayedHoverScene)?.ShowHoverCard(ToSk(Mouse.GetPosition(this))) == true)
+            InvalidateVisual();
+    }
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
@@ -161,6 +187,8 @@ public class SkiaCanvasView : SKElement
         var p = e.GetPosition(this);
         View.ZoomAt(p.X, p.Y, fx, fy, Scene.MinZoom, Scene.MaxZoom, Scene.MaxScale);
         Scene.UpdateHover(ToSk(p), View);
+        HideHoverCard();
+        WaitForHoverCard();
         InvalidateVisual();
         e.Handled = true;
     }
@@ -170,6 +198,7 @@ public class SkiaCanvasView : SKElement
         base.OnMouseDown(e);
         Focus();
         if (Scene is null) return;
+        HideHoverCard();
 
         if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2)
         {
@@ -249,6 +278,7 @@ public class SkiaCanvasView : SKElement
 
         if (Scene.UpdateHover(ToSk(p), View))
             InvalidateVisual();
+        WaitForHoverCard();
     }
 
     protected override void OnMouseUp(MouseButtonEventArgs e)
@@ -324,6 +354,7 @@ public class SkiaCanvasView : SKElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
+        HideHoverCard();
         if (_panButton == null && Scene?.UpdateHover(null, View) == true)
             InvalidateVisual();
     }
