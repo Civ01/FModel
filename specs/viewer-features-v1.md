@@ -8,6 +8,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 |---|---|
 | Curve viewer | Done, confirmed by user 2026-11-23 |
 | Ref-graph | Done, in use |
+| Ref-graph: select and queue for export | Spec only, not built (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
@@ -247,11 +248,16 @@ first export that isn't inside another one.
   Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
 - 2026-12-26: Ref-graph Type filter (user's proposal: hide or dim the rest). Dimmed, so that the way to a match stays readable; hiding with a new layout is an option.
 - 2026-12-26: Ref-graph hover card with path and container, after a delay (user's proposal).
+- 2026-12-26: Ref-graph export (user): only selected entries are queued; what FModel's exporters add on their own stays as it is. Strict goes to the backburner, to keep
+  CUE4Parse easy to maintain.
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
+- **Ref-graph export: strict.** Queue Converted exports exactly the selected assets, without the materials, textures and DNA files FModel's exporters add (§12).
+  - Needs a "nothing extra" mark per queued item in CUE4Parse (`ExporterBase`, `MeshExporter`, `SkinnedAssetExporter`, `MaterialExporter`, `ExportSession`), which makes upstream
+    merges harder; that's why it waits (user). glTF and USD meshes would lose materials that aren't selected.
 - **Circular: Full chain.** Flag packages in a cycle with the root through any number of hops (same strongly connected component).
   - Where: `CircularReferences.Find` case `FullChain`, `IsSupported`, and the disabled dropdown item in `RefGraphViewerView.xaml`.
   - Measured: per root (forward ∩ backward closure) 0.1 ms median, 6.3 ms worst on ARK; one Tarjan pass over the index 45 ms on ARK, 6 ms on The Isle.
@@ -355,3 +361,65 @@ Memory: replacing the preview of that map ten times stays level.
 ### Code
 `FModel/Viewers/Widgets`: `WidgetDefaults` (jmap) → `WidgetTreeLoader` (tree of `WidgetNode`) → `WidgetLayout` → `WidgetPainter`, with images and fonts from `WidgetResources`;
 `WidgetPreview` ties them together, `WidgetScene` shows a recording of the result (`SKPicture`), `WidgetDescription` writes the hover text.
+
+## 12. Ref-graph: select and queue for export (spec, not built)
+Select nodes in the ref-graph and add their assets to FModel's own export queue (Views → Export Session), which does the exporting, progress, cancel and list of failures.
+
+### Selecting
+- As in the BP graph (§5.5): Ctrl+drag a box, Ctrl+Shift+drag adds, Ctrl+click toggles a node, Ctrl+A all, Esc clears. Left-drag still pans. Same outline as there.
+- **With a Type filter** the box and Ctrl+A take only matching nodes (pick Texture2D, Ctrl+A: every texture in the graph). Ctrl+click takes any node. While classes are still being
+  read, only the ones known so far match.
+- The status line shows "12 selected". Only drawn nodes can be selected, so the depth and the 2,000-node limit apply.
+- After a new depth, direction, Expand or re-root, nodes that are still drawn stay selected (by package ID). Changing the filter leaves the selection alone. It isn't saved.
+
+### Menu
+- Right-click on a selected node acts on the whole selection, on another node only on that one (the selection stays). On empty space: on the selection.
+- **Queue Raw Data (12)**, **Queue Converted (12)**, **Copy Paths** (one per line; replaces Copy Path when several are selected), Select All, Clear Selection.
+
+### What gets queued
+Only the selected assets, never what they reference in the graph.
+
+- **Raw Data:** the package's files as they are (`RawDataExporter`). Exactly the selection.
+- **Converted:** the package's main asset, found like the node's class (§4, Node colors), if it's a texture, sprite, flipbook, static or skeletal mesh, geometry collection, groom,
+  animation or material. A skeleton only if FModel's "Treat Skeletons as Empty Meshes" is on, as in FModel's own menu. Anything else is counted as "nothing to convert".
+- **FModel's exporters add some assets while they run**, as with any export in FModel:
+
+| Selected | Also exported |
+|---|---|
+| Texture, animation | nothing |
+| Mesh | its materials and their textures, unless "Auto-Export Attached Materials" is off (on by default); a skeletal mesh's DNA file always |
+| Material | its textures, always |
+
+- Format, quality and folders are FModel's settings. If "Export Immediately" is on, the export starts right after queueing, as with FModel's menus. No new settings.
+- Not included: JSON, audio and code (FModel writes them straight to disk, audio also needs the open tab); levels and Blueprints as scenes (one level can add hundreds of assets).
+
+### How it works
+- FModel's `CUE4ParseViewModel.Extract` can't be used: it resets the current tab for every asset, which would close the graph. A new class, `ViewModels/Viewers/AssetQueue`, loads each
+  package and calls the public `ExportSessionViewModel.Instance.Session.Add` instead. It opens no tab and shows no JSON.
+- **No upstream file changes**, neither in FModel nor CUE4Parse. Changed are only files our fork added: `RefGraphScene` (implements `ISelectableScene`, which `SkiaCanvasView` already
+  handles), `RefGraphViewerView`, `RefGraphViewerViewModel`, `AssetClassResolver` (shares how it finds the main asset). The drawing of box and outline moves from `BlueprintGraphScene` to
+  `Viewers/Core`.
+- What an upstream merge can break: `ExportSession.Add`, `RawDataExporter`, `ExportSessionViewModel` (`Session`, `IsRunning`, `ExportAutomaticallyAsync`). A rename shows as a compile error in
+  `AssetQueue` only.
+- Runs on FModel's worker (`ThreadWorkerView.Begin`), so Stop works; what's queued by then stays queued. FModel refuses it while it's busy, as for its own menus.
+
+### Errors
+- An asset that can't be read or converted is skipped and logged with its reason, 10 lines at most in the log pane, all in the log file. The rest carries on.
+- One summary line: "Queued 42 of 60 selected: 15 have nothing to convert, 2 are already queued, 1 failed."
+- **Already queued:** the queue knows an asset by its path only, so raw and converted of the same asset can't be in it together; the second is refused silently. Told by `TotalQueued` not
+  growing, and counted.
+- **While an export runs**, nothing is added and the log says so: the queue is emptied when the export ends, so late additions could get lost.
+
+### Measured (2026-12-26, outside FModel, all nodes of a graph)
+| Graph | Assets | Queue raw | Queue converted | Held in memory until exported |
+|---|---|---|---|---|
+| Wild Omission `DT_Items`, depth 2 | 514 | 2 ms | 349 in 0.3 s | 23 MB |
+| Wild Omission `DT_Items`, depth 5 | 821 | 2 ms | 495 in 0.7 s | 67 MB |
+| The Isle `BP_TestHuman`, depth 5 | 2,000 | 8 ms | 44 in 2 s | 3 MB (server: no pixels or meshes) |
+
+Exporting the 821 took 5 s with a peak of 1.2 GB for the whole process; that's FModel's exporters, not the queueing.
+
+### Checks before it's done
+- Unit tests: box, add, toggle, all, clear; with a filter; kept after a rebuild, dropped with the node; nothing selected in an empty graph.
+- In FModel with Wild Omission (has textures and meshes): graph tab stays open, files arrive for raw and converted, a broken asset doesn't stop the rest, raw then converted of one asset is
+  reported, Stop halfway, queueing while an export runs, memory back down after the export or Clear.
