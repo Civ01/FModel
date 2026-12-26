@@ -23,11 +23,11 @@ public sealed class QueueSummary(int total)
     public override string ToString()
     {
         var parts = new List<string>();
-        if (NothingToConvert > 0) parts.Add($"{NothingToConvert} {(NothingToConvert == 1 ? "has" : "have")} nothing to convert");
-        if (AlreadyQueued > 0) parts.Add($"{AlreadyQueued} {(AlreadyQueued == 1 ? "is" : "are")} already queued");
-        if (Failures.Count > 0) parts.Add($"{Failures.Count} failed");
+        if (NothingToConvert > 0) parts.Add($"{DependencyChain.Number(NothingToConvert)} {(NothingToConvert == 1 ? "has" : "have")} nothing to convert");
+        if (AlreadyQueued > 0) parts.Add($"{DependencyChain.Number(AlreadyQueued)} {(AlreadyQueued == 1 ? "is" : "are")} already queued");
+        if (Failures.Count > 0) parts.Add($"{DependencyChain.Number(Failures.Count)} failed");
         if (Stopped) parts.Add("stopped");
-        var text = $"Queued {Queued} of {Total} asset{(Total == 1 ? "" : "s")} for export";
+        var text = $"Queued {DependencyChain.Number(Queued)} of {DependencyChain.Number(Total)} asset{(Total == 1 ? "" : "s")} for export";
         return parts.Count == 0 ? text : $"{text}: {string.Join(", ", parts)}";
     }
 
@@ -35,6 +35,6 @@ public sealed class QueueSummary(int total)
     {
         for (var i = 0; i < Failures.Count && i < MaxListed; i++)
             yield return $"    {Failures[i].Path}: {Failures[i].Reason}";
-        if (Failures.Count > MaxListed) yield return $"    … and {Failures.Count - MaxListed} more, see the log file";
+        if (Failures.Count > MaxListed) yield return $"    … and {DependencyChain.Number(Failures.Count - MaxListed)} more, see the log file";
     }
 }

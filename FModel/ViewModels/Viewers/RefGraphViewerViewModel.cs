@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using AdonisUI.Controls;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
 using CUE4Parse.UE4.IO.Objects;
@@ -14,7 +15,10 @@ using FModel.Framework;
 using FModel.Services;
 using FModel.Viewers.Core;
 using FModel.Viewers.RefGraph;
+using FModel.Views.Resources.Controls;
 using Serilog;
+using MessageBox = AdonisUI.Controls.MessageBox;
+using MessageBoxImage = AdonisUI.Controls.MessageBoxImage;
 
 namespace FModel.ViewModels.Viewers;
 
@@ -240,6 +244,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
     {
         _targetsSelection = node == null || _scene.IsSelected(node);
         _targets = _targetsSelection ? _scene.SelectedNodes : [node];
+        CountChain();
         RaisePropertyChanged(nameof(HasTargets));
         RaisePropertyChanged(nameof(TargetsLabel));
         RaisePropertyChanged(nameof(TargetsWithMaterialsLabel));
@@ -253,12 +258,94 @@ public class RefGraphViewerViewModel : ViewerViewModel
 
     private string LabelTargets(string extra) => _targetsSelection ? $"Selected{extra} ({_targets.Count})" : $"This Asset{extra}";
 
+    private Task<DependencyChain> _chain;
+    private int _chainCount;
+    public string ChainLabel
+    {
+        get
+        {
+            var count = _chainCount > 0 ? DependencyChain.Number(_chainCount) : "…";
+            return $"{(_targetsSelection ? "Selected" : "This Asset")} + Full Chain ({count})";
+        }
+    }
+
+    /// <summary>Counts the targets and everything they depend on, in the background; the menu shows the number once it's there.</summary>
+    private void CountChain()
+    {
+        _chain = null;
+        _chainCount = 0;
+        if (_index != null && _targets.Count > 0)
+        {
+            var source = new PackageRefIndexSource(_index);
+            var ids = _targets.Select(n => n.Id).ToArray();
+            var chain = _chain = Task.Run(() => DependencyChain.Build(source, ids));
+            chain.ContinueWith(task => Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                if (_chain != chain || !task.IsCompletedSuccessfully) return; // another menu was opened since
+                _chainCount = task.Result.Packages.Count;
+                RaisePropertyChanged(nameof(ChainLabel));
+            }), TaskScheduler.Default);
+        }
+        RaisePropertyChanged(nameof(ChainLabel));
+    }
+
     public string TargetPaths => string.Join(Environment.NewLine, _targets.Select(n => n.Path));
     public string SelectedPaths => string.Join(Environment.NewLine, _scene.SelectedNodes.Select(n => n.Path));
 
     /// <summary>Adds the menu's targets to FModel's export queue.</summary>
-    public Task ExportTargets(AssetExport kind) =>
-        AssetQueue.Add(_targets.Select(n => TryGetFile(n, out var file) ? file : null).Where(f => f != null).ToList(), kind);
+    public Task ExportTargets(AssetExport kind) => Queue(_index, _targets.Select(n => n.Id), kind);
+
+    /// <summary>Adds the menu's targets and everything they depend on to FModel's export queue. Asks first if that's a lot.</summary>
+    public async Task ExportTargetsWithChain(AssetExport kind)
+    {
+        if (_chain is not { } counting || _index is not { } index) return;
+        try
+        {
+            var chain = await counting;
+            var level = chain.Depth;
+            if (chain.Packages.Count > DependencyChain.WarningThreshold)
+            {
+                var source = new PackageRefIndexSource(index);
+                var start = chain.DownTo(0).ToArray();
+                var largest = start.Length > 1 ? await Task.Run(() => DependencyChain.FindLargest(source, start)) : default;
+                var name = index.TryGetFile(largest.Id, out var file) ? file.NameWithoutExtension : null;
+                if (AskForLevel(chain, chain.Describe(name, largest.Count), kind) is not { } answer) return;
+                level = answer;
+            }
+            await Queue(index, chain.DownTo(level), kind);
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Ref-graph: exporting the full chain failed");
+            FLogger.Append(ELog.Error, () => FLogger.Text($"Ref-graph: the full chain couldn't be exported ({e.GetBaseException().Message})", Constants.WHITE, true));
+        }
+    }
+
+    private static Task Queue(PackageRefIndex index, IEnumerable<FPackageId> packages, AssetExport kind) =>
+        index == null ? Task.CompletedTask : AssetQueue.Add(packages.Select(id => index.TryGetFile(id, out var file) ? file : null).Where(f => f != null).ToList(), kind);
+
+    /// <summary>Down to which level the chain is to be exported; null = not at all.</summary>
+    private static int? AskForLevel(DependencyChain chain, string text, AssetExport kind)
+    {
+        if (kind == AssetExport.Converted)
+            text += "\n\nConverting loads all of them first, which can take a while and a few hundred MB of memory. Esc stops it.";
+
+        var buttons = new List<IMessageBoxButtonModel> { MessageBoxButtons.Custom("Export all", chain.Depth) };
+        if (chain.SuggestedLevel() is { } level)
+            buttons.Add(MessageBoxButtons.Custom($"Only down to level {level} ({DependencyChain.Number(chain.CountDownTo(level))})", level));
+        buttons.Add(MessageBoxButtons.Cancel());
+
+        var question = new MessageBoxModel
+        {
+            Caption = "Full Chain",
+            Text = text,
+            Icon = MessageBoxImage.Warning,
+            Buttons = buttons,
+            IsSoundEnabled = false
+        };
+        MessageBox.Show(question);
+        return question.Result == AdonisUI.Controls.MessageBoxResult.Custom && question.ButtonPressed?.Id is int answer ? answer : null;
+    }
 
     private bool _isBusy;
     public bool IsBusy

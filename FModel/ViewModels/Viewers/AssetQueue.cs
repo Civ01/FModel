@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -69,8 +70,17 @@ public static class AssetQueue
     private static QueueSummary Add(IFileProvider provider, ExportSession session, IReadOnlyList<GameFile> files, AssetExport kind, CancellationToken token)
     {
         var summary = new QueueSummary(files.Count);
+        var timer = Stopwatch.StartNew();
+        var done = 0;
         foreach (var file in files)
         {
+            done++;
+            if (timer.ElapsedMilliseconds > 250)
+            {
+                ApplicationService.ApplicationView.Status.UpdateStatusLabel($"{DependencyChain.Number(done)} of {DependencyChain.Number(files.Count)} assets", "Queueing");
+                timer.Restart();
+            }
+
             if (token.IsCancellationRequested)
             {
                 summary.Stopped = true;

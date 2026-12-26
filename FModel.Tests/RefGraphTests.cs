@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using CUE4Parse.UE4.IO.Objects;
 using FModel.Viewers.Core;
 using FModel.Viewers.RefGraph;
@@ -513,6 +514,7 @@ public class RefGraphTests
     {
         Assert.Equal("Queued 3 of 3 assets for export", new QueueSummary(3) { Queued = 3 }.ToString());
         Assert.Equal("Queued 0 of 1 asset for export: 1 has nothing to convert", new QueueSummary(1) { NothingToConvert = 1 }.ToString());
+        Assert.Equal("Queued 1,234 of 8,279 assets for export: 7,045 have nothing to convert", new QueueSummary(8279) { Queued = 1234, NothingToConvert = 7045 }.ToString());
         var summary = new QueueSummary(60) { Queued = 30, NothingToConvert = 15, AlreadyQueued = 1, Stopped = true };
         for (var i = 0; i < 12; i++) summary.Failures.Add(($"Game/A{i}.uasset", "broken"));
         Assert.Equal("Queued 30 of 60 assets for export: 15 have nothing to convert, 1 is already queued, 12 failed, stopped", summary.ToString());
@@ -520,4 +522,80 @@ public class RefGraphTests
         Assert.Equal("    … and 2 more, see the log file", summary.FailureLines().Last());
         Assert.True(summary.HasProblems);
     }
+
+    private static readonly FakeRefSource Chained = new FakeRefSource()
+        .Package("BP_A").Package("BP_B").Package("SM_1").Package("M_1").Package("T_1").Package("T_2").Package("BP_User")
+        .Imports("BP_A", "SM_1", "BP_B", "Missing")
+        .Imports("BP_B", "BP_A", "T_2")
+        .Imports("SM_1", "M_1")
+        .Imports("M_1", "T_1", "T_2")
+        .Imports("BP_User", "BP_A");
+
+    private static string[] Names(IEnumerable<FPackageId> ids) => ids.Select(id => new[] { "BP_A", "BP_B", "SM_1", "M_1", "T_1", "T_2", "BP_User", "Missing" }.Single(n => FakeRefSource.Id(n).Equals(id))).ToArray();
+
+    [Fact]
+    public void Chain_FollowsDependenciesToTheEnd_EachOnce()
+    {
+        var chain = DependencyChain.Build(Chained, [FakeRefSource.Id("BP_A")]);
+        // BP_B imports BP_A again; nothing that uses BP_A; nothing that isn't loaded.
+        Assert.Equal(["BP_A", "SM_1", "BP_B", "M_1", "T_2", "T_1"], Names(chain.Packages));
+        Assert.Equal(3, chain.Depth);
+        Assert.Equal([1, 2, 2, 1, 0], Enumerable.Range(0, 5).Select(chain.CountAt));
+        Assert.Equal(["BP_A", "SM_1", "BP_B"], Names(chain.DownTo(1)));
+        Assert.Equal(6, chain.DownTo(99).Count());
+    }
+
+    [Fact]
+    public void Chain_OfSeveral_CountsSharedOnesOnce()
+    {
+        var chain = DependencyChain.Build(Chained, new[] { "SM_1", "BP_B", "SM_1" }.Select(FakeRefSource.Id));
+        Assert.Equal(2, chain.CountAt(0));
+        Assert.Equal(6, chain.Packages.Count);
+        var (id, count) = DependencyChain.FindLargest(Chained, new[] { "T_1", "SM_1", "BP_B" }.Select(FakeRefSource.Id));
+        Assert.Equal(["BP_B"], Names([id]));
+        Assert.Equal(6, count);
+
+        var nothing = DependencyChain.Build(Chained, []);
+        Assert.Equal((0, 0, 0), (nothing.Packages.Count, nothing.Depth, nothing.CountDownTo(3)));
+        Assert.Null(nothing.SuggestedLevel());
+        var alone = DependencyChain.Build(Chained, [FakeRefSource.Id("T_1")]);
+        Assert.Equal((1, 0), (alone.Packages.Count, alone.Depth));
+    }
+
+    /// <summary>A root with the given number of new packages on each level.</summary>
+    private static DependencyChain Levels(params int[] counts)
+    {
+        var source = new FakeRefSource().Package("Root");
+        var parent = "Root";
+        for (var level = 1; level <= counts.Length; level++)
+        {
+            var names = Enumerable.Range(0, counts[level - 1]).Select(i => $"L{level}_{i}").ToArray();
+            foreach (var name in names) source.Package(name);
+            source.Imports(parent, names);
+            parent = names[0];
+        }
+        return DependencyChain.Build(source, [FakeRefSource.Id("Root")]);
+    }
+
+    [Fact]
+    public void Chain_SuggestsTheDeepestLevelWithinTheLimit()
+    {
+        Assert.Equal(2, Levels(56, 812, 1500, 100).SuggestedLevel());
+        Assert.Equal(1, Levels(1200, 10).SuggestedLevel()); // over the limit already, still less than all
+        Assert.Null(Levels(1200).SuggestedLevel()); // would be everything
+        Assert.Null(Levels(5, 5).SuggestedLevel());
+    }
+
+    [Fact]
+    public void Chain_IsDescribedByLevel()
+    {
+        Assert.Equal("1,012 assets: 1 selected, the rest is everything it depends on.\n\nLevel 1: 2  ·  Level 2: 1,001  ·  Level 3: 1  ·  Level 4: 2  ·  Level 5: 3  ·  deeper: 2",
+            Levels(2, 1001, 1, 2, 3, 1, 1).Describe("ignored", 5));
+        var two = DependencyChain.Build(Chained, new[] { "SM_1", "BP_B" }.Select(FakeRefSource.Id));
+        Assert.StartsWith("6 assets: 2 selected, the rest is everything they depend on.\nThe longest chain is that of BP_B, 6 assets by itself.\n\nLevel 1: 3", two.Describe("BP_B", 6));
+    }
+
+    [Fact]
+    public void Chain_CanBeStopped() =>
+        Assert.Throws<OperationCanceledException>(() => DependencyChain.Build(Chained, [FakeRefSource.Id("BP_A")], new CancellationToken(true)));
 }
