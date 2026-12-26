@@ -41,6 +41,10 @@ public sealed class WidgetNode
     public bool IsVariant;
     /// <summary>Hidden by default and as large as the screen (a fade, a loading screen): drawn faint, or it would cover everything else.</summary>
     public bool Faint;
+    /// <summary>A plain color over the whole screen on top of everything (a fade): not drawn, as a script hides it or an animation fades it.</summary>
+    public bool IsCurtain;
+    /// <summary>As large as the screen and over texts or controls, like a glass effect: hovering looks through it.</summary>
+    public bool IsOverContent;
     /// <summary>Width given the last time, for what wraps.</summary>
     internal float WrapWidth;
 }

@@ -76,6 +76,7 @@ public class WidgetSampleTests(ITestOutputHelper output)
                     using var png = hovered.Encode();
                     File.WriteAllBytes(Path.Combine(folder, file.NameWithoutExtension + ".hover.png"), png.ToArray());
                 }
+                foreach (var node in WidgetPreview.All(preview.Root).Where(n => n.IsCurtain)) output.WriteLine($"left out: {file.NameWithoutExtension} / {node.Name}");
                 // The hover text of every widget can be made.
                 foreach (var node in WidgetPreview.All(preview.Root)) Assert.NotEmpty(WidgetDescription.Lines(node, preview.Scale));
                 foreach (var node in WidgetPreview.All(preview.Root))

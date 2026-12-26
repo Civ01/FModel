@@ -196,7 +196,12 @@ public class WidgetViewerViewModel : ViewerViewModel
         HasContent = true;
         Status = $"{preview.Count:N0} widget{(preview.Count == 1 ? "" : "s")} · {_scene.Size.Width:0} × {_scene.Size.Height:0} px{(preview.Scale == 1 ? "" : $" · UI scale {preview.Scale:0.##}")}";
         var missing = result.Missing;
-        Message = preview.Root.Children.Count == 0 ? preview.Root.Note : (missing.Count == 0 ? null : $"{missing.Count} image{(missing.Count == 1 ? "" : "s")} or font{(missing.Count == 1 ? "" : "s")} can't be shown, see the log");
+        var messages = new List<string>();
+        if (preview.Root.Children.Count == 0) messages.Add(preview.Root.Note);
+        if (missing.Count > 0) messages.Add($"{missing.Count} image{(missing.Count == 1 ? "" : "s")} or font{(missing.Count == 1 ? "" : "s")} can't be shown, see the log");
+        var curtains = WidgetPreview.All(preview.Root).Where(n => n.IsCurtain).Select(n => n.Name).ToList();
+        if (curtains.Count > 0) messages.Add($"Left out {string.Join(", ", curtains)}: covers everything until the game takes it away");
+        Message = messages.Count == 0 ? null : string.Join("  ·  ", messages);
         MessageDetail = missing.Count == 0 ? null : string.Join('\n', missing.Take(40));
         LogMissing(missing);
         Log.Information("Widget preview: {Package}: {Count} widgets in {Elapsed} ms, {Missing} resources missing", _entry.Path, preview.Count, elapsed, missing.Count);

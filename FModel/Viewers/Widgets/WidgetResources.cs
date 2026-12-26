@@ -69,15 +69,13 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
 
     // ---- images ----
 
+    /// <summary>Whether a brush shows an image, not only its color.</summary>
+    public static bool HasImage(WidgetProps brush) => KeyOf(brush) != null;
+
     /// <summary>The image of a brush, or null if it's a plain color. <see cref="WidgetImage.Image"/> is null if it couldn't be read.</summary>
     public WidgetImage Image(WidgetProps brush)
     {
-        var key = brush.GetValueOrDefault("ResourceObject") switch
-        {
-            FPackageIndex { IsNull: false } index => PathOf(index),
-            string { Length: > 0 } path and not "None" => path,
-            _ => brush.Enum("ResourceName") is { Length: > 0 } name and not "None" ? "file:" + name : null,
-        };
+        var key = KeyOf(brush);
         if (key == null) return null;
         if (!_images.TryGetValue(key, out var image))
         {
@@ -95,6 +93,13 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         if (image is { Image: null, Note: not null }) Miss(key, image.Note);
         return image;
     }
+
+    private static string KeyOf(WidgetProps brush) => brush.GetValueOrDefault("ResourceObject") switch
+    {
+        FPackageIndex { IsNull: false } index => PathOf(index),
+        string { Length: > 0 } path and not "None" => path,
+        _ => brush.Enum("ResourceName") is { Length: > 0 } name and not "None" ? "file:" + name : null,
+    };
 
     /// <summary>Up to UE 5.2 a package doesn't know the names of imports that aren't in the archives.</summary>
     private static string PathOf(FPackageIndex index) => index.ResolvedObject?.GetPathName() ?? $"import {-index.Index} of {index.Owner?.Name} (its name isn't known)";
@@ -151,9 +156,18 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
         var texture = parameters.Textures.Select(t => (t.Key, Texture: t.Value.Load() as UTexture2D)).Where(t => t.Texture != null)
             .OrderBy(t => Regex.IsMatch($"{t.Key} {t.Texture.Name}", "normal|noise|mask|rough|_N$", RegexOptions.IgnoreCase) ? 1 : 0).Select(t => t.Texture).FirstOrDefault();
         var image = texture == null ? null : From(texture);
+        if (texture == null && Video(material) is { } video) return new WidgetImage(null, default, default, White, $"a material that plays a video ({video}), which only the game can");
         if (image is { Image: not null }) return image with { Tint = tint ?? White, Note = note };
         return tint is { } color ? new WidgetImage(null, default, default, color, null) : new WidgetImage(null, default, default, White,
             image == null ? "a material without a texture or color to show" : $"a material whose texture {texture.Name} can't be shown: {image.Note}");
+    }
+
+    /// <summary>Name of the media texture a material shows, if any.</summary>
+    private static string Video(UMaterialInterface material)
+    {
+        UObject current = material;
+        for (var i = 0; i < 16 && current is UMaterialInstance { Parent: { IsNull: false } parent }; i++) current = parent.Load();
+        return (current as UMaterial)?.ReferencedTextures.Select(t => t is { IsNull: false } ? t.Load() : null).FirstOrDefault(t => t is UMediaTexture or UBinkMediaTexture)?.Name;
     }
 
     /// <summary>Engine images are packed as files: "../../../Engine/Content/Slate/Common/Button.png".</summary>

@@ -26,11 +26,45 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
     public void Draw(SKCanvas canvas, WidgetNode root)
     {
         (_root, _content) = (root, false);
+        FindCurtains();
         Draw(canvas, root, new Look(White, White), canvas.TotalMatrix);
     }
 
     /// <summary>With the hidden widgets, a fully transparent color counts as one a script or animation sets later.</summary>
     private SKColorF Shown(SKColorF color) => layout.ShowHidden && color.Alpha <= 0 ? color.WithAlpha(1) : color;
+
+    private static bool IsContent(WidgetNode node) => node.Kind is "TextBlock" or "RichTextBlock" or "Button" or "CheckBox" or "Slider" or "ProgressBar" or "EditableText" or "EditableTextBox";
+
+    /// <summary>
+    /// Opaque plain colors that would hide all texts and controls, with none of them on top. A UI can't stay like that: its script hides
+    /// them. With the hidden widgets they're drawn faint instead.
+    /// </summary>
+    private void FindCurtains()
+    {
+        var drawn = new List<(WidgetNode Node, bool Opaque)>();
+        Collect(_root, 1);
+        var first = drawn.FindIndex(d => IsContent(d.Node));
+        for (var i = drawn.Count - 1; first >= 0 && i > first && !IsContent(drawn[i].Node); i--)
+            drawn[i].Node.IsCurtain = drawn[i].Opaque && layout.AtScreen && !layout.ShowHidden && Covers(drawn[i].Node);
+
+        void Collect(WidgetNode node, float alpha)
+        {
+            node.IsCurtain = false;
+            if (!node.Arranged || layout.Hidden(node)) return;
+            alpha *= Math.Clamp(node.Props.Number("RenderOpacity", 1), 0, 1);
+            if (alpha <= 0) return;
+            drawn.Add((node, alpha * PlainAlpha(node) > 0.95f));
+            foreach (var child in Ordered(node)) Collect(child, alpha);
+        }
+    }
+
+    /// <summary>How opaque the plain color is that a widget fills itself with; 0 if it has an image or nothing.</summary>
+    private static float PlainAlpha(WidgetNode node)
+    {
+        var (brush, color) = node.Kind switch { "Image" => ("Brush", "ColorAndOpacity"), "Border" => ("Background", "BrushColor"), _ => (null, null) };
+        if (brush == null || node.Props.Struct(brush) is not { Count: > 0 } look || look.Enum("DrawAs") == "NoDrawType" || WidgetResources.HasImage(look)) return 0;
+        return look.SlateColor("TintColor", White).Alpha * node.Props.Color(color).Alpha;
+    }
 
     private bool Covers(WidgetNode node)
     {
@@ -54,8 +88,11 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         // If the whole Blueprint starts hidden, that says nothing about its parts.
         if (node != _root && WidgetLayout.HiddenByDefault(node)) look = look with { Hidden = true };
         // Hidden, or on top of texts and controls: a fade or loading screen that goes away in the game. Not in a widget of its own size, which images often fill.
-        node.Faint = layout.AtScreen && (look.Hidden || layout.ShowHidden && _content) && node.Kind is ("Image" or "Border" or "Button" or "Widget") && Covers(node);
-        _content |= !node.Faint && node.Kind is ("TextBlock" or "RichTextBlock" or "Button" or "CheckBox" or "Slider" or "ProgressBar" or "EditableText" or "EditableTextBox");
+        var covers = layout.AtScreen && node.Kind is ("Image" or "Border" or "Button" or "Widget") && Covers(node);
+        node.IsOverContent = covers && _content;
+        node.Faint = covers && (look.Hidden || layout.ShowHidden && _content);
+        if (node.IsCurtain) return;
+        _content |= !node.Faint && IsContent(node);
         var own = node.Faint ? look.Tinted(new SKColorF(1, 1, 1, FaintOpacity)) : look; // not for what's inside
         resources.Widget = node.Name;
         var area = SKRect.Create(node.Size);

@@ -215,7 +215,7 @@ public sealed class WidgetScene : IViewerScene, IInteractiveScene, IDisposable
     /// <summary>The <see cref="WidgetNode"/> under the pointer.</summary>
     public object HitTest(SKPoint pointer, ViewTransform view) => Find(pointer, view)?.Node;
 
-    /// <summary>The topmost widget with something to see, or else the innermost panel or hidden cover.</summary>
+    /// <summary>The topmost widget with something to see, or else the innermost panel or something that lies over everything.</summary>
     private Item? Find(SKPoint pointer, ViewTransform view)
     {
         var at = new SKPoint((float) view.ToWorldX(pointer.X) / _scale, (float) view.ToWorldY(pointer.Y) / _scale);
@@ -225,7 +225,7 @@ public sealed class WidgetScene : IViewerScene, IInteractiveScene, IDisposable
             var item = _items[i];
             var inside = item.Inverse.MapPoint(at);
             if (inside.X < 0 || inside.Y < 0 || inside.X >= item.Node.Size.Width || inside.Y >= item.Node.Size.Height || !item.Clip.Contains(at)) continue;
-            if (!Panels.Contains(item.Node.Kind) && !item.Node.Faint) return item;
+            if (!Panels.Contains(item.Node.Kind) && !item.Node.Faint && !item.Node.IsCurtain && !item.Node.IsOverContent) return item;
             if (panel is not { } best || Area(item.Node) < Area(best.Node)) panel = item;
         }
         return panel;

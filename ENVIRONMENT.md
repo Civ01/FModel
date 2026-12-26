@@ -98,7 +98,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Four kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 222 passed, 6 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 223 passed, 6 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 298/310, 5.6 297/310, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
@@ -120,7 +120,7 @@ covered by any of them: check that in FModel itself (§5).
 | `BlueprintGraphSearchTests` | 23 | what a search term finds per filter, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 16 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; and cases that must be left alone |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
-| `WidgetTests` | 28 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
+| `WidgetTests` | 29 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
 | `TypeLayoutTests` | 5 | layout of Blueprint structs and enums: names, types, defaults, left-out `_MAX`, nested types loaded only when opened |
 
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
@@ -168,6 +168,8 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   `samples/v10/4.27`) and `WildOmission` (**5.3**, with `Wild.jmap`). Both unencrypted, with game screenshots at 1920 × 1080. Neither paks nor screenshots go into the repo.
 - Pictures: `TestResults/widgets/<project>/<name>.png`. It fails if one throws; whether it looks right needs eyes. Screenshots: Sandfox 1 `WGT_PressACanvas`,
   2 `MainMenuWidgetBP`, 3 `DisplayMenuWidgetBP` + `GlobalNavigationBP`, 5 `NavigationMapBP`, 6 `PauseMenuWidgetBP`; Wild Omission 1 `WBP_CraftingMenu`, 2 `WBP_PlayerHUD`.
+- `samples/widgets/WBP_Title`: The Isle's title screen as saved properties plus four images (user, 2026-12-26), as the client archives are too large to share. The
+  sample test can't read it.
 - `WIDGETS_ONLY=<part of a name>` limits it, `WIDGETS_HOVER=x,y` adds a picture with outlines and the hover text, `WIDGETS_HIDDEN=1` draws hidden widgets too.
 
 **Finding out why a graph is wrong**

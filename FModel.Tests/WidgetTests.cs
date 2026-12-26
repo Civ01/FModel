@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text;
 using FModel.Viewers.Core;
 using FModel.Viewers.Widgets;
@@ -218,14 +219,15 @@ public class WidgetTests
     }
 
     [Theory]
-    [InlineData(false, false, 0)] // as the game starts: black
+    [InlineData(false, false, 255)] // left out
     [InlineData(true, true, 190)]
-    public void VisibleCoverOverText_IsFaint_OnlyWithHiddenWidgets(bool showHidden, bool faint, int brightness)
+    public void VisibleCurtain_IsLeftOut_AndFaintWithHiddenWidgets(bool showHidden, bool faint, int brightness)
     {
         var cover = Node("Image", Black);
         var root = Node("Overlay", "", ("", Node("TextBlock")), ("", cover));
         Assert.InRange(Brightness(root, showHidden), brightness - 3, brightness + 3);
         Assert.Equal(faint, cover.Faint);
+        Assert.Equal(!faint, cover.IsCurtain);
 
         // An image that fills a widget of its own size, like a button's icon, isn't a cover.
         var resources = new WidgetResources(null, null);
@@ -235,6 +237,28 @@ public class WidgetTests
         using var canvas = new SKCanvas(bitmap);
         new WidgetPainter(resources, layout).Draw(canvas, root);
         Assert.False(cover.Faint);
+    }
+
+    [Fact]
+    public void OnlyTopmostOpaqueColors_AreCurtains()
+    {
+        bool Curtain(WidgetNode cover, params WidgetNode[] onTop)
+        {
+            Brightness(Node("Overlay", "", [("", Node("TextBlock")), ("", cover), .. onTop.Select(n => ("", n))]), false);
+            return cover.IsCurtain;
+        }
+        var black = Black.Trim();
+        Assert.True(Curtain(Node("Image", Black)));
+        Assert.True(Curtain(Node("Image", Black), Node("Image", Black))); // two of them
+        Assert.False(Curtain(Node("Image", Black), Node("Button"))); // the background of a page
+        Assert.False(Curtain(Node("Image", black.Replace("\"A\":1}}", "\"A\":0.6}}")))); // dims
+        Assert.False(Curtain(Node("Image", black.Replace("\"DrawAs\"", "\"ResourceObject\":\"/Game/T.T\",\"DrawAs\"")))); // a picture
+        Assert.False(Curtain(Node("Image", black + ",\"Visibility\":\"Hidden\"")));
+
+        // Without texts or controls below there's nothing it could hide.
+        var background = Node("Image", Black);
+        Brightness(Node("Overlay", "", ("", background), ("", Node("TextBlock"))), false);
+        Assert.False(background.IsCurtain);
     }
 
     [Theory]

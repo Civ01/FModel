@@ -323,6 +323,8 @@ explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings fil
 - **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script or animation shows later, also fully transparent ones; on a full screen, one that covers everything or
   lies over texts and controls, like a fade or loading screen, is drawn at 25% so the rest stays visible, and hover prefers what's under it); Full screen, on by itself if the root canvas depends on its size, else the
   widget has the size it asks for. Export as PNG at real size with a transparent background.
+- **Curtains:** on a full screen, an opaque plain color that covers everything, with texts or controls under it and none above, is left out, as the game's UI can't stay like
+  that. The banner names it; with Hidden widgets it's drawn at 25%. Images over the whole screen (glass, scan lines) are drawn, but hovering looks through them.
 - Errors and missing images or fonts show in a banner and in FModel's log pane: name, reason, the widgets that use it, and archives that aren't loaded (10 lines at
   most, everything in the log file; each once per viewer). It doesn't matter which chunk an asset is in, as long as its archive is loaded. Loading runs on its own thread with a large stack and a 60 s limit (`BlueprintDecompiler.Isolated`).
 
@@ -339,8 +341,8 @@ Compared by eye with the user's game screenshots. Everything not listed under "W
 | The Siege and the Sandfox (4.27) | 87 (5,170 widgets) | 0 | 0 | 0.6 s, frame 56 ms |
 | Wild Omission (5.3) | 61 (4,706 widgets) | 0 | 1 (map drawn at runtime) | 0.3 s, frame 6 ms |
 
-Open: The Isle's `WBP_Title` came out black with hidden widgets on (user, 2026-12-26; the client's files are too large to share). Its outlines show several widgets of
-screen size on top of each other. Faint covers and showing transparent widgets are the attempts so far; its JSON (Save Properties) would tell.
+The Isle's `WBP_Title` came out black (user, 2026-12-26): its `FullscreenFade` is a black image over everything, visible by default, that the script hides and the quit
+animation uses. Led to the curtain rule above; checked by rebuilding the widget from the JSON the user sent.
 Known difference: Sandfox's navigation map is yellow/green instead of its region colors, which a script gives the material.
 Memory: replacing the preview of that map ten times stays level.
 
