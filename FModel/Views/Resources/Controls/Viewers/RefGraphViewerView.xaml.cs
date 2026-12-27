@@ -102,6 +102,8 @@ public partial class RefGraphViewerView : UserControl
 
     private void OnConvert(object sender, RoutedEventArgs e) => _ = ViewModel?.ExportTargets(AssetExport.Converted);
 
+    private void OnConvertOnly(object sender, RoutedEventArgs e) => _ = ViewModel?.ExportTargets(AssetExport.ConvertedOnly);
+
     private void OnConvertChain(object sender, RoutedEventArgs e) => _ = ViewModel?.ExportTargetsWithChain(AssetExport.Converted);
 
     private void OnSelectAll(object sender, RoutedEventArgs e)

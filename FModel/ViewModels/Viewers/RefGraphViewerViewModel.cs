@@ -247,12 +247,14 @@ public class RefGraphViewerViewModel : ViewerViewModel
         CountChain();
         RaisePropertyChanged(nameof(HasTargets));
         RaisePropertyChanged(nameof(TargetsLabel));
+        RaisePropertyChanged(nameof(TargetsOnlyLabel));
         RaisePropertyChanged(nameof(TargetsWithMaterialsLabel));
         RaisePropertyChanged(nameof(CopyPathLabel));
     }
 
     public bool HasTargets => _targets.Count > 0;
     public string TargetsLabel => LabelTargets("");
+    public string TargetsOnlyLabel => LabelTargets(" Only");
     public string TargetsWithMaterialsLabel => LabelTargets(" + Materials and Textures");
     public string CopyPathLabel => _targets.Count > 1 ? $"Copy Paths ({_targets.Count})" : "Copy Path";
 

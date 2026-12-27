@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-26. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-27. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -8,7 +8,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 |---|---|
 | Curve viewer | Done, confirmed by user 2026-11-23 |
 | Ref-graph | Done, in use |
-| Ref-graph: select and export | Selection, raw, converted and full chain done 2026-12-26; strict next (§12) |
+| Ref-graph: select and export | Done 2026-12-27: selection, raw, converted, full chain, selected only (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
@@ -161,7 +161,7 @@ first export that isn't inside another one.
 - Editor metadata (Latent, Development Only, Call In Editor) isn't in cooked games, so it can't be shown.
 
 ### 5.5 Selecting and moving nodes
-- Ctrl+drag selects in a box (Ctrl+Shift adds), Ctrl+click toggles, Ctrl+A all, Esc clears.
+- Ctrl+drag selects in a box (Ctrl+Shift adds), Ctrl+click toggles, Ctrl+A all. Esc or Ctrl+click on empty space clears.
 - Left-drag moves a node, or the whole selection if the node is selected; wires follow. On empty space it pans. Moved nodes
   come to the front.
 - Positions aren't saved: showing another graph or Decompile Again restores the layout. Copy, PNG export and Fit use the
@@ -248,8 +248,8 @@ first export that isn't inside another one.
   Slate's panels, brushes or fonts, and only runs inside the OpenGL window. Game screenshots are used for comparison instead of designer ones (user).
 - 2026-12-26: Ref-graph Type filter (user's proposal: hide or dim the rest). Dimmed, so that the way to a match stays readable; hiding with a new layout is an option.
 - 2026-12-26: Ref-graph hover card with path and container, after a delay (user's proposal).
-- 2026-12-26: Ref-graph export (user): same as FModel first, then full chain, then strict. Export Raw and Convert directly in the menu with the variants one level below (user, after trying two levels). Strict comes last because
-  it's the only one that changes CUE4Parse. FModel's queue, not one asset at a time (5-20 times slower, §12).
+- 2026-12-26: Ref-graph export (user): same as FModel first, then full chain, then strict. Export Raw and Convert directly in the menu with the variants one level below (user, after trying two levels). Strict was planned last because
+  it seemed to need a CUE4Parse change; it didn't. FModel's queue, not one asset at a time (5-20 times slower, §12).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -366,10 +366,11 @@ Select nodes in the ref-graph and add their assets to FModel's own export queue 
 |---|---|---|
 | 1 | Selection; Export Raw ▸ Selected; Convert ▸ Selected + Materials and Textures | Done 2026-12-26, tried by user |
 | 2 | Full Chain for both, with a question when it's large | Done 2026-12-26 |
-| 3 | Convert ▸ Selected Only (strict) | Agreed, not built |
+| 3 | Convert ▸ Selected Only (strict) | Done 2026-12-27 |
 
 ### Selecting
-- As in the BP graph (§5.5): Ctrl+drag a box, Ctrl+Shift+drag adds, Ctrl+click toggles a node, Ctrl+A all, Esc clears. Left-drag still pans. Same outline as there.
+- As in the BP graph (§5.5): Ctrl+drag a box, Ctrl+Shift+drag adds, Ctrl+click toggles a node, Ctrl+A all. Esc or Ctrl+click on empty space clears (user, 2026-12-27;
+  not with Shift, which only ever adds). Left-drag still pans. Same outline as there.
 - **With a Type filter** the box and Ctrl+A take only matching nodes (pick Texture2D, Ctrl+A: every texture in the graph). Ctrl+click takes any node. While classes are still being
   read, only the ones known so far match.
 - "12 selected" shows over the graph's top right corner, not in the toolbar: there it can wrap the row, which moves the graph under the pointer. Only drawn nodes can be selected.
@@ -380,16 +381,16 @@ Select nodes in the ref-graph and add their assets to FModel's own export queue 
 Right-click on a selected node acts on the whole selection ("Selected (12)"), on another node only on that one ("This Asset"; the selection stays), on empty space on the selection.
 
 - **Export Raw ▸** Selected (12) · Selected + Full Chain (340)
-- **Convert ▸** *Selected Only (12)* · Selected + Materials and Textures (12) · Selected + Full Chain (340)
+- **Convert ▸** Selected Only (12) · Selected + Materials and Textures (12) · Selected + Full Chain (340)
 - **Copy Paths (12)** (also Ctrl+C), one per line. Empty space also has Select All and Clear Selection.
 
-Export Raw has no strict variant because it never adds anything. *Italic: step 3.*
+Export Raw has no strict variant because it never adds anything.
 
 ### What gets queued
 - **Export Raw:** the package's files as they are (`RawDataExporter`). Exactly the selection.
 - **Convert:** the package's main asset, found like the node's class (§4, Node colors), if it's a texture, sprite, flipbook, static or skeletal mesh, geometry collection, groom,
   animation or material. A skeleton only if FModel's "Treat Skeletons as Empty Meshes" is on, as in FModel's own menu. Anything else is counted as "nothing to convert".
-- **FModel's exporters add some assets while they run**, as with any export in FModel:
+- **FModel's exporters add some assets while they run**, as with any export in FModel. *Selected Only* leaves these out:
 
 | Selected | Also exported |
 |---|---|
@@ -403,7 +404,7 @@ Export Raw has no strict variant because it never adds anything. *Italic: step 3
 ### How it works
 - FModel's `CUE4ParseViewModel.Extract` can't be used: it resets the current tab for every asset, which would close the graph. `ViewModels/Viewers/AssetQueue` loads each
   package and calls the public `ExportSessionViewModel.Instance.Session.Add` instead. It opens no tab and shows no JSON.
-- **No upstream file changes** in steps 1 and 2. `RefGraphScene` implements `ISelectableScene`, `SelectionStyle` (Core) draws box and outline for both graphs, `QueueSummary` words the log line.
+- **No upstream file changes**, neither in FModel nor in CUE4Parse. `RefGraphScene` implements `ISelectableScene`, `SelectionStyle` (Core) draws box and outline for both graphs, `QueueSummary` words the log line.
 - What an upstream merge can break: `ExportSession.Add`, `RawDataExporter`, `ExportSessionViewModel` (`Session`, `IsRunning`, `ExportAutomaticallyAsync`). A rename shows as a compile error in
   `AssetQueue` only.
 - Runs on FModel's worker (`ThreadWorkerView.Begin`), with the progress in the status bar ("Queueing 861 of 8,279 assets"), so Esc stops it; what's queued by then stays queued. FModel refuses it while it's busy, as for its own menus.
@@ -442,11 +443,14 @@ Chain sizes, up to 300 random assets per name prefix (typical / largest), measur
 | `MI_` | - | 34 / 266 |
 | `BP_` | 21 / 841 | 118 / 8,459 (1 in 10 has about 6,800 or more) |
 
-### Step 3: strict
-- Queue marks an asset as "only this one"; while it exports, whatever its exporter adds is ignored. Everything from FModel's own menus stays as it is.
-- All additions go through `ExportSession.Add`, so by reading the code only `ExportSession.cs` in CUE4Parse changes, 10-20 lines. Upstream changes that file often (34 commits from May to
-  December 2026). Needs a test that only the selection comes out: if upstream adds assets another way, strict would silently stop being strict.
-- glTF and USD meshes lose materials that aren't selected.
+### Selected only (strict)
+- Exactly the selected assets, each with the same content as in a normal export.
+- `SelectedOnlyExporter` (ours) wraps the exporters that add assets: materials, skeletal and static meshes, Houdini and IR meshes, geometry collections. It hands the real exporter a
+  stand-in session whose `Add` does nothing. Everything else (textures, animations, grooms...) adds nothing and is queued as usual. FModel's own menus are unaffected.
+- **What gets lost:** a glTF mesh keeps its look, since materials and textures are inside the file. A USD mesh still points to its material files, which are only there if they're exported too;
+  a USD material leaves out textures that aren't. Materials in the other formats are JSON and name their textures either way.
+- **What an upstream merge can break:** a new member in `IExportSession` is a compile error in `SelectedOnlyExporter`. A new kind of exporter that adds assets, or additions by another way than
+  `Add`, would still compile. For meshes, materials, textures and animations `bp-tests.sh exports` notices (`ENVIRONMENT.md` §4); run it after an upstream sync.
 
 ### Measured (2026-12-26, outside FModel, all nodes of a graph)
 | Graph | Assets | Queue raw | Queue converted | Held in memory until exported |
@@ -465,3 +469,8 @@ target, which has no picture in it); all 113 textures through the Type filter; r
 ### Checked (full chain)
 In FModel under Wine with The Isle: `BP_3DCharacter` alone and all 5 nodes of a graph (8,279 assets each): question shown, down to level 2 (361), Cancel and × (nothing happens), Export all with
 Esc halfway; all 8,279 raw exported in 13 s, 0 failed. A chain of 6 goes through without a question.
+
+### Checked (selected only)
+- Wild Omission, 125 meshes, materials, textures and animations in each mesh format: 125 exported instead of 157, all files identical to the normal export except one USD material without its
+  texture. glTF can't export animations (25 failed, with and without strict).
+- In FModel under Wine, the 49 nodes from step 1: 27 exported instead of 91, 0 failed. Ctrl+click on empty space clears; plain click and Ctrl+Shift+click don't.

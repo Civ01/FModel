@@ -33,8 +33,10 @@ public enum AssetExport
 {
     /// <summary>The package's files as they are.</summary>
     Raw,
-    /// <summary>The package's main asset in the formats of FModel's export settings.</summary>
-    Converted
+    /// <summary>The package's main asset in the formats of FModel's export settings, with what FModel's exporters add to it.</summary>
+    Converted,
+    /// <summary>The same without anything added.</summary>
+    ConvertedOnly
 }
 
 /// <summary>
@@ -96,7 +98,8 @@ public static class AssetQueue
                 }
                 else if (LoadConvertible(provider, file) is { } asset)
                 {
-                    session.Add(asset);
+                    if (kind == AssetExport.ConvertedOnly && SelectedOnlyExporter.For(asset) is { } exporter) session.Add(exporter);
+                    else session.Add(asset);
                 }
                 else
                 {

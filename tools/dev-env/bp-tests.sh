@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Builds FModel.Tests and runs the Blueprint, table and widget checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
-#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), widgets, then The Isle
+#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), widgets, exports, then The Isle
 #   tools/dev-env/bp-tests.sh samples            # only the samples
 #   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of two games
+#   tools/dev-env/bp-tests.sh exports            # "Selected Only" against FModel's normal export, all mesh formats
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
@@ -40,6 +41,12 @@ widgets() {
   done
 }
 
+exports() {
+  echo "== exports: Wild Omission"
+  EXPORT_PAKS=$WIDGETS/WildOmission/Paks EXPORT_JMAP=$WIDGETS/WildOmission/Wild.jmap EXPORT_GAME=GAME_UE5_3 run ExportSampleTests |
+    sed 's/.*\[OUTPUT\] /   /' | grep -E 'selected,|different:|failed:|\[FAIL\]|Exception|Assert' || true
+}
+
 game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~2 min)"
@@ -67,5 +74,6 @@ case ${1:-all} in
   game) game ;;
   dump) dump "$2" "$3" "$4" ;;
   widgets) widgets ;;
-  *) samples; widgets; game ;;
+  exports) exports ;;
+  *) samples; widgets; exports; game ;;
 esac

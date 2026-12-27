@@ -36,16 +36,18 @@
             <MenuItem Header="Show Ref-Graph in New Tab" Click="OnShowRefGraphInNewTab" />
             <MenuItem Header="Find References" Click="OnFindReferences" />
             <Separator />
-            <MenuItem Header="Export Raw" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True"
+            <MenuItem Header="Export Raw" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True" ToolTipService.Placement="Top"
                       ToolTip="The packages' files as they are.&#x0a;Adds them to FModel's export queue (Views, Export Session).&#x0a;Select with Ctrl+drag or Ctrl+click.">
                 <MenuItem Header="{Binding TargetsLabel}" Click="OnExportRaw" />
-                <MenuItem Header="{Binding ChainLabel}" Click="OnExportRawChain" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
+                <MenuItem Header="{Binding ChainLabel}" Click="OnExportRawChain" ToolTipService.Placement="Right" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
             </MenuItem>
-            <MenuItem Header="Convert" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True"
+            <MenuItem Header="Convert" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True" ToolTipService.Placement="Top"
                       ToolTip="Textures, models, animations and materials in the formats of FModel's export settings; other assets are left out.&#x0a;Adds them to FModel's export queue (Views, Export Session).&#x0a;Select with Ctrl+drag or Ctrl+click.">
-                <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnConvert"
+                <MenuItem Header="{Binding TargetsOnlyLabel}" Click="OnConvertOnly" ToolTipService.Placement="Right"
+                          ToolTip="Exactly these assets, nothing added.&#x0a;USD meshes point to material files that are only there if you export the materials too." />
+                <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnConvert" ToolTipService.Placement="Right"
                           ToolTip="As FModel exports them:&#x0a;a mesh brings its materials and their textures (unless Auto-Export Attached Materials is off),&#x0a;a material its textures" />
-                <MenuItem Header="{Binding ChainLabel}" Click="OnConvertChain" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
+                <MenuItem Header="{Binding ChainLabel}" Click="OnConvertChain" ToolTipService.Placement="Right" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
             </MenuItem>
             <Separator />
             <MenuItem Header="{Binding CopyPathLabel}" Click="OnCopyPath" />
@@ -61,16 +63,18 @@
             <Separator />
             <MenuItem Header="Select All" InputGestureText="Ctrl+A" Click="OnSelectAll" ToolTip="With a type picked, only the assets of that type" />
             <MenuItem Header="Clear Selection" InputGestureText="Esc" Click="OnClearSelection" IsEnabled="{Binding HasSelection}" />
-            <MenuItem Header="Export Raw" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True"
+            <MenuItem Header="Export Raw" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True" ToolTipService.Placement="Top"
                       ToolTip="The packages' files as they are.&#x0a;Adds them to FModel's export queue (Views, Export Session).&#x0a;Select with Ctrl+drag or Ctrl+click.">
                 <MenuItem Header="{Binding TargetsLabel}" Click="OnExportRaw" />
-                <MenuItem Header="{Binding ChainLabel}" Click="OnExportRawChain" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
+                <MenuItem Header="{Binding ChainLabel}" Click="OnExportRawChain" ToolTipService.Placement="Right" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
             </MenuItem>
-            <MenuItem Header="Convert" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True"
+            <MenuItem Header="Convert" IsEnabled="{Binding HasTargets}" ToolTipService.ShowOnDisabled="True" ToolTipService.Placement="Top"
                       ToolTip="Textures, models, animations and materials in the formats of FModel's export settings; other assets are left out.&#x0a;Adds them to FModel's export queue (Views, Export Session).&#x0a;Select with Ctrl+drag or Ctrl+click.">
-                <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnConvert"
+                <MenuItem Header="{Binding TargetsOnlyLabel}" Click="OnConvertOnly" ToolTipService.Placement="Right"
+                          ToolTip="Exactly these assets, nothing added.&#x0a;USD meshes point to material files that are only there if you export the materials too." />
+                <MenuItem Header="{Binding TargetsWithMaterialsLabel}" Click="OnConvert" ToolTipService.Placement="Right"
                           ToolTip="As FModel exports them:&#x0a;a mesh brings its materials and their textures (unless Auto-Export Attached Materials is off),&#x0a;a material its textures" />
-                <MenuItem Header="{Binding ChainLabel}" Click="OnConvertChain" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
+                <MenuItem Header="{Binding ChainLabel}" Click="OnConvertChain" ToolTipService.Placement="Right" ToolTip="Also everything they depend on, down to the last asset, whether drawn or not.&#x0a;Assets only loaded by code or soft references are missing.&#x0a;Asks first above 1,000 assets." />
             </MenuItem>
             <MenuItem Header="{Binding CopyPathLabel}" InputGestureText="Ctrl+C" Click="OnCopyPath" IsEnabled="{Binding HasTargets}" />
             <Separator />

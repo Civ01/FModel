@@ -96,14 +96,15 @@ its own new, empty folder.
 
 ### Tests
 
-All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Four kinds:
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Five kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 239 passed, 6 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 241 passed, 10 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 298/310, 5.6 297/310, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
+| **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
 covered by any of them: check that in FModel itself (§5).
@@ -116,6 +117,7 @@ covered by any of them: check that in FModel itself (§5).
 | `CurveEvaluationTests` | 22 | curve values before, between and after keys as in UE (linear, constant, cycle, oscillate) |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
 | `RefGraphTests` | 45 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, type filter, selection, full dependency chain and its question, what the export queue logs |
+| `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 7 | direct circular references, counts for nodes that aren't drawn |
 | `BlueprintGraphTests` | 51 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |

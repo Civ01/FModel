@@ -295,7 +295,8 @@ public class SkiaCanvasView : SKElement
                 var p = e.GetPosition(this);
                 selectable.SetMarquee(null);
                 if (_dragged) selectable.SelectInRect(MarqueeRect(p), View, _selectAdditive);
-                else selectable.ToggleAt(ToSk(p), View);
+                // Ctrl+click on empty space clears; with Shift nothing is lost by a click that missed.
+                else if (!selectable.ToggleAt(ToSk(p), View) && !_selectAdditive) selectable.ClearSelection();
                 InvalidateVisual();
             }
             _dragged = false;
