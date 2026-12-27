@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.MappingsProvider.Jmap;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Objects.Core.Misc;
@@ -37,7 +38,7 @@ public class BlueprintMembersTests
         Assert.Equal(("BP_Hero", 3), (members.Name, members.Lists.Count));
         Assert.Equal(["bDead | Boolean | False | Instance Editable", "Lives | Integer | 0 | Replicated · Instance Editable", "Health | Float | 0.0 | ", "Team | Name | None | ", "Title | String |  | "],
             Read(members.Lists[0]));
-        Assert.Equal("Variables (5)", members.Lists[0].Header);
+        Assert.Equal("Own Properties (5)", members.Lists[0].Header);
         Assert.Empty(members.Problems);
     }
 
@@ -52,6 +53,30 @@ public class BlueprintMembersTests
         Assert.Equal("Event Dispatcher", members.Lists[0].Table.Rows[1][0].Text);
         var generated = Assert.Single(members.Lists, l => l.Kind == BlueprintMemberKind.Generated);
         Assert.Equal(["AnimGraphNode_Slot"], generated.Table.Rows.Select(r => r.Name));
+    }
+
+    [Fact]
+    public void ShowAll_KeepsTheOwnMembersFirst_AndSaysWhereTheyAreFrom()
+    {
+        var members = BlueprintMembers.Read(Class(new FBoolProperty { Name = new FName("bDead"), PropertyFlags = User }, new FIntProperty { Name = new FName("Frame") }),
+            EGame.GAME_UE5_6, new TypeMappings(), _ => false);
+        var (all, _) = members.ReadInherited();
+        Assert.Equal(["All Properties (1)", "All Components (0)", "Changed Inherited (0)", "Generated (1)"], all.Select(l => l.Header));
+        Assert.Equal(["bDead | Boolean | False | Instance Editable | BP_Hero"], Read(all[0]));
+        Assert.False(all[0].Table.Rows[0].IsFaint);
+        Assert.Equal("Own Properties (1)", members.Lists[0].Header); // unchanged, for switching back
+    }
+
+    [Theory]
+    [InlineData("FloatProperty", null, "Float")]
+    [InlineData("StructProperty", "Vector", "Vector")]
+    [InlineData("ObjectProperty", null, "Object Reference")]
+    [InlineData("MulticastSparseDelegateProperty", null, "Event Dispatcher")]
+    [InlineData("NameProperty", null, "Name")]
+    public void CppTypes_ReadLikeBlueprintOnes(string type, string structType, string expected)
+    {
+        Assert.Equal(expected, TypeLayout.Describe(new PropertyType(type, structType)));
+        Assert.Equal($"Array of {expected}", TypeLayout.Describe(new PropertyType("ArrayProperty", innerType: new PropertyType(type, structType))));
     }
 
     [Fact]
@@ -84,6 +109,8 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         var counts = new Dictionary<BlueprintMemberKind, int>();
         var problems = new List<string>();
         var (classes, withoutGraph, unreadable, structsWithoutDefault, componentsWithoutVariable) = (0, 0, 0, 0, 0);
+        var allTimes = new List<double>();
+        var inherited = (Properties: 0, Components: 0);
         var times = new List<(double Milliseconds, string Name)>();
         foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && !f.Path.StartsWith("Engine/") &&
                      (f.Name.StartsWith("BP") || f.Name.StartsWith("WBP_") || f.Name.StartsWith("ABP_") || f.Name.StartsWith("WGT_") || f.NameWithoutExtension.EndsWith("BP"))).OrderBy(f => f.Path))
@@ -94,10 +121,14 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
             var time = Stopwatch.StartNew();
             var members = BlueprintMembers.Read(type, game, provider.MappingsForGame, path => provider.TryGetGameFile(path, out _));
             times.Add((time.Elapsed.TotalMilliseconds, file.NameWithoutExtension));
-            problems.AddRange(members.Problems.Select(p => $"{file.Name}: {p}"));
-            foreach (var list in members.Lists)
+            time.Restart();
+            var (all, inheritedProblems) = members.ReadInherited();
+            allTimes.Add(time.Elapsed.TotalMilliseconds);
+            inherited = (inherited.Properties + all[0].Table.Rows.Count(r => r.IsFaint), inherited.Components + all[1].Table.Rows.Count(r => r.IsFaint));
+            problems.AddRange(members.Problems.Concat(inheritedProblems).Select(p => $"{file.Name}: {p}"));
+            foreach (var list in members.Lists.Concat(all.Take(2)))
             {
-                counts[list.Kind] = counts.GetValueOrDefault(list.Kind) + list.Table.Rows.Count;
+                if (!list.IsAll) counts[list.Kind] = counts.GetValueOrDefault(list.Kind) + list.Table.Rows.Count;
                 unreadable += list.Table.Rows.Sum(r => Enumerable.Range(0, list.Table.Columns.Count).Count(i => r[i].Text.Contains("can't be read")));
             }
             // What the split and the zero defaults rely on.
@@ -107,6 +138,8 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         }
 
         times.Sort();
+        allTimes.Sort();
+        output.WriteLine($"members: with \"Show all\" {inherited.Properties:N0} properties and {inherited.Components:N0} components more; {allTimes[allTimes.Count / 2]:0.0} ms each, slowest {allTimes[^1]:0} ms");
         output.WriteLine($"members: {classes} Blueprints, {withoutGraph} without graph; {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Value:N0} {c.Key.ToString().ToLowerInvariant()}"))}; " +
                          $"{problems.Count} problems, {unreadable} unreadable cells; {times[times.Count / 2].Milliseconds:0.0} ms each, slowest {times[^1].Milliseconds:0} ms ({times[^1].Name})");
         foreach (var problem in problems.Take(10)) output.WriteLine($"  {problem}");

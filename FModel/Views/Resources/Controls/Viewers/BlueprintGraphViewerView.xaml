@@ -207,7 +207,7 @@
                         </Style.Triggers>
                     </Style>
                 </Grid.Style>
-                <viewers:TablePopup x:Name="MembersPopup" WidthShare="0.62" DataContext="{Binding Members.Popup}" Margin="12 0 12 12" HorizontalAlignment="Right" VerticalAlignment="Top"
+                <viewers:TablePopup x:Name="MembersPopup" WidthShare="0.72" DataContext="{Binding Members.Popup}" Margin="12 0 12 12" HorizontalAlignment="Right" VerticalAlignment="Top"
                                     SizeChanged="OnMembersSizeChanged" />
             </Grid>
         </Grid>

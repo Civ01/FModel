@@ -4,6 +4,7 @@ using System.Linq;
 using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Component;
 using CUE4Parse.UE4.Assets.Exports.Engine;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Assets.Objects.Properties;
@@ -19,7 +20,15 @@ public enum BlueprintMemberKind { Variables, Components, Inherited, Generated }
 /// <summary>One of a Blueprint's member lists.</summary>
 public sealed record BlueprintMemberList(BlueprintMemberKind Kind, TableModel Table)
 {
-    public string Title => Kind == BlueprintMemberKind.Inherited ? "Changed Inherited" : Kind.ToString();
+    /// <summary>With the inherited members, which are faint.</summary>
+    public bool IsAll { get; init; }
+    public string Title => Kind switch
+    {
+        BlueprintMemberKind.Variables => IsAll ? "All Properties" : "Own Properties",
+        BlueprintMemberKind.Components => IsAll ? "All Components" : "Own Components",
+        BlueprintMemberKind.Inherited => "Changed Inherited",
+        _ => Kind.ToString(),
+    };
     public string Header => $"{Title} ({Table.Rows.Count:N0})";
 }
 
@@ -38,6 +47,13 @@ public sealed class BlueprintMembers
     public IReadOnlyList<BlueprintMemberList> Lists { get; private init; }
     /// <summary>What couldn't be read, for the log. The lists have everything else.</summary>
     public IReadOnlyList<string> Problems { get; private init; }
+
+    private Reader _reader;
+
+    /// <summary>
+    /// The same lists, with inherited variables and components added to the own ones. Reads the parents, so better not on the UI thread.
+    /// </summary>
+    public (IReadOnlyList<BlueprintMemberList> Lists, IReadOnlyList<string> Problems) ReadInherited() => _reader.ReadAll(Lists);
 
     /// <summary>The Blueprint class of a package, or null.</summary>
     public static UBlueprintGeneratedClass ClassOf(IPackage package)
@@ -66,11 +82,11 @@ public sealed class BlueprintMembers
         public BlueprintMembers Read()
         {
             TableModel.ReadEnumNames(type, format);
-            var defaults = Try("the default values", () => type.ClassDefaultObject?.Load());
-            var components = Try("the components", ReadComponents) ?? [];
+            var defaults = Defaults(type);
+            var components = Try("the components", () => ReadComponents(type, (_, template) => Values(template()))) ?? [];
             var componentNames = components.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var stored = TableFormat.Group(defaults?.Properties ?? []).ToLookup(p => p.Name, p => p.Value, StringComparer.OrdinalIgnoreCase);
+            var stored = Stored(defaults);
             var properties = (type.ChildProperties ?? []).OfType<FProperty>().Where(p => !componentNames.Contains(p.Name.Text)).ToList();
             if (type.ChildProperties is not { Length: > 0 } && format.IsBeforeFieldProperties) _problems.Add("variables of games before UE 4.25 can't be listed");
             var own = (type.ChildProperties ?? []).Select(p => p.Name.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -79,21 +95,30 @@ public sealed class BlueprintMembers
             List<BlueprintMemberList> lists =
             [
                 new(BlueprintMemberKind.Variables, Variables(properties.Where(IsUserVariable))),
-                new(BlueprintMemberKind.Components, new TableModel(type.Name, "Components", "Component", ["Class", "Attached To", "Changed Values"], components, format)),
+                new(BlueprintMemberKind.Components, new TableModel(type.Name, "Components", "Component", ComponentColumns, components, format)),
                 new(BlueprintMemberKind.Inherited, new TableModel(type.Name, "Changed inherited values", "Name", ["Value", "Declared In"], inherited, format)),
             ];
             if (properties.Exists(p => !IsUserVariable(p))) lists.Add(new BlueprintMemberList(BlueprintMemberKind.Generated, Variables(properties.Where(p => !IsUserVariable(p)))));
 
-            return new BlueprintMembers { Name = WithoutSuffix(type.Name), Parent = WithoutSuffix(type.SuperStruct?.Name ?? "None"), Lists = lists, Problems = _problems };
+            return new BlueprintMembers { Name = WithoutSuffix(type.Name), Parent = WithoutSuffix(type.SuperStruct?.Name ?? "None"), Lists = lists, Problems = _problems.ToList(), _reader = this };
 
-            TableModel Variables(IEnumerable<FProperty> variables) => new(type.Name, "Variables", "Name", ["Type", "Default", "Flags"],
-                variables.Select(p => new TableRow(TableFormat.MemberName(p.Name.Text),
-                [
-                    new TableValue(TypeLayout.Link(p, format), format),
-                    new TableValue(stored[p.Name.Text].FirstOrDefault() ?? ZeroValue(p), format),
-                    new TableValue(string.Join(" · ", BlueprintGraphFlags.Describe(p.PropertyFlags)), format),
-                ])).ToList(), format);
+            TableModel Variables(IEnumerable<FProperty> variables) => new(type.Name, "Variables", "Name", VariableColumns,
+                variables.Select(p => new TableRow(TableFormat.MemberName(p.Name.Text), Variable(p, stored[p.Name.Text].FirstOrDefault()))).ToList(), format);
         }
+
+        private static readonly string[] VariableColumns = ["Type", "Default", "Flags"], ComponentColumns = ["Class", "Attached To", "Changed Values"];
+
+        private TableValue[] Variable(FProperty property, object stored) =>
+        [
+            new TableValue(TypeLayout.Link(property, format), format),
+            new TableValue(stored ?? ZeroValue(property), format),
+            new TableValue(string.Join(" · ", BlueprintGraphFlags.Describe(property.PropertyFlags)), format),
+        ];
+
+        private UObject Defaults(UClass owner) => Try($"the default values of {owner.Name}", () => owner.ClassDefaultObject?.Load());
+
+        private static ILookup<string, object> Stored(UObject defaults) =>
+            TableFormat.Group(defaults?.Properties ?? []).ToLookup(p => p.Name, p => p.Value, StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The compiler marks what the user made as visible to Blueprints; its own additions (animation nodes, the event graph's frame) aren't.</summary>
         private static bool IsUserVariable(FProperty property) => (property.PropertyFlags & (EPropertyFlags.BlueprintVisible | EPropertyFlags.BlueprintAssignable)) != 0;
@@ -130,10 +155,11 @@ public sealed class BlueprintMembers
 
         // ---- components ----
 
-        private List<TableRow> ReadComponents()
+        /// <param name="values">Makes the last cell from a component's name and its template, which is loaded only if asked for.</param>
+        private List<TableRow> ReadComponents(UBlueprintGeneratedClass owner, Func<string, Func<UObject>, TableValue> values)
         {
             var rows = new List<TableRow>();
-            if (type.SimpleConstructionScript?.Load() is not USimpleConstructionScript script) return rows;
+            if (owner.SimpleConstructionScript?.Load() is not USimpleConstructionScript script) return rows;
             var seen = new HashSet<USCS_Node>(ReferenceEqualityComparer.Instance);
             foreach (var root in script.RootNodes) Add(root, null, 0);
             foreach (var node in script.AllNodes) Add(node, null, 0); // all that isn't in the tree
@@ -148,8 +174,8 @@ public sealed class BlueprintMembers
                 if (parent == null && node.TryGetValue(out FName inherited, "ParentComponentOrVariableName") && !inherited.IsNone) parent = inherited.Text;
                 var socket = node.TryGetValue(out FName attach, "AttachToName") && !attach.IsNone ? $" (socket {attach.Text})" : "";
                 node.TryGetValue(out FPackageIndex componentClass, "ComponentClass");
-                var template = Try($"the values of component {name}", () => node.ComponentTemplate?.Load());
-                rows.Add(new TableRow(name, [ClassCell(componentClass), new TableValue(parent + socket, format), Values(template)]) { Depth = depth });
+                var cell = values(name, () => Try($"the values of component {name}", () => node.ComponentTemplate?.Load()));
+                rows.Add(new TableRow(name, [ClassCell(componentClass), new TableValue(parent + socket, format), cell]) { Depth = depth });
                 foreach (var child in node.ChildNodes) Add(child, name, depth + 1);
             }
         }
@@ -180,13 +206,23 @@ public sealed class BlueprintMembers
             }
             foreach (var inner in type.Owner?.GetExports().Where(e => IsPart(e) && e.Properties.Count > 0 && !shown.Contains(e)) ?? []) Add(inner.Name, Values(inner));
             // Components of a parent Blueprint are kept apart.
-            foreach (var record in (Try("the changed components of the parent", () => type.InheritableComponentHandler?.Load()) as UInheritableComponentHandler)?.Records ?? [])
-                if (Try($"component {record.ComponentKey.SCSVariableName.Text}", () => record.ComponentTemplate?.Load()) is { Properties.Count: > 0 } template)
-                    rows.Add(new TableRow(record.ComponentKey.SCSVariableName.Text, [Values(template), record.ComponentKey.OwnerClass is { } owner ? Origin(owner) : default]));
+            foreach (var (name, template, owner) in ChangedParentComponents())
+                if (template is { Properties.Count: > 0 }) rows.Add(new TableRow(name, [Values(template), owner != null ? Origin(owner) : default]));
             return rows;
 
-            bool IsPart(UObject o) => o != defaults && o.Outer?.Name.Text == defaults.Name;
+            bool IsPart(UObject o) => IsPartOf(o, defaults);
             void Add(string name, TableValue value) => rows.Add(new TableRow(TableFormat.MemberName(name), [value, declared.GetValueOrDefault(name)]));
+        }
+
+        private static bool IsPartOf(UObject part, UObject defaults) => part != defaults && part.Outer?.Name.Text == defaults.Name;
+
+        private IEnumerable<(string Name, UObject Template, UStruct Owner)> ChangedParentComponents()
+        {
+            foreach (var record in (Try("the changed components of the parent", () => type.InheritableComponentHandler?.Load()) as UInheritableComponentHandler)?.Records ?? [])
+            {
+                var name = record.ComponentKey.SCSVariableName.Text;
+                yield return (name, Try($"component {name}", () => record.ComponentTemplate?.Load()), record.ComponentKey.OwnerClass);
+            }
         }
 
         private TableValue Origin(UStruct owner) =>
@@ -196,28 +232,151 @@ public sealed class BlueprintMembers
         private Dictionary<string, TableValue> InheritedProperties()
         {
             var result = new Dictionary<string, TableValue>(StringComparer.OrdinalIgnoreCase);
-            var parent = type.SuperStruct;
-            for (var depth = 0; depth < MaxDepth && parent is { IsNull: false }; depth++)
+            var (blueprints, native) = Parents;
+            foreach (var parent in blueprints)
             {
-                var path = parent.ResolvedObject?.GetPathName() ?? "";
-                var index = parent;
-                if (path.StartsWith("/Script/", StringComparison.Ordinal))
-                {
-                    var native = mappings?.Types.GetValueOrDefault(parent.Name);
-                    for (; native != null && depth < MaxDepth; native = native.Super?.Value, depth++)
-                    {
-                        var cell = new TableValue(native.Name, format);
-                        foreach (var property in native.Properties.Values) result.TryAdd(property.Name, cell);
-                    }
-                    break;
-                }
-                if (Try($"parent {parent.Name}", () => index.Load()) is not UStruct ancestor) break;
-                TableModel.ReadEnumNames(ancestor, format);
-                var origin = Origin(ancestor);
-                foreach (var property in ancestor.ChildProperties ?? []) result.TryAdd(property.Name.Text, origin);
-                parent = ancestor.SuperStruct;
+                var origin = Origin(parent);
+                foreach (var property in parent.ChildProperties ?? []) result.TryAdd(property.Name.Text, origin);
+            }
+            foreach (var parent in native)
+            {
+                var cell = new TableValue(parent.Name, format);
+                foreach (var property in parent.Properties.Values) result.TryAdd(property.Name, cell);
             }
             return result;
+        }
+
+        private (List<UClass> Blueprints, List<Struct> Native)? _parents;
+
+        /// <summary>The parents, nearest first: Blueprints from the archives, then C++ classes from the mappings.</summary>
+        private (List<UClass> Blueprints, List<Struct> Native) Parents => _parents ??= ReadParents();
+
+        private (List<UClass>, List<Struct>) ReadParents()
+        {
+            var blueprints = new List<UClass>();
+            var index = type.SuperStruct;
+            while (blueprints.Count < MaxDepth && index is { IsNull: false })
+            {
+                var current = index;
+                if ((current.ResolvedObject?.GetPathName() ?? "").StartsWith("/Script/", StringComparison.Ordinal)) return (blueprints, NativeChain(current.Name));
+                var problems = _problems.Count;
+                if (Try($"parent {current.Name}", () => current.Load()) is not UClass parent)
+                {
+                    if (_problems.Count == problems) _problems.Add($"parent {WithoutSuffix(current.Name)} isn't in the loaded archives, so what comes from it and above is missing");
+                    break;
+                }
+                TableModel.ReadEnumNames(parent, format);
+                blueprints.Add(parent);
+                index = parent.SuperStruct;
+            }
+            return (blueprints, []);
+        }
+
+        private List<Struct> NativeChain(string name)
+        {
+            var chain = new List<Struct>();
+            for (var native = mappings?.Types.GetValueOrDefault(name); native != null && chain.Count < MaxDepth; native = native.Super?.Value) chain.Add(native);
+            return chain;
+        }
+
+        // ---- everything, inherited members included ----
+
+        private const string CppDefault = "(C++ default)";
+
+        public (IReadOnlyList<BlueprintMemberList>, IReadOnlyList<string>) ReadAll(IReadOnlyList<BlueprintMemberList> own)
+        {
+            var before = _problems.Count;
+            var (blueprints, native) = Parents;
+            var self = new TableValue(WithoutSuffix(type.Name), format);
+            var declared = InheritedProperties();
+            var ownNames = (type.ChildProperties ?? []).Select(p => p.Name.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (native.Count == 0 && blueprints.Count == 0 || blueprints.Count > 0 && blueprints[^1].SuperStruct is { IsNull: false } && native.Count == 0)
+                if (_problems.Count == before) _problems.Add("inherited C++ properties can't be listed: they need a mappings file that has the class");
+
+            // Components made by C++ are part of the default object; those of parent Blueprints stay in the parents.
+            var components = new List<TableRow>();
+            var componentNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var changed = ChangedParentComponents().ToLookup(c => (c.Name, c.Owner?.Name), c => c.Template);
+            foreach (var parent in blueprints.OfType<UBlueprintGeneratedClass>())
+                foreach (var row in Try($"the components of {parent.Name}", () => ReadComponents(parent, (name, _) => Values(changed[(name, parent.Name)].FirstOrDefault()))) ?? [])
+                    if (componentNames.Add(row.Name)) components.Add(With(row, Origin(parent), true));
+            if (Defaults(type) is { } defaults) components.AddRange(Try("the components made by C++", () => NativeComponents(defaults, declared, componentNames)) ?? []);
+
+            var values = blueprints.Select(b => Stored(Defaults(b))).Prepend(Stored(Defaults(type))).ToList();
+            var properties = new List<TableRow>();
+            var seen = new HashSet<string>(ownNames, StringComparer.OrdinalIgnoreCase);
+            seen.UnionWith(componentNames);
+            foreach (var parent in blueprints)
+                foreach (var property in (parent.ChildProperties ?? []).OfType<FProperty>())
+                    if (seen.Add(property.Name.Text) && IsUserVariable(property))
+                        properties.Add(Faint(property.Name.Text, [..Variable(property, StoredValue(property.Name.Text)), Origin(parent)]));
+            foreach (var parent in native)
+                foreach (var property in parent.Properties.OrderBy(p => p.Key).Select(p => p.Value))
+                    if (seen.Add(property.Name))
+                        properties.Add(Faint(property.Name, [new TableValue(TypeLayout.Describe(property.MappingType) + (property.ArraySize > 1 ? $" [{property.ArraySize}]" : ""), format),
+                            new TableValue(StoredValue(property.Name) ?? CppDefault, format), default, declared.GetValueOrDefault(property.Name)]));
+
+            return (own.Select(list => list.Kind switch
+            {
+                BlueprintMemberKind.Variables => All(list, VariableColumns, properties),
+                BlueprintMemberKind.Components => All(list, ComponentColumns, components),
+                _ => list,
+            }).ToList(), _problems.Skip(before).ToList());
+
+            // The nearest class that changed it decides.
+            object StoredValue(string name) => values.Select(v => v[name].FirstOrDefault()).FirstOrDefault(v => v != null);
+            TableRow Faint(string name, TableValue[] cells) => new(TableFormat.MemberName(name), cells) { IsFaint = true };
+            BlueprintMemberList All(BlueprintMemberList list, string[] columns, List<TableRow> inherited) => new(list.Kind,
+                new TableModel(type.Name, list.Table.Description, list.Table.NameHeader, [..columns, "Declared In"], [..list.Table.Rows.Select(r => With(r, self, false)), ..inherited], format)) { IsAll = true };
+            static TableRow With(TableRow row, TableValue origin, bool faint) => new(row.Name, [row[0], row[1], row[2], origin]) { Depth = row.Depth, IsFaint = faint };
+        }
+
+        /// <summary>Named as in the editor: "Mesh (CharacterMesh0)", the variable and the object in it.</summary>
+        private List<TableRow> NativeComponents(UObject defaults, Dictionary<string, TableValue> declared, HashSet<string> names)
+        {
+            var variables = new Dictionary<UObject, string>(ReferenceEqualityComparer.Instance);
+            foreach (var property in defaults.Properties)
+                if (property.Tag?.GenericValue is FPackageIndex { IsExport: true } index && index.Load() is { } inner && IsPartOf(inner, defaults))
+                {
+                    names.Add(property.Name.Text);
+                    // Every actor also has its root under this name.
+                    if (!variables.TryGetValue(inner, out var known) || known == "RootComponent") variables[inner] = property.Name.Text;
+                }
+            names.Remove("RootComponent");
+            var rows = new List<TableRow>();
+            foreach (var component in type.Owner?.GetExports().Where(e => IsPartOf(e, defaults)) ?? [])
+            {
+                var variable = variables.GetValueOrDefault(component);
+                if (!IsComponent(component))
+                {
+                    if (variable != null) names.Remove(variable); // some other object: stays with the properties
+                    continue;
+                }
+                var name = variable is null or "RootComponent" ? component.Name : variable;
+                var parent = component.GetOrDefault<FPackageIndex>("AttachParent") is { IsNull: false } attached ? attached.Name : null;
+                rows.Add(new TableRow(name == component.Name ? name : $"{name} ({component.Name})",
+                    [ClassCell(component.Class), new TableValue(parent, format), Values(component), variable == null ? default : declared.GetValueOrDefault(variable)]) { IsFaint = true, Member = name });
+            }
+            return rows;
+        }
+
+        private TableValue ClassCell(ResolvedObject owner) => owner == null ? default
+            : new TableValue(new TableLink(WithoutSuffix(owner.Name.Text), TableReference.Soft(owner.GetPathName()), null), format);
+
+        private bool IsComponent(UObject part)
+        {
+            var owner = part.Class;
+            for (var depth = 0; depth < MaxDepth && owner != null; depth++)
+            {
+                if (owner.GetPathName().StartsWith("/Script/", StringComparison.Ordinal))
+                {
+                    var chain = NativeChain(owner.Name.Text);
+                    // Without mappings: by what CUE4Parse knows, or else the name.
+                    return chain.Count > 0 ? chain.Exists(c => c.Name == "ActorComponent") : part is UActorComponent || owner.Name.Text.EndsWith("Component", StringComparison.Ordinal);
+                }
+                owner = (owner.Load() as UStruct)?.SuperStruct?.ResolvedObject;
+            }
+            return part is UActorComponent;
         }
 
         private static string WithoutSuffix(string name) => name.EndsWith("_C", StringComparison.Ordinal) ? name[..^2] : name;

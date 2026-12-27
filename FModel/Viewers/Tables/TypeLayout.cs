@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Objects.Core.i18N;
 using CUE4Parse.UE4.Objects.Engine;
@@ -69,6 +70,31 @@ public static class TypeLayout
             _ => null,
         } is { } layout ? layout : throw new InvalidOperationException($"{target.ObjectName} can't be read"));
     }
+
+    /// <summary>The same for a C++ member. Mapping files don't say which class an object is of.</summary>
+    internal static string Describe(PropertyType type) => type?.Type switch
+    {
+        "ArrayProperty" => $"Array of {Describe(type.InnerType)}",
+        "SetProperty" => $"Set of {Describe(type.InnerType)}",
+        "OptionalProperty" => $"Optional {Describe(type.InnerType)}",
+        "MapProperty" => $"Map of {Describe(type.InnerType)} to {Describe(type.ValueType)}",
+        "StructProperty" => type.StructType ?? "Struct",
+        "EnumProperty" or "ByteProperty" when !string.IsNullOrEmpty(type.EnumName) && type.EnumName != "None" => type.EnumName,
+        "BoolProperty" => "Boolean",
+        "IntProperty" => "Integer",
+        "Int64Property" => "Integer64",
+        "FloatProperty" or "DoubleProperty" => "Float",
+        "StrProperty" => "String",
+        "ObjectProperty" => "Object Reference",
+        "ClassProperty" => "Class Reference",
+        "SoftObjectProperty" => "Soft Object Reference",
+        "SoftClassProperty" => "Soft Class Reference",
+        "WeakObjectProperty" => "Weak Object Reference",
+        "DelegateProperty" => "Event",
+        "MulticastDelegateProperty" or "MulticastInlineDelegateProperty" or "MulticastSparseDelegateProperty" => "Event Dispatcher",
+        { } name => name.EndsWith("Property", StringComparison.Ordinal) ? name[..^"Property".Length] : name,
+        null => "Unknown",
+    };
 
     /// <summary>A member's type in the editor's words, and the struct, enum or class in it.</summary>
     internal static (string Text, FPackageIndex Type) Describe(FProperty property)

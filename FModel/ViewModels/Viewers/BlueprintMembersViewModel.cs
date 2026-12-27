@@ -34,7 +34,7 @@ public class BlueprintMembersViewModel : TableHostViewModel
     public BlueprintMembersViewModel(GameFile entry, UBlueprintGeneratedClass type, string message = null) : base(TableReference.Soft(entry.PathWithoutExtension).Path)
     {
         _entry = entry;
-        _page = new BlueprintMembersPage(entry.NameWithoutExtension, e => Message = $"Couldn't sort or filter: {e.Message}");
+        _page = new BlueprintMembersPage(entry.NameWithoutExtension, e => Message = $"Couldn't sort or filter: {e.Message}", ShowAll);
         Popup.Open(_page);
         Load(type, message);
     }
@@ -61,10 +61,35 @@ public class BlueprintMembersViewModel : TableHostViewModel
 
         _page.Show(members);
         Message = message;
-        if (members.Problems.Count == 0) return;
-        Message = $"{members.Problems[0]}{(members.Problems.Count > 1 ? $" (+{members.Problems.Count - 1} more in the log)" : "")}";
-        FLogger.Append(ELog.Warning, () => FLogger.Text($"Members of {_entry.NameWithoutExtension} are incomplete: {string.Join("; ", members.Problems.Take(5))}" +
-                                                        (members.Problems.Count > 5 ? $"; {members.Problems.Count - 5} more in the log file" : ""), Constants.WHITE, true));
+        Report(members.Problems);
+    }
+
+    /// <summary>Adds the inherited members, read the first time they're asked for.</summary>
+    private async void ShowAll(BlueprintMembers members)
+    {
+        Message = "Reading the parents…";
+        string error = null;
+        Exception exception = null;
+        var all = await Task.Run(() => BlueprintDecompiler.Isolated(() => Tuple.Create(members.ReadInherited()), BlueprintDecompiler.DefaultTimeout, out error, out exception));
+        if (all == null)
+        {
+            _page.ShowInherited(null);
+            Message = $"Couldn't read the inherited members: {exception?.Message ?? error}";
+            Log.Error(exception, "Inherited members of {Package} failed: {Error}", _entry.Path, error);
+            FLogger.Append(ELog.Error, () => FLogger.Text($"{_entry.NameWithoutExtension}: {Message}", Constants.WHITE, true));
+            return;
+        }
+        _page.ShowInherited(all.Item1.Lists);
+        Message = null;
+        Report(all.Item1.Problems);
+    }
+
+    private void Report(IReadOnlyList<string> problems)
+    {
+        if (problems.Count == 0) return;
+        Message = $"{problems[0]}{(problems.Count > 1 ? $" (+{problems.Count - 1} more in the log)" : "")}";
+        FLogger.Append(ELog.Warning, () => FLogger.Text($"Members of {_entry.NameWithoutExtension} are incomplete: {string.Join("; ", problems.Take(5))}" +
+                                                        (problems.Count > 5 ? $"; {problems.Count - 5} more in the log file" : ""), Constants.WHITE, true));
     }
 
     public override void ClosePopup()
@@ -78,14 +103,52 @@ public class BlueprintMembersViewModel : TableHostViewModel
     public override void FindInGraph(TableRow row)
     {
         if (_page.Selected is not { } list) return;
-        Find?.Invoke(row.Name, list.Kind == BlueprintMemberKind.Components ? BlueprintSearchKind.Components
+        Find?.Invoke(row.Member, list.Kind == BlueprintMemberKind.Components ? BlueprintSearchKind.Components
             : row[0].Text == "Event Dispatcher" ? BlueprintSearchKind.Events : BlueprintSearchKind.Variables);
     }
 }
 
 /// <summary>The lists, one of which is shown, with a filter that stays when another is picked.</summary>
-public class BlueprintMembersPage(string title, Action<Exception> onError) : TablePopupPage(title)
+public class BlueprintMembersPage(string title, Action<Exception> onError, Action<BlueprintMembers> readInherited) : TablePopupPage(title)
 {
+    private BlueprintMembers _members;
+    private IReadOnlyList<BlueprintMemberList> _all;
+    private bool _isReading;
+
+    private bool _showAll;
+    /// <summary>Also lists inherited properties and components. Off for each new viewer, not saved.</summary>
+    public bool ShowAll
+    {
+        get => _showAll;
+        set
+        {
+            if (!SetProperty(ref _showAll, value) || _members == null) return;
+            if (!value || _all != null) SetLists(value ? _all : _members.Lists);
+            else if (!_isReading)
+            {
+                _isReading = true;
+                readInherited(_members);
+            }
+        }
+    }
+
+    /// <summary>Null if they couldn't be read.</summary>
+    public void ShowInherited(IReadOnlyList<BlueprintMemberList> all)
+    {
+        _isReading = false;
+        _all = all;
+        if (all == null) ShowAll = false;
+        else if (ShowAll) SetLists(all);
+    }
+
+    // Stays on the same list.
+    private void SetLists(IReadOnlyList<BlueprintMemberList> lists)
+    {
+        var kind = Selected?.Kind;
+        Lists = lists;
+        Selected = lists.FirstOrDefault(l => l.Kind == kind) ?? lists[0];
+    }
+
     private CancellationTokenSource _update;
 
     private IReadOnlyList<BlueprintMemberList> _lists = [];
@@ -131,9 +194,11 @@ public class BlueprintMembersPage(string title, Action<Exception> onError) : Tab
     /// <summary>Starts with the first list that has something in it.</summary>
     public void Show(BlueprintMembers members)
     {
+        _members = members;
         Title = $"{members.Name} · Parent: {members.Parent}";
         Lists = members.Lists;
         Selected = members.Lists.FirstOrDefault(l => l.Table.Rows.Count > 0 && l.Kind != BlueprintMemberKind.Generated) ?? members.Lists[0];
+        if (ShowAll) readInherited(members); // ticked while the class was being read
     }
 
     /// <summary>Ascending, descending, then back to the list's own order.</summary>

@@ -501,7 +501,7 @@
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type viewerModels:BlueprintMembersViewModel}">
-        <viewerControls:TablePopup WidthShare="0.62" DataContext="{Binding Popup}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8 8 24 24" />
+        <viewerControls:TablePopup WidthShare="0.72" DataContext="{Binding Popup}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8 8 24 24" />
     </DataTemplate>
 
     <DataTemplate DataType="{x:Type viewerModels:RefGraphViewerViewModel}">

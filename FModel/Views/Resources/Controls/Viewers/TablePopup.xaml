@@ -6,7 +6,7 @@
              xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
              xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
              xmlns:adonisExtensions="clr-namespace:AdonisUI.Extensions;assembly=AdonisUI"
-             MaxHeight="460" Focusable="True" FocusVisualStyle="{x:Null}" PreviewKeyDown="OnPreviewPopupKeyDown"
+             Focusable="True" FocusVisualStyle="{x:Null}" PreviewKeyDown="OnPreviewPopupKeyDown"
              Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibilityConverter}}">
     <UserControl.Resources>
         <Style x:Key="ViewerToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -18,6 +18,20 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Focusable" Value="False" />
+        </Style>
+        <Style x:Key="PopupGrip" TargetType="Thumb">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="ToolTip" Value="Drag to resize, double-click for the automatic size" />
+            <Setter Property="ToolTipService.InitialShowDelay" Value="1200" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <EventSetter Event="DragDelta" Handler="OnGripDrag" />
+            <EventSetter Event="MouseDoubleClick" Handler="OnGripDoubleClick" />
         </Style>
         <Style x:Key="ViewerToolIcon" TargetType="Path">
             <Setter Property="Stretch" Value="Uniform" />
@@ -32,9 +46,12 @@
         <DataTemplate DataType="{x:Type viewerModels:BlueprintMembersPage}">
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="6 0 6 4">
-                    <TextBox DockPanel.Dock="Right" Tag="Filter" Width="120" Height="22" Padding="4 1" FontSize="11" VerticalAlignment="Top" VerticalContentAlignment="Center"
+                    <TextBox DockPanel.Dock="Right" Tag="Filter" Width="100" Height="22" Padding="4 1" FontSize="11" VerticalAlignment="Top" VerticalContentAlignment="Center"
                              Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" adonisExtensions:WatermarkExtension.Watermark="Filter..."
                              ToolTip="Shows only members whose name or any cell contains this text (Ctrl+F)" />
+                    <CheckBox DockPanel.Dock="Right" Content="Show all" FontSize="11" Margin="0 0 8 0" Height="22" VerticalAlignment="Top" VerticalContentAlignment="Center" Focusable="False"
+                              IsChecked="{Binding ShowAll}"
+                              ToolTip="Also lists inherited properties and components, fainter than the Blueprint's own" />
                     <ListBox ItemsSource="{Binding Lists}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Margin="0 0 6 0"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemsPanel>
@@ -74,6 +91,7 @@
         </DataTemplate>
     </UserControl.Resources>
 
+    <Grid>
     <Border BorderThickness="1" CornerRadius="3"
             Background="{DynamicResource {x:Static adonisUi:Brushes.Layer1BackgroundBrush}}"
             BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.AccentBrush}}"
@@ -118,4 +136,10 @@
             <ContentPresenter Content="{Binding Page}" />
         </DockPanel>
     </Border>
+
+    <!-- For resizing: on the sides that aren't fixed to the parent (OnLoaded). -->
+    <Thumb x:Name="SideGrip" Width="6" Style="{StaticResource PopupGrip}" Cursor="SizeWE" />
+    <Thumb x:Name="EdgeGrip" Height="6" Style="{StaticResource PopupGrip}" Cursor="SizeNS" />
+    <Thumb x:Name="CornerGrip" Width="14" Height="14" Style="{StaticResource PopupGrip}" />
+    </Grid>
 </UserControl>

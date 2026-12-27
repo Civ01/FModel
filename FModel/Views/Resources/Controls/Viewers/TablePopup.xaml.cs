@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using FModel.ViewModels.Viewers;
@@ -25,7 +27,8 @@ public partial class TablePopup : UserControl
             _area = VisualParentOf(this);
             if (_area == null) return;
             _area.SizeChanged += OnAreaSizeChanged;
-            FitWidth();
+            PlaceGrips();
+            Fit();
         };
         Unloaded += (_, _) =>
         {
@@ -49,11 +52,62 @@ public partial class TablePopup : UserControl
 
     private static FrameworkElement VisualParentOf(DependencyObject element) => System.Windows.Media.VisualTreeHelper.GetParent(element) as FrameworkElement;
 
-    private void OnAreaSizeChanged(object sender, SizeChangedEventArgs e) => FitWidth();
-    private void FitWidth() => Width = Math.Clamp(_area.ActualWidth * WidthShare, 300, 1240 * WidthShare);
+    private void OnAreaSizeChanged(object sender, SizeChangedEventArgs e) => Fit();
 
     /// <summary>Part of the parent's width to take, at most.</summary>
     public double WidthShare { get; set; } = 0.5;
+
+    // ---- size ----
+
+    private const double SmallestWidth = 300, SmallestHeight = 120, AutomaticHeight = 460;
+
+    // What the user dragged, until FModel is closed: the next Blueprint's list opens as big as this one. By width share, as lists of members and
+    // details of a cell are different things. NaN = automatic.
+    private static readonly Dictionary<double, Size> Sizes = [];
+
+    private Size UserSize
+    {
+        get => Sizes.GetValueOrDefault(WidthShare, new Size(double.NaN, double.NaN));
+        set => Sizes[WidthShare] = value;
+    }
+
+    /// <summary>The user's size as far as it fits; else a part of the width and as high as the content.</summary>
+    private void Fit()
+    {
+        if (_area == null) return;
+        var (width, height) = (UserSize.Width, UserSize.Height);
+        var (freeWidth, freeHeight) = (Math.Max(SmallestWidth, _area.ActualWidth - Margin.Left - Margin.Right), Math.Max(SmallestHeight, _area.ActualHeight - Margin.Top - Margin.Bottom));
+        Width = double.IsNaN(width) ? Math.Clamp(_area.ActualWidth * WidthShare, SmallestWidth, 1240 * WidthShare) : Math.Clamp(width, SmallestWidth, freeWidth);
+        Height = double.IsNaN(height) ? double.NaN : Math.Clamp(height, SmallestHeight, freeHeight);
+        MaxHeight = double.IsNaN(height) ? AutomaticHeight : double.PositiveInfinity;
+    }
+
+    private bool GripOnLeft => HorizontalAlignment != HorizontalAlignment.Left;
+    private bool GripOnTop => VerticalAlignment == VerticalAlignment.Bottom;
+
+    /// <summary>The sides away from the ones the popup is aligned to.</summary>
+    public void PlaceGrips()
+    {
+        SideGrip.HorizontalAlignment = CornerGrip.HorizontalAlignment = GripOnLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        EdgeGrip.VerticalAlignment = CornerGrip.VerticalAlignment = GripOnTop ? VerticalAlignment.Top : VerticalAlignment.Bottom;
+        CornerGrip.Cursor = GripOnLeft == GripOnTop ? Cursors.SizeNWSE : Cursors.SizeNESW;
+    }
+
+    private void OnGripDrag(object sender, DragDeltaEventArgs e)
+    {
+        // The deltas are relative to the grip, which moves along.
+        var size = UserSize;
+        if (sender != EdgeGrip) size.Width = Math.Max(SmallestWidth, ActualWidth + (GripOnLeft ? -e.HorizontalChange : e.HorizontalChange));
+        if (sender != SideGrip) size.Height = Math.Max(SmallestHeight, ActualHeight + (GripOnTop ? -e.VerticalChange : e.VerticalChange));
+        UserSize = size;
+        Fit();
+    }
+
+    private void OnGripDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        UserSize = new Size(sender == EdgeGrip ? UserSize.Width : double.NaN, sender == SideGrip ? UserSize.Height : double.NaN);
+        Fit();
+    }
 
     private TablePopupViewModel ViewModel => DataContext as TablePopupViewModel;
 

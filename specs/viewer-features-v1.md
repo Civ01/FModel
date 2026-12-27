@@ -11,7 +11,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph: select and export | Done 2026-12-27: selection, raw, converted, full chain, selected only (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
-| BP graph: owner on hover, member list | Done 2026-12-27, waiting for user feedback (§5.4, §5.11) |
+| BP graph: owner on hover, member list | Done 2026-12-27, tried by user; "Show all" and resizing added after that (§5.4, §5.11) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
 | Struct and enum layout | Done 2026-12-25, waiting for user feedback (§10) |
 | Widget Blueprint preview | First version 2026-12-26: layout, images, text; waiting for user feedback (§11) |
@@ -231,11 +231,15 @@ first export that isn't inside another one.
 What the Blueprint itself adds and changes, in the table viewer's popup (§9: same cells, copy, details, Go To). The list button in the graph's toolbar opens it over the graph, also when
 the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Blueprint without any graph shows the list over its JSON instead** (263 of 282 in Wild Omission, 418 of 736 in The Isle).
 
-- **Variables:** name, type, default, flags (short list, §5.4). In widget Blueprints that includes the widgets marked "Is Variable"; the whole tree is in the preview (§11).
-- **Components:** as a tree, with class, what they're attached to, and the values changed on them.
+- **Own Properties:** name, type, default, flags (short list, §5.4). In widget Blueprints that includes the widgets marked "Is Variable"; the whole tree is in the preview (§11).
+- **Own Components:** as a tree, with class, what they're attached to, and the values changed on them.
 - **Changed Inherited:** values that differ from the parent's, with the class that declares each one; for the parent's components what's changed inside. Many Blueprints have only these.
   Compared with the direct parent, whose own value isn't shown.
 - **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some.
+- **Show all** (off by default, not saved) adds what's inherited to the first two lists, fainter and after the own ones, with a *Declared In* column. The lists are then called All Properties / All Components.
+  - Components made by C++ are named as in the editor: "HealthComponent (SCHealth)", variable and object. *Changed Values* is only what this Blueprint changes.
+  - Defaults come from the nearest class that stores one. "(C++ default)": nothing on the way changes it, and the value itself isn't in the archives.
+  - C++ properties come from the mappings file, usmap or jmap, so also those Blueprints can't see. No flags, and only "Object Reference" for objects, as a usmap doesn't have more.
 - Filter (Ctrl+F) over all columns, sorting by header. **Find in Graph** in the right-click menu outlines the member's nodes in the opened graph and goes to the first; it says so if there are none.
 - Found nodes and hover cards stay left of the popup.
 
@@ -244,9 +248,10 @@ How it's told apart, checked in three games (1,172 Blueprints, `ENVIRONMENT.md` 
 - The user's variables are `BlueprintVisible` or `BlueprintAssignable`, the compiler's are neither.
 - **A default that isn't stored is zero, false, None or empty.** The engine compares a class's own variables with zero when it saves the defaults, and always stores structs
   (`UScriptStruct::CompareScriptStruct`; true for all 2,805 struct variables).
+- **Components made by C++ are objects inside the class's default object**, also unchanged ones. Compared with the jmaps' C++ default objects: 3,271 of 3,274 found (the 3: an AI controller's `ActionsComp`).
 - Not in cooked games: categories, tooltips. Before UE 4.25 variables can't be listed, and the popup says so.
 
-Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). The rows only point at the parsed class. One unreadable object costs its own row and is logged.
+Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The rows only point at the parsed class. One unreadable object costs its own row and is logged.
 Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
 
 ## 6. Checks before calling something done
@@ -281,6 +286,7 @@ Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
 - 2026-12-26: Ref-graph export (user): same as FModel first, then full chain, then strict. Export Raw and Convert directly in the menu with the variants one level below (user, after trying two levels). Strict was planned last because
   it seemed to need a CUE4Parse change; it didn't. FModel's queue, not one asset at a time (5-20 times slower, §12).
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
+- 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -295,6 +301,7 @@ Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
 - **BP graph without a jmap.** Take property layouts from a usmap and infer native calls' pins from the bytecode ("Param 1").
   Without a jmap 86% of graphs fail today. Needs decompiler work.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
+- **Member list: C++ default values** instead of "(C++ default)", with a jmap (the widget preview already reads them), and the parent's value beside a changed one.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
@@ -317,6 +324,8 @@ lose their `_12_<guid>` suffix.
 - **Copy Row as CSV** gives the row's line as in the editor's own CSV export of the game's UE version, without the header line.
 - **Details popup** lies over the table on the side away from the clicked cell. Deeper values open in the same popup: back arrow or Backspace, clickable
   path, Esc closes. It has the same cells, clicks and menu as the table.
+  - **Size** (user, 2026-12-27; also for the layout and member popups): drag the free edges or the corner, double-click them for the automatic size. Kept for the next ones until FModel is closed, not saved.
+  - Columns are as wide as their text, up to 260 px; what's left goes to the one with the most text cut off. If they don't fit, the grid scrolls sideways (bar or Shift+wheel).
 - **Preview** of textures and sounds in the same popup. Texture: wheel zooms, drag moves, double-click fits; decoded at 2048 px at most. Sound: length and
   channels; Play hands it to FModel's audio player. Soft references don't say their class, so those are tried, and the popup says if there's no preview.
 - **Sorting:** header click ascending, again descending, third time the table's own order. Numbers as numbers, `Row_2` before `Row_10`. **Filter** (Ctrl+F):
@@ -331,6 +340,7 @@ openings and 65 texture previews in a row, memory went up and back down each tim
 **Code:** `FModel/Viewers/Tables` (no WPF, tested): `TableFormat` (editor CSV text and cell text), `TableModel` (rows, columns, details, sort, filter).
 WPF: `TableGrid` (the grid with its clicks and menu, used by table and popup), `TablePopup`, `TableViewerView`, `ZoomableImage`; view models
 `TableHostViewModel` (copy, Go To, popup; base of table and layout), `TableViewerViewModel`, `TablePreviewPage`.
+- `TableGrid` sets the stretched column's width itself. With a star width WPF squeezes the other columns instead of scrolling.
 - `TableGrid` has a 2 px row header on purpose: WPF nearly hangs (thousands of layout passes) when it scrolls to a cell in a frozen column while the
   grid is scrolled by a fraction of a pixel, and the row header avoids that.
 

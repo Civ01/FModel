@@ -84,32 +84,66 @@ public class TableGrid : DataGrid
         BorderThickness = new Thickness(0);
         EnableRowVirtualization = true;
         VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
+        AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            if (e.ViewportWidthChange != 0 && e.OriginalSource == ScrollHost) FillWidth(e.ViewportWidth);
+        }));
         BuildMenu();
     }
 
     private void BuildColumns()
     {
         Columns.Clear();
+        ScrollHost?.ScrollToHorizontalOffset(0);
         if (Table == null) return;
-        // String tables and what the popup shows have few columns: the last one takes the space that's left.
+        // String tables and what the popup shows have few columns: one takes the space that's left: the one with the most text cut off, else the last.
+        // If they need more than there is, the grid scrolls sideways.
         var fill = Table.Columns.Count == 1 || !Table.HasCsv;
-        var max = fill && Table.Columns.Count > 1 ? 190 : 340;
+        var max = fill && Table.Columns.Count > 1 ? 260 : 340;
         EnableColumnVirtualization = Table.Columns.Count > MaxLoadedColumns;
-        Columns.Add(new TableColumn(-1, Table.NameHeader) { Width = Fit(Table.NameHeader, Table.Rows.Select(r => r.Name), 7, Math.Min(max, 300)) });
+        _stretched = null;
+        var cutOff = 0d;
+        Columns.Add(new TableColumn(-1, Table.NameHeader) { Width = Fit(Table.NameHeader, Table.Rows.Select(r => (r.Name, 14d * r.Depth)), true, Math.Min(max, 300)).Width });
         for (var i = 0; i < Table.Columns.Count; i++)
         {
             var index = i;
             // From some of the rows: measuring all cells would defeat the virtualization.
             var step = Math.Max(1, Table.Rows.Count / 40);
-            var sample = Table.Rows.Where((_, row) => row % step == 0).Select(r => r[index].Start(80));
-            Columns.Add(new TableColumn(i, Table.Columns[i]) { Width = fill && i == Table.Columns.Count - 1 ? new DataGridLength(1, DataGridLengthUnitType.Star) : Fit(Table.Columns[i], sample, 6.2, max) });
+            var sample = Table.Rows.Where((_, row) => row % step == 0).Select(r => (r[index].Start(80), r[index].Kind == TableValueKind.Text ? 0d : TableCellView.ButtonWidth));
+            var (width, wanted) = Fit(Table.Columns[i], sample, false, max);
+            var column = new TableColumn(i, Table.Columns[i]) { Width = width };
+            Columns.Add(column);
+            if (!fill || wanted - width < cutOff) continue;
+            cutOff = wanted - width;
+            _stretched = (column, width, width);
         }
+        FillWidth(ScrollHost?.ViewportWidth ?? 0);
     }
 
-    private static DataGridLength Fit(string header, IEnumerable<string> texts, double perCharacter, double max)
+    private (DataGridColumn Column, double Needed, double Set)? _stretched;
+
+    /// <summary>
+    /// Stretches one column over the space that's left. Not with a star width: WPF then squeezes the other columns before it scrolls.
+    /// </summary>
+    private void FillWidth(double viewport)
     {
-        var longest = texts.Select(t => t.Length).Append(header.Length + 3).Max();
-        return new DataGridLength(Math.Clamp(Math.Ceiling(longest * perCharacter) + 34, 60, max));
+        if (_stretched is not var (column, needed, set) || viewport <= 0) return;
+        if (Math.Abs(column.Width.DisplayValue - set) > 1) return; // the user dragged it (false for NaN: not laid out yet)
+        var others = Columns.Where(c => c != column).Sum(c => double.IsNaN(c.Width.DisplayValue) ? c.Width.Value : c.Width.DisplayValue);
+        var width = Math.Max(needed, Math.Floor(viewport - others - RowHeaderWidth));
+        _stretched = (column, needed, width);
+        column.Width = width;
+    }
+
+    private (double Width, double Wanted) Fit(string header, IEnumerable<(string Text, double Extra)> cells, bool isName, double max)
+    {
+        // Measuring is slow, so only the longest few. The header needs room for its sort arrow.
+        var typeface = new Typeface(FontFamily, FontStyles.Normal, isName ? FontWeights.SemiBold : FontWeights.Normal, FontStretches.Normal);
+        var width = cells.OrderByDescending(c => c.Text.Length + c.Extra / 6).Take(5).Select(c => Measure(c.Text, 11) + c.Extra).Append(Measure(header + "  ▼", 12)).Max();
+        width = Math.Max(Math.Ceiling(width) + 16, 60);
+        return (Math.Min(width, max), width);
+
+        double Measure(string text, double size) => new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
     }
 
     /// <summary>Shows the sort arrow. In the header's text, because the theme's headers don't draw one.</summary>
@@ -237,6 +271,15 @@ public class TableGrid : DataGrid
         static void Show(UIElement item, bool visible) => item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>Shift+wheel scrolls sideways.</summary>
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (e.Handled || Keyboard.Modifiers != ModifierKeys.Shift || ScrollHost is not { ScrollableWidth: > 0 } scroll) return;
+        scroll.ScrollToHorizontalOffset(scroll.HorizontalOffset - e.Delta / 2d);
+        e.Handled = true;
+    }
+
     protected override void OnPreviewKeyDown(KeyEventArgs e)
     {
         if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && Selected() is { } cell)
@@ -284,6 +327,7 @@ public sealed class TableColumn : DataGridColumn
 public sealed class TableCellView : DockPanel
 {
     public const string ButtonTag = "TableCellButton";
+    public const double ButtonWidth = 20;
     private const int MaxText = 300;      // enough for any column width
     private const int MaxToolTip = 1200;  // the popup is the place to read a big struct
     private const int MaxDetailsToolTip = 400;
@@ -316,6 +360,7 @@ public sealed class TableCellView : DockPanel
             _text.Text = "";
             return;
         }
+        Opacity = row.IsFaint ? 0.55 : 1;
         if (_column < 0)
         {
             _text.Text = row.Name;
@@ -338,7 +383,7 @@ public sealed class TableCellView : DockPanel
         }
         if (_button == null)
         {
-            _button = new Border { Tag = ButtonTag, Width = 20, Background = Brushes.Transparent };
+            _button = new Border { Tag = ButtonTag, Width = ButtonWidth, Background = Brushes.Transparent };
             SetDock(_button, Dock.Left);
             Children.Insert(0, _button);
         }

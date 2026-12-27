@@ -117,6 +117,10 @@ public sealed class TableRow
     public string Name { get; }
     /// <summary>How far to indent the name, for rows that form a tree.</summary>
     public int Depth { get; init; }
+    /// <summary>Drawn fainter: a member that's only inherited.</summary>
+    public bool IsFaint { get; init; }
+    /// <summary>The member's own name, if <see cref="Name"/> says more: "Mesh" for "Mesh (CharacterMesh0)".</summary>
+    public string Member { get => field ?? Name; init; }
 
     public TableRow(string name, TableValue[] values)
     {

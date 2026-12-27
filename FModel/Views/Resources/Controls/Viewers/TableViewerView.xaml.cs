@@ -51,8 +51,11 @@ public partial class TableViewerView : UserControl
     }
 
     // On the other side of the clicked cell, so that it stays visible.
-    private void OnPopupOpening() =>
+    private void OnPopupOpening()
+    {
         Popup.HorizontalAlignment = Mouse.GetPosition(Area).X > Area.ActualWidth / 2 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Popup.PlaceGrips();
+    }
 
     // ---- keys ----
 
