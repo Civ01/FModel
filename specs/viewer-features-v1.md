@@ -293,6 +293,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
+- 2026-12-27: Side panel can be hidden with Ctrl+` (§13). Shortcut only, no button, so that upstream's files stay nearly as they are (user).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -521,3 +522,10 @@ Esc halfway; all 8,279 raw exported in 13 s, 0 failed. A chain of 6 goes through
 - Wild Omission, 125 meshes, materials, textures and animations in each mesh format: 125 exported instead of 157, all files identical to the normal export except one USD material without its
   texture. glTF can't export animations (25 failed, with and without strict).
 - In FModel under Wine, the 49 nodes from step 1: 27 exported instead of 91, 0 failed. Ctrl+click on empty space clears; plain click and Ctrl+Shift+click don't.
+
+## 13. FModel's main window
+**Ctrl+`** hides the side panel (Archives, Folders, Packages) and brings it back at the width it had, on the current folder.
+- Not saved: the panel has the Load button, so FModel always starts with it. The first time per session, the log says how to get it back.
+- The keys for its tabs (A / D) show it too. Folders can still be browsed on the right side, and "Go To" works.
+- Code: `MainWindow.SidePanel.cs`, ours. In `MainWindow.xaml.cs` one call (before `InitializeComponent`, so that it sees keys first); nothing in the XAML.
+- Also there: **Ctrl+A in the graphs** was taken by the window for "previous tab" unless the Archives tab was open (`Hotkey.IsTriggered` ignores extra modifiers). One condition in `OnWindowKeyDown` leaves it to them.

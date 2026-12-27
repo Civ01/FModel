@@ -59,6 +59,7 @@ public partial class MainWindow
         }));
 
         DataContext = _applicationView;
+        InitSidePanel();
         InitializeComponent();
 
         if (!TryRestoreWindowPlacement())
@@ -188,7 +189,7 @@ public partial class MainWindow
 
     private void OnWindowKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.OriginalSource is TextBox || e.OriginalSource is TextArea && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+        if (e.OriginalSource is TextBox || e.OriginalSource is TextArea && Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || IsForGraph(e))
             return;
 
         if (_threadWorkerView.CanBeCanceled && e.Key == Key.Escape)
