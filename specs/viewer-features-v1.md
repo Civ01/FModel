@@ -11,6 +11,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph: select and export | Done 2026-12-27: selection, raw, converted, full chain, selected only (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
+| BP graph: owner on hover, member list | Done 2026-12-27, waiting for user feedback (§5.4, §5.11) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
 | Struct and enum layout | Done 2026-12-25, waiting for user feedback (§10) |
 | Widget Blueprint preview | First version 2026-12-26: layout, images, text; waiting for user feedback (§11) |
@@ -151,6 +152,12 @@ first export that isn't inside another one.
 - **Graph** dropdown: Event Graph + each function. Hovering a function lists its flags.
 - **Hover card**: node title, class, function and owner, pure/impure, flags; pin name, direction, type in the editor's
   wording, default value, connections.
+- **Owner** (also on a variable's own pin): C++ classes with their module ("Actor (Engine module)"), Blueprints with their path, or "this Blueprint".
+  - Variable, dispatcher, component event: *Declared in*. Local variables name their function.
+  - Call: *Declared in*, and *Target* if it's called on another class than the one that declares it (`SetCollisionEnabled` on a `StaticMeshComponent`, from `PrimitiveComponent`).
+  - Event, function: *Overrides* the parent's class, plus *First declared in* if that's a Blueprint overriding it too; else declared in this Blueprint.
+  - Costs nothing: the decompiler knows it while it works (`BPNode.DeclaringClass`). Not stated: whether a module is the engine's or the game's (user: the name is enough).
+  - Unknown for 11 of 7,907 calls in The Isle (client widgets missing from the server archives).
 - **Flags**: a short readable list. The split (user, 2026-12-21):
   - functions, shown: Exec, Server/Client/Multicast (+Reliable, With Validation), Authority Only, Cosmetic, Static, Const, Private,
     Protected, Native, Editor Only. Hidden: Public, BlueprintCallable, BlueprintEvent, Event, HasDefaults, HasOutParms, Final, …
@@ -175,6 +182,7 @@ first export that isn't inside another one.
   another object's; "set health" finds only the SET), Components (component variables and their events).
 - Case, spaces and underscores are ignored and `ReceiveX` is also "Event X", so the editor's wording finds the internal names. Function owners,
   pin names and pin values aren't searched: too many hits.
+- A term in quotes has to be the whole name: `"Health"` doesn't find MaxHealth. "Find in Graph" in the member list (§5.11) uses that.
 - Searches the opened graph only; it's repeated when another graph is picked. Searching all functions: §8.
 - FModel's window uses F3 for the JSON finder; it leaves the key to the viewer only while the viewer has focus.
 - Code: `BlueprintGraphSearch` (index of names per graph, made on the first search; 97 ms for The Isle's largest graph, 13.7k nodes).
@@ -219,6 +227,28 @@ first export that isn't inside another one.
 `BlueprintGraphColors`, `BlueprintGraphTooltips`, `BlueprintGraphFlags`, `BlueprintGraphSearch`, `BlueprintClipboardExporter`. UI:
 `BlueprintGraphViewerView` + `BlueprintGraphViewerViewModel`. Entry point: `CUE4ParseViewModel.ShowBlueprintGraph`.
 
+### 5.11 Member list
+What the Blueprint itself adds and changes, in the table viewer's popup (§9: same cells, copy, details, Go To). The list button in the graph's toolbar opens it over the graph, also when
+the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Blueprint without any graph shows the list over its JSON instead** (263 of 282 in Wild Omission, 418 of 736 in The Isle).
+
+- **Variables:** name, type, default, flags (short list, §5.4). In widget Blueprints that includes the widgets marked "Is Variable"; the whole tree is in the preview (§11).
+- **Components:** as a tree, with class, what they're attached to, and the values changed on them.
+- **Changed Inherited:** values that differ from the parent's, with the class that declares each one; for the parent's components what's changed inside. Many Blueprints have only these.
+  Compared with the direct parent, whose own value isn't shown.
+- **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some.
+- Filter (Ctrl+F) over all columns, sorting by header. **Find in Graph** in the right-click menu outlines the member's nodes in the opened graph and goes to the first; it says so if there are none.
+- Found nodes and hover cards stay left of the popup.
+
+How it's told apart, checked in three games (1,172 Blueprints, `ENVIRONMENT.md` §4):
+- A component's variable has the name of its node in the construction script; every node has one.
+- The user's variables are `BlueprintVisible` or `BlueprintAssignable`, the compiler's are neither.
+- **A default that isn't stored is zero, false, None or empty.** The engine compares a class's own variables with zero when it saves the defaults, and always stores structs
+  (`UScriptStruct::CompareScriptStruct`; true for all 2,805 struct variables).
+- Not in cooked games: categories, tooltips. Before UE 4.25 variables can't be listed, and the popup says so.
+
+Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). The rows only point at the parsed class. One unreadable object costs its own row and is logged.
+Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
+
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
 - BP graph: samples don't score lower (4.27 298/310, 5.6 297/310, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
@@ -250,6 +280,7 @@ first export that isn't inside another one.
 - 2026-12-26: Ref-graph hover card with path and container, after a delay (user's proposal).
 - 2026-12-26: Ref-graph export (user): same as FModel first, then full chain, then strict. Export Raw and Convert directly in the menu with the variants one level below (user, after trying two levels). Strict was planned last because
   it seemed to need a CUE4Parse change; it didn't. FModel's queue, not one asset at a time (5-20 times slower, §12).
+- 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -265,7 +296,7 @@ first export that isn't inside another one.
   Without a jmap 86% of graphs fail today. Needs decompiler work.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
-- **BP graph search in all functions** of the Blueprint: each has to be decompiled first.
+- **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
 - **Widget preview: curtain rule.** "No texts or controls above" doesn't count lists, combo boxes and widgets drawn by C++ yet, so a page with a plain background and only
   a list on it, lying over another page, would lose its background. Not seen in a game so far. Fix: count those kinds in `WidgetPainter.IsContent`.

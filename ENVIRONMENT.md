@@ -55,7 +55,7 @@ its own new, empty folder.
 2. In FModel: `git fetch https://github.com/4sval/FModel dev:refs/remotes/upstream/dev`, then
    `git -c submodule.recurse=false merge --no-ff --no-commit upstream/dev`.
 3. The only expected conflict is the CUE4Parse pointer: `git update-index --cacheinfo 160000,<merged sha>,CUE4Parse`.
-   Init new submodules (`git submodule update --init <name>`) and, if `git -C CUE4Parse submodule status` shows a `+`, update that one too; build, run all three kinds of tests (§4), commit, push, check CI.
+   Init new submodules (`git submodule update --init <name>`) and, if `git -C CUE4Parse submodule status` shows a `+`, update that one too; build, run all kinds of tests (§4), commit, push, check CI.
    Push CUE4Parse before FModel, or CI can't check out the submodule.
 - CUE4Parse `master` is usually ahead of the pinned commit; wait until FModel uses it. Next time expect a conflict in `AbstractVfsFileProvider.ScanForPackageRefs`
   (upstream `7f08cea3` sped up the scan): keep ours, which asks `PackageRefIndex`.
@@ -96,7 +96,7 @@ its own new, empty folder.
 
 ### Tests
 
-All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Five kinds:
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
@@ -105,6 +105,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Five kinds:
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
+| **Members** | `tools/dev-env/bp-tests.sh members` (~15 s; The Isle runs with `game`) | member list changed, and after an upstream sync | 282 (Wild Omission), 154 (Sandfox) and 736 (The Isle) Blueprints, **0 problems, 0 unreadable cells** |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
 covered by any of them: check that in FModel itself (§5).
@@ -120,9 +121,10 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 7 | direct circular references, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 51 | pin/node colors, hover text and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
-| `BlueprintGraphSearchTests` | 23 | what a search term finds per filter, order of matches, moving the view to a match, outlines |
+| `BlueprintGraphTests` | 52 | pin/node colors, hover text, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 16 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; and cases that must be left alone |
+| `BlueprintMembersTests` | 3 | member list: defaults that aren't stored, user variables and the compiler's, unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 29 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
 | `TypeLayoutTests` | 5 | layout of Blueprint structs and enums: names, types, defaults, left-out `_MAX`, nested types loaded only when opened |

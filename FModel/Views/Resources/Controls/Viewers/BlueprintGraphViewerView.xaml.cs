@@ -17,6 +17,7 @@ public partial class BlueprintGraphViewerView : UserControl
     public BlueprintGraphViewerView()
     {
         InitializeComponent();
+        MembersArea.IsVisibleChanged += OnMembersVisibleChanged;
     }
 
     private BlueprintGraphViewerViewModel ViewModel => DataContext as BlueprintGraphViewerViewModel;
@@ -63,7 +64,7 @@ public partial class BlueprintGraphViewerView : UserControl
 
     private void OnPreviewViewerKeyDown(object sender, KeyEventArgs e)
     {
-        if (ViewModel is not { HasGraph: true } viewer) return;
+        if (ViewModel is not { HasGraph: true } viewer || MembersPopup.IsKeyboardFocusWithin) return;
         switch (e.Key)
         {
             case Key.F when Keyboard.Modifiers == ModifierKeys.Control:
@@ -111,6 +112,22 @@ public partial class BlueprintGraphViewerView : UserControl
     {
         if (ViewModel != null) ViewModel.IsSearchOpen = false;
         GraphCanvas.Focus();
+    }
+
+    private void OnMembersClick(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel is not { } viewer) return;
+        viewer.IsMembersOpen = !viewer.IsMembersOpen;
+        UpdateCoveredWidth();
+        if (!viewer.IsMembersOpen) GraphCanvas.Focus();
+    }
+
+    private void OnMembersSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCoveredWidth();
+    private void OnMembersVisibleChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateCoveredWidth();
+
+    private void UpdateCoveredWidth()
+    {
+        if (ViewModel is { } viewer) viewer.GraphScene.CoveredWidth = MembersArea.IsVisible ? (float) (MembersPopup.ActualWidth + MembersPopup.Margin.Right) : 0;
     }
 
     private void OnFindClick(object sender, RoutedEventArgs e) => OpenFind();

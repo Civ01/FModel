@@ -142,6 +142,37 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         Load();
     }
 
+    // ---- the Blueprint's own members ----
+
+    private BlueprintMembersViewModel _members;
+    /// <summary>Variables, components and changed values; read when first opened.</summary>
+    public BlueprintMembersViewModel Members
+    {
+        get => _members;
+        private set => SetProperty(ref _members, value);
+    }
+
+    private bool _isMembersOpen;
+    /// <summary>Also works without a graph, for example if there's no jmap.</summary>
+    public bool IsMembersOpen
+    {
+        get => _isMembersOpen;
+        set
+        {
+            if (value) Members ??= new BlueprintMembersViewModel(_entry, _document?.Asset.GeneratedClass) { Owner = Owner, Closed = () => IsMembersOpen = false, Find = FindMember, HasGraph = () => HasGraph };
+            SetProperty(ref _isMembersOpen, value);
+        }
+    }
+
+    private void FindMember(string name, BlueprintSearchKind kind)
+    {
+        IsSearchOpen = true;
+        SearchKind = kind;
+        SearchText = $"\"{name}\"";
+        FindNext();
+        if (_searchMatches.Count == 0) SearchStatus = "Not in this graph";
+    }
+
     // ---- search in the open graph ----
 
     public IReadOnlyList<BlueprintSearchKind> SearchKinds { get; } = Enum.GetValues<BlueprintSearchKind>();
@@ -284,6 +315,8 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         var generation = ++_generation;
         _results.Clear();
         _document = null;
+        Members = null;
+        IsMembersOpen = false;
         SetGraph(null);
         Pages = [];
         _selectedPage = null;
@@ -331,6 +364,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             }
 
             (_jmap, _document) = task.Result;
+            _scene.Document = _document;
             Pages = _document.Pages;
             SelectedPage = _document.Pages[0];
         }), TaskScheduler.Default);

@@ -208,11 +208,44 @@ public class BlueprintGraphTooltipTests
         var lines = BlueprintGraphTooltips.ForNode(call).Select(l => l.Text).ToList();
         Assert.Contains("Class: K2Node_CallFunction", lines);
         Assert.Contains("Function: PrintString", lines);
-        Assert.Contains("Owner: KismetSystemLibrary  (/Script/Engine)", lines);
+        Assert.Contains("Target: KismetSystemLibrary  (Engine module)", lines); // where it's declared wasn't found
+        Assert.Contains("Declared in: unknown (not in the loaded archives or mappings)", lines);
         Assert.Contains("Impure", lines);
+
+        call.DeclaringClass = call.OuterName;
+        lines = BlueprintGraphTooltips.ForNode(call).Select(l => l.Text).ToList();
+        Assert.Contains("Declared in: KismetSystemLibrary  (Engine module)", lines);
+        Assert.DoesNotContain(lines, l => l.StartsWith("Target"));
 
         var pure = new K2Node_CallFunction("GetActorLocation", "/Script/Engine.Actor", [], null, true) { NodeType = "K2Node_CallFunction" };
         Assert.Contains("Pure (no execution pins)", BlueprintGraphTooltips.ForNode(pure).Select(l => l.Text));
+    }
+
+    [Fact]
+    public void NodeTooltip_TellsWhereMembersComeFrom()
+    {
+        const string self = "/Game/BP_Hero.BP_Hero_C";
+        var document = new BlueprintDocument
+        {
+            Asset = null, ClassName = "BP_Hero_C", Pages = [], ClassPath = self,
+            OverriddenFunctions = new Dictionary<string, string> { ["ReceiveTick"] = "/Script/Engine.Actor:ReceiveTick", ["OnHit"] = "/Game/BP_Base.BP_Base_C:OnHit" },
+            OriginalFunctions = new Dictionary<string, string> { ["OnHit"] = "/Script/MyGame.MyActor:OnHit" },
+        };
+        string[] Lines(BPNode node) => BlueprintGraphTooltips.ForNode(node, false, document).Select(l => l.Text).Where(l => l.Contains("eclared") || l.StartsWith("Overrides")).ToArray();
+        Assert.Equal(["Overrides: Actor  (Engine module)"], Lines(new K2Node_Event("ReceiveTick", [], null)));
+        Assert.Equal(["Overrides: BP_Base  (/Game/BP_Base)", "First declared in: MyActor  (MyGame module)"], Lines(new K2Node_Event("OnHit", [], null)));
+        Assert.Equal(["Declared in: this Blueprint"], Lines(new K2Node_Event("MyEvent", [], null)));
+
+        // The owner is also on the variable's own pin, which is most of the node.
+        var property = (UEBlueprintGraphViewer.Engine.PropertyData) System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(UEBlueprintGraphViewer.Engine.PropertyData));
+        (property.Name, property.Owner, property.PinType) = ("Health", self, new GraphPinType { PinCategory = PinType.Int });
+        var get = new K2Node_VariableGet(property, "Health", null, null);
+        Assert.Equal(["Get Health", "Class: K2Node_VariableGet", "Type: Integer", "Declared in: this Blueprint"], BlueprintGraphTooltips.ForNode(get, false, document).Take(4).Select(l => l.Text));
+        Assert.Contains("Declared in: this Blueprint", BlueprintGraphTooltips.ForPin(get.VarPin, false, document).Select(l => l.Text));
+
+        Assert.Equal("AITask  (AIModule)", BlueprintGraphTooltips.Owner("/Script/AIModule.AITask", document));
+        Assert.Equal("Fire  (local variable)", BlueprintGraphTooltips.Owner(self + ":Fire", document));
+        Assert.Null(BlueprintGraphTooltips.Owner("None", document));
     }
 
     [Fact]

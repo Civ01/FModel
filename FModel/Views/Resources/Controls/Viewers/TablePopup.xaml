@@ -5,6 +5,7 @@
              xmlns:viewerModels="clr-namespace:FModel.ViewModels.Viewers"
              xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
              xmlns:adonisUi="clr-namespace:AdonisUI;assembly=AdonisUI"
+             xmlns:adonisExtensions="clr-namespace:AdonisUI.Extensions;assembly=AdonisUI"
              MaxHeight="460" Focusable="True" FocusVisualStyle="{x:Null}" PreviewKeyDown="OnPreviewPopupKeyDown"
              Visibility="{Binding IsOpen, Converter={StaticResource BoolToVisibilityConverter}}">
     <UserControl.Resources>
@@ -26,6 +27,31 @@
         <DataTemplate DataType="{x:Type viewerModels:TableDetailsPage}">
             <viewers:TableGrid InPopup="True" Table="{Binding Table}" ItemsSource="{Binding Table.Rows}"
                                Host="{Binding DataContext.Owner, RelativeSource={RelativeSource AncestorType=viewers:TablePopup}}" />
+        </DataTemplate>
+
+        <DataTemplate DataType="{x:Type viewerModels:BlueprintMembersPage}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="6 0 6 4">
+                    <TextBox DockPanel.Dock="Right" Tag="Filter" Width="120" Height="22" Padding="4 1" FontSize="11" VerticalAlignment="Top" VerticalContentAlignment="Center"
+                             Text="{Binding Filter, UpdateSourceTrigger=PropertyChanged}" adonisExtensions:WatermarkExtension.Watermark="Filter..."
+                             ToolTip="Shows only members whose name or any cell contains this text (Ctrl+F)" />
+                    <ListBox ItemsSource="{Binding Lists}" SelectedItem="{Binding Selected}" Background="Transparent" BorderThickness="0" Margin="0 0 6 0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Header}" FontSize="11" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+                <viewers:TableGrid InPopup="True" Table="{Binding Selected.Table}" ItemsSource="{Binding Rows}" HeaderClicked="OnMembersHeaderClicked"
+                                   Host="{Binding DataContext.Owner, RelativeSource={RelativeSource AncestorType=viewers:TablePopup}}" />
+            </DockPanel>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type viewerModels:TablePreviewPage}">

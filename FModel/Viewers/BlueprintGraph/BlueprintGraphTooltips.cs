@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using FModel.Viewers.Core;
+using FModel.Viewers.Tables;
 using SkiaSharp;
 using UEBlueprintGraphViewer.Nodes;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
@@ -17,30 +18,101 @@ public static class BlueprintGraphTooltips
     public const int MaxConnections = 6;
 
     /// <param name="verboseFlags">List every function/property flag by its engine name instead of the readable short list.</param>
-    public static IReadOnlyList<TooltipLine> ForNode(BPNode node, bool verboseFlags = false)
+    /// <param name="document">The graph's Blueprint, if known: its own members are then told from inherited ones.</param>
+    public static IReadOnlyList<TooltipLine> ForNode(BPNode node, bool verboseFlags = false, BlueprintDocument document = null)
     {
         var lines = new List<TooltipLine>();
-        var title = string.IsNullOrWhiteSpace(node.Name) ? BlueprintGraphColors.ClassName(node) : node.Name;
+        var property = VariableOf(node);
+        var title = property != null ? $"{(node is K2Node_VariableSet ? "Set" : "Get")} {TableFormat.MemberName(property.Name)}"
+            : string.IsNullOrWhiteSpace(node.Name) ? BlueprintGraphColors.ClassName(node) : node.Name;
         lines.Add(new TooltipLine(title, TooltipLineKind.Title, BlueprintGraphColors.TitleColor(node)));
         lines.Add(new TooltipLine($"Class: {node.NodeType ?? node.GetType().Name}", TooltipLineKind.Dim));
 
-        if (node is K2Node_CallFunction call)
-        {
-            lines.Add(new TooltipLine($"Function: {call.FunctionName}"));
-            if (!string.IsNullOrEmpty(call.OuterName))
-            {
-                var (name, package) = SplitObjectPath(call.OuterName);
-                lines.Add(new TooltipLine(package.Length > 0 ? $"Owner: {name}  ({package})" : $"Owner: {name}"));
-            }
-        }
+        if (property != null) lines.Add(new TooltipLine($"Type: {TypeName(property.PinType)}"));
+        AddOwner(lines, node, document);
 
         if (node.Pure) lines.Add(new TooltipLine("Pure (no execution pins)"));
         else if (node.ExecPin != null || node.ExecOutPin != null) lines.Add(new TooltipLine("Impure"));
 
         if (node.FunctionFlags is { } functionFlags) AddFlags(lines, functionFlags, verboseFlags);
-        else if (VariableOf(node) is { } variable) AddFlags(lines, variable.Flags, verboseFlags);
+        else if (property != null) AddFlags(lines, property.Flags, verboseFlags);
         return lines;
     }
+
+    /// <summary>What the node uses and which class it comes from.</summary>
+    private static void AddOwner(List<TooltipLine> lines, BPNode node, BlueprintDocument document)
+    {
+        switch (node)
+        {
+            case K2Node_VariableGet or K2Node_VariableSet:
+                Add("Declared in", VariableOf(node)?.Owner);
+                break;
+            case K2Node_CallFunction call:
+                lines.Add(new TooltipLine($"Function: {call.FunctionName}"));
+                if (call.OuterName is { Length: > 1 } && call.OuterName != call.DeclaringClass) Add("Target", call.OuterName);
+                if (call.DeclaringClass != null) Add("Declared in", call.DeclaringClass);
+                else lines.Add(new TooltipLine("Declared in: unknown (not in the loaded archives or mappings)", TooltipLineKind.Dim));
+                break;
+            case K2Node_PromotableOperator op:
+                lines.Add(new TooltipLine($"Function: {op.FunctionName}"));
+                Add("Declared in", op.DeclaringClass);
+                break;
+            case K2Node_AsyncTask task:
+                lines.Add(new TooltipLine($"Function: {task.FactoryFunction}"));
+                Add("Declared in", task.DeclaringClass);
+                break;
+            case K2Node_ComponentBoundEvent bound:
+                lines.Add(new TooltipLine($"Dispatcher: {bound.DelegateName}"));
+                lines.Add(new TooltipLine($"Component: {bound.ComponentName}"));
+                Add("Component class", bound.ComponentClass);
+                Add("Declared in", bound.DeclaringClass);
+                break;
+            case K2Node_EnhancedInputAction input:
+                Add("Input action", input.InputActionPath);
+                break;
+            case K2Node_InputAction or K2Node_InputAxisEvent or K2Node_InputAxisKey or K2Node_InputKey or K2Node_WidgetAnimationEvent:
+                break; // the title says it all
+            case K2Node_FunctionEntry entry when document != null:
+                if (document.OverriddenFunctions.TryGetValue(entry.FunctionName, out var parent))
+                {
+                    Add("Overrides", ClassOf(parent));
+                    if (document.OriginalFunctions.TryGetValue(entry.FunctionName, out var original)) Add("First declared in", ClassOf(original));
+                }
+                else lines.Add(new TooltipLine("Declared in: this Blueprint"));
+                break;
+            default:
+                Add("Declared in", node.DeclaringClass);
+                break;
+        }
+
+        void Add(string label, string path)
+        {
+            if (Owner(path, document) is { } owner) lines.Add(new TooltipLine($"{label}: {owner}"));
+        }
+
+        static string ClassOf(string function) => function[..(function.LastIndexOf(':') is > 0 and var end ? end : function.Length)];
+    }
+
+    /// <summary>
+    /// A class as hover text names it: "Actor  (Engine module)" for C++, "BP_Hero  (/Game/Characters/BP_Hero)" for assets, "this Blueprint", or the
+    /// function a local variable belongs to. Null if there's nothing to name.
+    /// </summary>
+    internal static string Owner(string path, BlueprintDocument document)
+    {
+        if (string.IsNullOrEmpty(path) || path is None or "?") return null;
+        if (path.LastIndexOf(':') is > 0 and var function) return $"{path[(function + 1)..]}  (local variable)";
+        if (path == document?.ClassPath) return "this Blueprint";
+        path = BlueprintClipboardExporter.NormalizePath(path);
+        var (name, package) = SplitObjectPath(path);
+        if (path.StartsWith(ScriptPrefix, StringComparison.Ordinal))
+            return package.Length > 0 ? $"{name}  ({Module(package)})" : Module(path);
+        if (name.EndsWith("_C", StringComparison.Ordinal)) name = name[..^2];
+        return package.Length > 0 ? $"{name}  ({package})" : name;
+
+        static string Module(string path) => path[ScriptPrefix.Length..] is var module && module.EndsWith("Module", StringComparison.Ordinal) ? module : module + " module";
+    }
+
+    private const string ScriptPrefix = "/Script/";
 
     /// <summary>Hover text for a Graph dropdown entry: the function's flags. Null for the Event Graph.</summary>
     public static string ForPage(BlueprintPage page, bool verboseFlags = false)
@@ -84,7 +156,8 @@ public static class BlueprintGraphTooltips
     }
 
     /// <param name="verboseFlags">Also list the pin's parameter/property flags by their engine names.</param>
-    public static IReadOnlyList<TooltipLine> ForPin(GraphPin pin, bool verboseFlags = false)
+    /// <param name="document">See <see cref="ForNode"/>.</param>
+    public static IReadOnlyList<TooltipLine> ForPin(GraphPin pin, bool verboseFlags = false, BlueprintDocument document = null)
     {
         var lines = new List<TooltipLine>();
         var name = !string.IsNullOrEmpty(pin.PinFriendlyName) ? pin.PinFriendlyName : pin.PinName;
@@ -92,6 +165,9 @@ public static class BlueprintGraphTooltips
         lines.Add(new TooltipLine(name, TooltipLineKind.Title, BlueprintGraphColors.PinColor(pin.PinType)));
 
         lines.Add(new TooltipLine($"{(pin.IsInput ? "Input" : "Output")}  ·  {TypeName(pin.PinType)}"));
+        // The variable's own pin takes up most of its node.
+        if ((pin.ParentNode as K2Node_VariableGet)?.VarPin == pin || (pin.ParentNode as K2Node_VariableSet)?.ValuePin == pin && pin.ParentNode != null)
+            AddOwner(lines, pin.ParentNode, document);
 
         if (pin.PinType.PinCategory != PinType.exec && !string.IsNullOrEmpty(pin.Value))
         {

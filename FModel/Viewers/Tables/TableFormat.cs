@@ -37,6 +37,9 @@ public sealed partial class TableFormat(EGame game)
     // 4.27 doesn't quote soft references inside structs.
     private bool QuotesSoftReferences => game >= EGame.GAME_UE5_0;
 
+    /// <summary>Properties were objects of their own then, which CUE4Parse keeps elsewhere.</summary>
+    internal bool IsBeforeFieldProperties => game < EGame.GAME_UE4_25;
+
     /// <summary>Text of a whole table cell in the editor's CSV (before CSV quoting).</summary>
     public string Export(object value)
     {
@@ -125,6 +128,8 @@ public sealed partial class TableFormat(EGame game)
                 }
                 sb.Append(')');
                 break;
+            case FMulticastScriptDelegate events: WriteList(sb, events.InvocationList ?? [], limit, depth); break;
+            case FScriptDelegate bound: sb.Append(TableReference.To(bound.Object).ObjectName).Append('.').Append(bound.FunctionName.Text); break;
             case Array list: WriteList(sb, list, limit, depth); break;
             case IFormattable number: sb.Append(number.ToString(null, CultureInfo.InvariantCulture)); break;
             default: Quote(sb, value.ToString() ?? "", nested); break;

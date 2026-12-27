@@ -198,7 +198,7 @@ public class TableGrid : DataGrid
         Host?.ShowDetails(title, cell.Value, InPopup);
     }
 
-    private readonly MenuItem _goTo = new(), _details = new(), _preview = new() { Header = "Preview" }, _copy = new() { Header = "Copy", InputGestureText = "Ctrl+C" }, _copyRow = new() { Header = "Copy Row as CSV" };
+    private readonly MenuItem _find = new() { Header = "Find in Graph" }, _goTo = new(), _details = new(), _preview = new() { Header = "Preview" }, _copy = new() { Header = "Copy", InputGestureText = "Ctrl+C" }, _copyRow = new() { Header = "Copy Row as CSV" };
     private readonly Separator _separator = new();
 
     private void BuildMenu()
@@ -215,9 +215,10 @@ public class TableGrid : DataGrid
             PopupOpening?.Invoke();
             Host?.ShowPage(new TablePreviewPage(reference), InPopup);
         };
+        _find.Click += (_, _) => { if (_menuCell != null) Host?.FindInGraph(_menuCell.Row); };
         _copy.Click += (_, _) => { if (_menuCell != null) Host?.Copy(_menuCell.Text); };
         _copyRow.Click += (_, _) => { if (_menuCell != null) Host?.CopyRow(Table, _menuCell.Row); };
-        ContextMenu = new ContextMenu { ItemsSource = new Control[] { _goTo, _details, _preview, _separator, _copy, _copyRow } };
+        ContextMenu = new ContextMenu { ItemsSource = new Control[] { _find, _goTo, _details, _preview, _separator, _copy, _copyRow } };
     }
 
     private void UpdateMenu(TableCellEventArgs cell)
@@ -229,7 +230,8 @@ public class TableGrid : DataGrid
         Show(_goTo, value.CanOpen || row != null);
         Show(_details, value.Kind == TableValueKind.Details);
         Show(_preview, value.CanOpen && value.TypeName == null && TablePreviewPage.Supports(value.Reference));
-        Show(_separator, new[] { _goTo, _details, _preview }.Any(i => i.Visibility == Visibility.Visible));
+        Show(_find, Host?.CanFind(Table) == true);
+        Show(_separator, new[] { _find, _goTo, _details, _preview }.Any(i => i.Visibility == Visibility.Visible));
         Show(_copyRow, Table.HasCsv);
 
         static void Show(UIElement item, bool visible) => item.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
@@ -317,6 +319,7 @@ public sealed class TableCellView : DockPanel
         if (_column < 0)
         {
             _text.Text = row.Name;
+            _text.Margin = new Thickness(4 + 14 * row.Depth, 0, 4, 0);
             return;
         }
 

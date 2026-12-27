@@ -107,6 +107,17 @@ public abstract class TableHostViewModel : ViewerViewModel
         }
     }
 
+    /// <summary>Closes the popup, or the whole viewer if that's all it is. An overlay keeps its pages for "Show Layout".</summary>
+    public virtual void ClosePopup()
+    {
+        if (IsOverlay) Owner?.CloseViewer();
+        else Popup.Clear();
+    }
+
+    /// <summary>Whether the rows of a table are members that can be looked for in an open Blueprint graph.</summary>
+    public virtual bool CanFind(TableModel table) => false;
+    public virtual void FindInGraph(TableRow row) { }
+
     /// <summary>Shows a row by name, in viewers that have rows to go to.</summary>
     public virtual void GoToRow(string name) { }
 
@@ -170,11 +181,8 @@ public class TablePopupViewModel(TableHostViewModel owner) : ViewModel
         if (index >= 0) Show(index + 1, null);
     }
 
-    public void Close()
-    {
-        if (Owner.IsOverlay) Owner.Owner?.CloseViewer(); // keeps the pages for "Show Layout"
-        else Show(0, null);
-    }
+    public void Close() => Owner.ClosePopup();
+    public void Clear() => Show(0, null);
 
     /// <summary>Keeps the first pages and adds one. Removed pages let go of what they loaded.</summary>
     private void Show(int keep, TablePopupPage page)
@@ -195,7 +203,12 @@ public class TablePopupViewModel(TableHostViewModel owner) : ViewModel
 
 public abstract class TablePopupPage(string title) : ViewModel, IDisposable
 {
-    public string Title { get; } = title;
+    private string _title = title;
+    public string Title
+    {
+        get => _title;
+        protected set => SetProperty(ref _title, value);
+    }
 
     private bool _isLast;
     public bool IsLast

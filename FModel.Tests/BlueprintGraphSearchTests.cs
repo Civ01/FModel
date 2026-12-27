@@ -53,6 +53,9 @@ public class BlueprintGraphSearchTests
     [InlineData("Kismet", BlueprintSearchKind.All, new int[0])] // the owner isn't searched
     [InlineData("health", BlueprintSearchKind.All, new[] { 3, 4 })]
     [InlineData("SET Health", BlueprintSearchKind.All, new[] { 4 })]
+    [InlineData("\"health\"", BlueprintSearchKind.Variables, new[] { 3, 4 })] // in quotes: the whole name
+    [InlineData("\"alth\"", BlueprintSearchKind.All, new int[0])]
+    [InlineData("\"BodyMesh\"", BlueprintSearchKind.Components, new[] { 5, 6 })]
     [InlineData("bodymesh", BlueprintSearchKind.All, new[] { 5, 6 })]
     [InlineData("bodymesh", BlueprintSearchKind.Components, new[] { 5, 6 })]
     [InlineData("bodymesh", BlueprintSearchKind.Variables, new[] { 5 })]

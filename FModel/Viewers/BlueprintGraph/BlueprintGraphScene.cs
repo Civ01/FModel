@@ -125,6 +125,10 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     public bool ShowTooltips { get; set; } = true;
     /// <summary>Hover text lists every function/property flag by its engine name (the toolbar's "Verbose flags").</summary>
     public bool VerboseFlags { get; set; }
+    /// <summary>The Blueprint the graph belongs to: hover text tells its own members from inherited ones.</summary>
+    public BlueprintDocument Document { get; set; }
+    /// <summary>How much of the right side something else lies over (the member list). Hover cards and found nodes stay left of it.</summary>
+    public float CoveredWidth { get; set; }
     public int NodeCount => _nodes.Count;
     public int WireCount => _wires.Count;
 
@@ -176,6 +180,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         // Before the first paint of a new graph the pending fit would undo this, so do that first.
         if (!view.HasBeenFitted && _bounds is { } bounds) view.Fit(bounds, UniformScale, MaxScale);
         view.Focus(new WorldBounds(node.X, node.Y, node.Right, node.Bottom).Inflate(0.05, 0.1), FocusScale);
+        if (CoveredWidth > 0) view.PanByScreen(-CoveredWidth / 2, 0); // the middle of what's visible
         Changed?.Invoke();
     }
 
@@ -401,8 +406,9 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     private void DrawTooltip(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
     {
         if (_pointer is not { } p || _hovered == null) return;
-        var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin, VerboseFlags) : BlueprintGraphTooltips.ForNode(_hovered, VerboseFlags);
-        HoverCard.Draw(canvas, viewport, theme, typeface, lines, p);
+        var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin, VerboseFlags, Document) : BlueprintGraphTooltips.ForNode(_hovered, VerboseFlags, Document);
+        var visible = viewport.Width - CoveredWidth;
+        HoverCard.Draw(canvas, p.X < visible ? new SKSize(visible, viewport.Height) : viewport, theme, typeface, lines, p);
     }
 
     private void DrawGrid(SKCanvas canvas, ViewTransform view, float scale)

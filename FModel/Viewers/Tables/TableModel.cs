@@ -115,6 +115,8 @@ public sealed class TableRow
     private readonly TableModel _model;
 
     public string Name { get; }
+    /// <summary>How far to indent the name, for rows that form a tree.</summary>
+    public int Depth { get; init; }
 
     public TableRow(string name, TableValue[] values)
     {
@@ -213,7 +215,7 @@ public sealed class TableModel
     }
 
     /// <summary>
-    /// Collects the display names of a Blueprint enum, or of those a Blueprint struct uses, also in nested structs. Only those
+    /// Collects the display names of a Blueprint enum, or of those a Blueprint struct or class uses, also in nested structs. Only those
     /// structs can use them, and only there does the property say which enum it is. Best effort: without them the internal names show.
     /// </summary>
     internal static void ReadEnumNames(UObject root, TableFormat format)
@@ -228,7 +230,7 @@ public sealed class TableModel
         try
         {
             if (root is UUserDefinedEnum single) AddNames(single.Name, single);
-            if (root is UUserDefinedStruct first && seen.Add(first)) queue.Enqueue(first);
+            if (root is UStruct first && seen.Add(first)) queue.Enqueue(first);
             while (queue.TryDequeue(out var type))
                 foreach (var field in type.ChildProperties ?? [])
                     Visit(field);

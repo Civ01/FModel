@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Builds FModel.Tests and runs the Blueprint, table and widget checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
-#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), widgets, exports, then The Isle
+#   tools/dev-env/bp-tests.sh                    # editor samples (4.27, 5.6, 5.8), widgets, exports, members, then The Isle
 #   tools/dev-env/bp-tests.sh samples            # only the samples
 #   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of two games
 #   tools/dev-env/bp-tests.sh exports            # "Selected Only" against FModel's normal export, all mesh formats
+#   tools/dev-env/bp-tests.sh members            # member lists of all Blueprints of the same two games
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
@@ -47,11 +48,22 @@ exports() {
     sed 's/.*\[OUTPUT\] /   /' | grep -E 'selected,|different:|failed:|\[FAIL\]|Exception|Assert' || true
 }
 
+members() {
+  echo "== members: Wild Omission, Sandfox"
+  BPGRAPH_PAKS=$WIDGETS/WildOmission/Paks BPGRAPH_JMAP=$WIDGETS/WildOmission/Wild.jmap BPGRAPH_GAME=GAME_UE5_3 run_members
+  BPGRAPH_PAKS=$WIDGETS/Sandfox-WindowsNoEditor/Paks BPGRAPH_JMAP=$(sample_jmap 4.27) BPGRAPH_GAME=GAME_UE4_27 run_members
+}
+
+run_members() {
+  run BlueprintMembersGameTests | sed 's/.*\[OUTPUT\] /   /' | grep -E "members:|can't be read|\[FAIL\]|Exception|Assert" || true
+}
+
 game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~2 min)"
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run TableSampleTests |
     sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^layouts:|^  [A-Z]|\[FAIL\]|Exception'
+  BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run_members
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
     sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }
@@ -75,5 +87,6 @@ case ${1:-all} in
   dump) dump "$2" "$3" "$4" ;;
   widgets) widgets ;;
   exports) exports ;;
-  *) samples; widgets; exports; game ;;
+  members) members ;;
+  *) samples; widgets; exports; members; game ;;
 esac

@@ -85,6 +85,10 @@
                                Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}" />
                     <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}"
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                    <Button Style="{StaticResource ViewerToolButton}" Click="OnMembersClick"
+                            ToolTip="Members: the Blueprint's own variables and components, and the inherited values it changes">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource ListIcon}" />
+                    </Button>
                     <Button Style="{StaticResource ViewerToolButton}" ToolTip="Find in Graph (Ctrl+F)" Click="OnFindClick" IsEnabled="{Binding HasGraph}">
                         <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource SearchIcon}" />
                     </Button>
@@ -190,6 +194,22 @@
                     </Button>
                 </StackPanel>
             </Border>
+
+            <!-- Without a background, so that the graph beside the list can still be clicked. -->
+            <Grid x:Name="MembersArea" Visibility="{Binding IsMembersOpen, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Margin" Value="0 8 0 0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSearchOpen}" Value="True">
+                                <Setter Property="Margin" Value="0 46 0 0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <viewers:TablePopup x:Name="MembersPopup" WidthShare="0.62" DataContext="{Binding Members.Popup}" Margin="12 0 12 12" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    SizeChanged="OnMembersSizeChanged" />
+            </Grid>
         </Grid>
     </DockPanel>
 </UserControl>

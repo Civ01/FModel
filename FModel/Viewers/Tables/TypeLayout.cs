@@ -55,7 +55,7 @@ public static class TypeLayout
 
     private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 
-    private static TableLink Link(FProperty property, TableFormat format)
+    internal static TableLink Link(FProperty property, TableFormat format)
     {
         var (text, index) = Describe(property);
         if (property.ArrayDim > 1) text += $" [{property.ArrayDim}]";

@@ -37,6 +37,14 @@ public sealed class BlueprintDocument
     /// </summary>
     public IReadOnlyDictionary<string, string> OverriddenFunctions { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// For those that override a parent Blueprint's override: where the function comes from in the end (<c>/Script/Engine.Actor:ReceiveBeginPlay</c>).
+    /// </summary>
+    public IReadOnlyDictionary<string, string> OriginalFunctions { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Path of the Blueprint's own class, as decompiled nodes name it.</summary>
+    public string ClassPath { get; init; }
+
     /// <summary>Settings for copying nodes of <paramref name="page"/> to the editor's clipboard format.</summary>
     /// <param name="jmap">Used to walk native parent classes, so calls to inherited functions on self are recognised.</param>
     public BlueprintClipboardContext ClipboardContext(BlueprintPage page, BlueprintClipboardFormat format, JmapData jmap = null)
@@ -170,10 +178,12 @@ public static class BlueprintDecompiler
 
                 // Cooked functions keep the function they override as their super struct; custom events have none.
                 var overridden = new Dictionary<string, string>();
+                var originals = new Dictionary<string, string>();
                 foreach (var function in asset.SortedEvents.Concat(asset.Functions))
                 {
-                    if (function?.SuperStruct?.ResolvedObject is { } super)
-                        overridden.TryAdd(function.Name, super.GetPathName());
+                    if (function?.SuperStruct?.ResolvedObject is not { } super) continue;
+                    var path = super.GetPathName();
+                    if (overridden.TryAdd(function.Name, path) && OriginalOf(super) is { } original && original != path) originals[function.Name] = original;
                 }
 
                 return new BlueprintDocument
@@ -183,6 +193,8 @@ public static class BlueprintDecompiler
                     Pages = pages,
                     PackagePath = package.Name,
                     OverriddenFunctions = overridden,
+                    OriginalFunctions = originals,
+                    ClassPath = asset.GeneratedClass?.GetPathName(),
                 };
             }
         }, DefaultTimeout, out var error, out var exception);
@@ -194,6 +206,25 @@ public static class BlueprintDecompiler
         if (document.Pages.Count == 0)
             throw new BlueprintGraphException("This Blueprint has no event graph or functions with bytecode.");
         return document;
+    }
+
+    /// <summary>Follows overrides through parent Blueprints to the function they all come from. Null if a parent can't be read: only hover text misses it.</summary>
+    private static string OriginalOf(ResolvedObject function)
+    {
+        try
+        {
+            for (var depth = 0; depth < 64; depth++)
+            {
+                var path = function.GetPathName();
+                if (path.StartsWith("/Script/", StringComparison.Ordinal) || function.Load() is not UFunction { SuperStruct.ResolvedObject: { } super }) return path;
+                function = super;
+            }
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Warning(e, "Blueprint graph: couldn't follow the parents of {Function}", function.Name.Text);
+        }
+        return null;
     }
 
     /// <summary>Decompiles and lays out one page. Never throws: failures come back as <see cref="BlueprintPageResult.Error"/>.</summary>

@@ -9,8 +9,8 @@ using FModel.ViewModels.Viewers;
 namespace FModel.Views.Resources.Controls.Viewers;
 
 /// <summary>
-/// The popup of the table viewer, also used by itself for the layout of Blueprint structs and enums. Lies over its parent and
-/// takes at most half of the width.
+/// The popup of the table viewer, also used by itself for the layout of Blueprint structs and enums and for a Blueprint's members. Lies over its parent and
+/// takes a part of the width.
 /// </summary>
 public partial class TablePopup : UserControl
 {
@@ -50,7 +50,10 @@ public partial class TablePopup : UserControl
     private static FrameworkElement VisualParentOf(DependencyObject element) => System.Windows.Media.VisualTreeHelper.GetParent(element) as FrameworkElement;
 
     private void OnAreaSizeChanged(object sender, SizeChangedEventArgs e) => FitWidth();
-    private void FitWidth() => Width = Math.Clamp(_area.ActualWidth * 0.5, 300, 620);
+    private void FitWidth() => Width = Math.Clamp(_area.ActualWidth * WidthShare, 300, 1240 * WidthShare);
+
+    /// <summary>Part of the parent's width to take, at most.</summary>
+    public double WidthShare { get; set; } = 0.5;
 
     private TablePopupViewModel ViewModel => DataContext as TablePopupViewModel;
 
@@ -71,9 +74,39 @@ public partial class TablePopup : UserControl
 
     private void OnPlayClick(object sender, RoutedEventArgs e) => (ViewModel?.Page as TablePreviewPage)?.Play();
 
+    private void OnMembersHeaderClicked(object sender, int column)
+    {
+        if (ViewModel?.Page is not BlueprintMembersPage page || sender is not TableGrid grid) return;
+        page.SortBy(column);
+        grid.ShowSort(page.SortColumn, page.SortDescending);
+    }
+
+    private static TextBox FindFilter(DependencyObject element)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(element, i);
+            if ((child is TextBox { Tag: "Filter" } found ? found : FindFilter(child)) is { } box) return box;
+        }
+        return null;
+    }
+
     private void OnPreviewPopupKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) ViewModel?.Close();
+        var filter = e.OriginalSource as TextBox;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (FindFilter(this) is not { } box) return;
+            box.Focus();
+            box.SelectAll();
+        }
+        else if (filter != null)
+        {
+            if (e.Key != Key.Escape) return; // Backspace is for the text
+            if (filter.Text.Length > 0) filter.Clear();
+            else ViewModel?.Close();
+        }
+        else if (e.Key == Key.Escape) ViewModel?.Close();
         else if (e.Key == Key.Back) OnBackClick(sender, null);
         else return;
         e.Handled = true;

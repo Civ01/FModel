@@ -18,6 +18,7 @@ public enum BlueprintSearchKind { All, Events, Functions, Variables, Components 
 /// Finds nodes of one graph by name. Case, spaces and underscores don't matter, so the editor's wording finds the internal
 /// names: "Set Actor Location" → K2_SetActorLocation, "event beginplay" → ReceiveBeginPlay, "is dead" → bIsDead.
 /// Function owners and pin values aren't searched: "Kismet" or "true" would match half the graph.
+/// In quotes a term has to be the whole name: "\"Health\"" doesn't find MaxHealth.
 /// </summary>
 public sealed partial class BlueprintGraphSearch
 {
@@ -33,12 +34,17 @@ public sealed partial class BlueprintGraphSearch
     /// <summary>Matching nodes from top to bottom, then left to right, by where they are now.</summary>
     public IReadOnlyList<BPNode> Find(string term, BlueprintSearchKind kind = BlueprintSearchKind.All)
     {
-        var key = Normalize(term);
+        var whole = term is { Length: > 2 } && term.Trim() is ['"', .., '"'];
+        var key = Normalize(whole ? term.Trim()[1..^1] : term);
         if (key.Length == 0) return [];
         return _index
-            .Where(e => e.Names.Any(n => (kind == BlueprintSearchKind.All || n.Kind == kind) && n.Key.Contains(key, StringComparison.Ordinal)))
+            .Where(e => e.Names.Any(n => (kind == BlueprintSearchKind.All || n.Kind == kind) && (whole ? IsWhole(n.Key, key) : n.Key.Contains(key, StringComparison.Ordinal))))
             .Select(e => e.Node).OrderBy(n => n.Y).ThenBy(n => n.X).ToList();
     }
+
+    // Names come with what's done to them: "Set Health", "Bind Event to OnDeath".
+    private static readonly string[] Verbs = ["", "get", "set", "call", "event", "bindeventto", "unbindeventfrom", "unbindalleventsfrom"];
+    private static bool IsWhole(string name, string key) => name.EndsWith(key, StringComparison.Ordinal) && Array.IndexOf(Verbs, name[..^key.Length]) >= 0;
 
     private static string Normalize(string text)
     {

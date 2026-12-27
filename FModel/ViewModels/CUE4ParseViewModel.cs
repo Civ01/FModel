@@ -91,6 +91,7 @@ using FModel.Integrations;
 using FModel.Services;
 using FModel.Settings;
 using FModel.ViewModels.Viewers;
+using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Curves;
 using FModel.Viewers.Tables;
 using FModel.Views;
@@ -1752,12 +1753,19 @@ public class CUE4ParseViewModel : ViewModel
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new RefGraphViewerViewModel(entry)));
     }
 
-    /// <summary>Opens <paramref name="entry"/> in a new tab and shows its Blueprint graph under the JSON.</summary>
+    /// <summary>
+    /// Opens <paramref name="entry"/> in a new tab and shows its Blueprint graph under the JSON. A Blueprint without any graph gets the list of its
+    /// own members instead.
+    /// </summary>
     public void ShowBlueprintGraph(CancellationToken cancellationToken, GameFile entry)
     {
         Extract(cancellationToken, entry, true);
         var tab = TabControl.SelectedTab;
-        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new BlueprintGraphViewerViewModel(entry)));
+        // If this fails, the graph viewer says what's wrong.
+        var withoutGraph = BlueprintDecompiler.Isolated(() => BlueprintMembers.ClassOf(Provider.LoadPackage(entry)) is { } type && !BlueprintMembers.HasGraphs(type) ? type : null,
+            BlueprintDecompiler.DefaultTimeout, out _, out _);
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(withoutGraph == null ? new BlueprintGraphViewerViewModel(entry)
+            : new BlueprintMembersViewModel(entry, withoutGraph, "This Blueprint has no graph: here is what it adds and changes.")));
     }
 
     /// <summary>Opens <paramref name="entry"/> in a new tab and shows a picture of its widgets under the JSON.</summary>
