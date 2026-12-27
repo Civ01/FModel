@@ -55,6 +55,12 @@ public sealed class BlueprintMembers
     /// </summary>
     public (IReadOnlyList<BlueprintMemberList> Lists, IReadOnlyList<string> Problems) ReadInherited() => _reader.ReadAll(Lists);
 
+    /// <summary>Whether some of the inherited values are still "(C++ default)". Only after <see cref="ReadInherited"/>.</summary>
+    public bool NeedsCppDefaults => _reader.NeedsCppDefaults;
+
+    /// <summary>Puts the actual values in place of "(C++ default)", in the rows that are already there. Returns why it can't, or null.</summary>
+    public string FillCppDefaults(CppDefaults defaults) => _reader.FillCppDefaults(defaults);
+
     /// <summary>The Blueprint class of a package, or null.</summary>
     public static UBlueprintGeneratedClass ClassOf(IPackage package)
     {
@@ -83,7 +89,7 @@ public sealed class BlueprintMembers
         {
             TableModel.ReadEnumNames(type, format);
             var defaults = Defaults(type);
-            var components = Try("the components", () => ReadComponents(type, (_, template) => Values(template()))) ?? [];
+            var components = (Try("the components", () => ReadComponents(type, (_, template) => Values(template()))) ?? []).Select(r => With(r, false, IsRoot(r.Name))).ToList();
             var componentNames = components.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
             var stored = Stored(defaults);
@@ -192,6 +198,7 @@ public sealed class BlueprintMembers
             var rows = new List<TableRow>();
             if (defaults == null) return rows;
             var declared = InheritedProperties();
+            var variables = ComponentVariables(defaults);
             var shown = new HashSet<UObject>(ReferenceEqualityComparer.Instance);
             foreach (var (name, value) in TableFormat.Group(defaults.Properties))
             {
@@ -200,18 +207,69 @@ public sealed class BlueprintMembers
                 if (value is FPropertyTagType { GenericValue: FPackageIndex { IsExport: true } index } && Try($"object {name}", () => index.Load()) is { } inner && IsPart(inner))
                 {
                     shown.Add(inner);
-                    if (inner.Properties.Count > 0) Add(name, Values(inner));
+                    if (inner.Properties.Count == 0) continue;
+                    // The same object under a second name, as an actor's root is: just say which one.
+                    if (variables[inner] == name) Add(name, Values(inner), IsRoot(inner));
+                    else Add(name, new TableValue(variables[inner], format));
                 }
                 else Add(name, new TableValue(value, format));
             }
-            foreach (var inner in type.Owner?.GetExports().Where(e => IsPart(e) && e.Properties.Count > 0 && !shown.Contains(e)) ?? []) Add(inner.Name, Values(inner));
+            foreach (var inner in type.Owner?.GetExports().Where(e => IsPart(e) && e.Properties.Count > 0 && !shown.Contains(e)) ?? []) Add(inner.Name, Values(inner), IsRoot(inner));
             // Components of a parent Blueprint are kept apart.
             foreach (var (name, template, owner) in ChangedParentComponents())
-                if (template is { Properties.Count: > 0 }) rows.Add(new TableRow(name, [Values(template), owner != null ? Origin(owner) : default]));
+                if (template is { Properties.Count: > 0 }) rows.Add(new TableRow(name, [Values(template), owner != null ? Origin(owner) : default]) { IsRoot = IsRoot(name) });
             return rows;
 
             bool IsPart(UObject o) => IsPartOf(o, defaults);
-            void Add(string name, TableValue value) => rows.Add(new TableRow(TableFormat.MemberName(name), [value, declared.GetValueOrDefault(name)]));
+            void Add(string name, TableValue value, bool root = false) => rows.Add(new TableRow(TableFormat.MemberName(name), [value, declared.GetValueOrDefault(name)]) { IsRoot = root });
+        }
+
+        /// <summary>The variables that hold the objects of a default object. Every actor also has its root as "RootComponent", which only counts if there's no other.</summary>
+        private static Dictionary<UObject, string> ComponentVariables(UObject defaults)
+        {
+            var variables = new Dictionary<UObject, string>(ReferenceEqualityComparer.Instance);
+            foreach (var property in defaults.Properties)
+                if (property.Tag?.GenericValue is FPackageIndex { IsExport: true } index && index.TryLoad(out var inner) && IsPartOf(inner, defaults) &&
+                    (!variables.TryGetValue(inner, out var known) || known == RootProperty)) variables[inner] = property.Name.Text;
+            return variables;
+        }
+
+        // ---- the root ----
+
+        private const string RootProperty = "RootComponent";
+
+        /// <summary>For components made by Blueprints: their names are unique.</summary>
+        private bool IsRoot(string blueprintComponent) => Root == blueprintComponent && _nativeRoot == null;
+        /// <summary>For those made by C++: one can be called like another one's variable.</summary>
+        private bool IsRoot(UObject nativeComponent) => Root.Length > 0 && _nativeRoot == nativeComponent;
+
+        private static TableRow With(TableRow row, bool faint, bool root, params TableValue[] more) =>
+            new(row.Name, [..row.Values, ..more]) { Depth = row.Depth, IsFaint = faint, IsRoot = root, Member = row.Member };
+
+        private string _root;
+        private UObject _nativeRoot;
+
+        /// <summary>The variable (or, without one, the name) of the actor's root component; empty if there is none.</summary>
+        private string Root => _root ??= Try("the root component", FindRoot) ?? "";
+
+        private string FindRoot()
+        {
+            // One made by C++ stays the root. Else it's the first scene component of the topmost Blueprint (USimpleConstructionScript::ExecuteScriptOnActor).
+            if (Defaults(type) is { } defaults && defaults.GetOrDefault<FPackageIndex>(RootProperty) is { IsExport: true } index && index.TryLoad(out var native) && IsPartOf(native, defaults))
+            {
+                _nativeRoot = native;
+                return ComponentVariables(defaults).GetValueOrDefault(native) is { } variable and not RootProperty ? variable : native.Name;
+            }
+            // C++ made some and didn't say which is the root: the engine picks one "arbitrarily" (FixupNativeActorComponents).
+            if (Defaults(type) is { } parts && type.Owner?.GetExports().Any(e => IsPartOf(e, parts) && IsA(e.Class, "SceneComponent") == true && e.GetOrDefault<FPackageIndex>("AttachParent") is not { IsNull: false }) == true) return null;
+            foreach (var owner in Parents.Blueprints.AsEnumerable().Reverse().Append(type).OfType<UBlueprintGeneratedClass>())
+            {
+                if (owner.SimpleConstructionScript?.Load() is not USimpleConstructionScript script) continue;
+                foreach (var root in script.RootNodes)
+                    if (root.Load() is USCS_Node node && node.GetOrDefault<FName>("ParentComponentOrVariableName") is { IsNone: true } && node.TryGetValue(out FPackageIndex component, "ComponentClass") && component.ResolvedObject is { } made &&
+                        IsA(made, "SceneComponent") is not false) return node.InternalVariableName.Text;
+            }
+            return null;
         }
 
         private static bool IsPartOf(UObject part, UObject defaults) => part != defaults && part.Outer?.Name.Text == defaults.Name;
@@ -247,6 +305,8 @@ public sealed class BlueprintMembers
         }
 
         private (List<UClass> Blueprints, List<Struct> Native)? _parents;
+        /// <summary>"/Script/Engine.Character": the nearest C++ class.</summary>
+        private string _nativeParent;
 
         /// <summary>The parents, nearest first: Blueprints from the archives, then C++ classes from the mappings.</summary>
         private (List<UClass> Blueprints, List<Struct> Native) Parents => _parents ??= ReadParents();
@@ -258,7 +318,11 @@ public sealed class BlueprintMembers
             while (blueprints.Count < MaxDepth && index is { IsNull: false })
             {
                 var current = index;
-                if ((current.ResolvedObject?.GetPathName() ?? "").StartsWith("/Script/", StringComparison.Ordinal)) return (blueprints, NativeChain(current.Name));
+                if (current.ResolvedObject?.GetPathName() is { } path && path.StartsWith("/Script/", StringComparison.Ordinal))
+                {
+                    _nativeParent = path;
+                    return (blueprints, NativeChain(current.Name));
+                }
                 var problems = _problems.Count;
                 if (Try($"parent {current.Name}", () => current.Load()) is not UClass parent)
                 {
@@ -283,6 +347,21 @@ public sealed class BlueprintMembers
 
         private const string CppDefault = "(C++ default)";
 
+        /// <summary>Cells that say so, until <see cref="FillCppDefaults"/>.</summary>
+        private readonly List<(string Name, PropertyType Type, TableValue[] Cells)> _cppDefaults = [];
+
+        public bool NeedsCppDefaults => _cppDefaults.Count > 0;
+
+        public string FillCppDefaults(CppDefaults defaults)
+        {
+            var values = defaults.Read(_nativeParent, _cppDefaults.DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(d => d.Name, d => d.Type, StringComparer.OrdinalIgnoreCase), mappings);
+            if (values == null) return $"the .jmap has no default values of {_nativeParent}";
+            foreach (var (name, _, cells) in _cppDefaults)
+                if (values.TryGetValue(name, out var value)) cells[1] = new TableValue(value, format);
+            _cppDefaults.Clear();
+            return null;
+        }
+
         public (IReadOnlyList<BlueprintMemberList>, IReadOnlyList<string>) ReadAll(IReadOnlyList<BlueprintMemberList> own)
         {
             var before = _problems.Count;
@@ -299,7 +378,7 @@ public sealed class BlueprintMembers
             var changed = ChangedParentComponents().ToLookup(c => (c.Name, c.Owner?.Name), c => c.Template);
             foreach (var parent in blueprints.OfType<UBlueprintGeneratedClass>())
                 foreach (var row in Try($"the components of {parent.Name}", () => ReadComponents(parent, (name, _) => Values(changed[(name, parent.Name)].FirstOrDefault()))) ?? [])
-                    if (componentNames.Add(row.Name)) components.Add(With(row, Origin(parent), true));
+                    if (componentNames.Add(row.Name)) components.Add(With(row, true, IsRoot(row.Name), Origin(parent)));
             if (Defaults(type) is { } defaults) components.AddRange(Try("the components made by C++", () => NativeComponents(defaults, declared, componentNames)) ?? []);
 
             var values = blueprints.Select(b => Stored(Defaults(b))).Prepend(Stored(Defaults(type))).ToList();
@@ -312,9 +391,16 @@ public sealed class BlueprintMembers
                         properties.Add(Faint(property.Name.Text, [..Variable(property, StoredValue(property.Name.Text)), Origin(parent)]));
             foreach (var parent in native)
                 foreach (var property in parent.Properties.OrderBy(p => p.Key).Select(p => p.Value))
-                    if (seen.Add(property.Name))
-                        properties.Add(Faint(property.Name, [new TableValue(TypeLayout.Describe(property.MappingType) + (property.ArraySize > 1 ? $" [{property.ArraySize}]" : ""), format),
-                            new TableValue(StoredValue(property.Name) ?? CppDefault, format), default, declared.GetValueOrDefault(property.Name)]));
+                {
+                    if (!seen.Add(property.Name)) continue;
+                    // Stored as "BP_Hero.Default__BP_Hero_C:CollisionCylinder", or not at all if a Blueprint makes the root.
+                    var value = property.Name == RootProperty && Root.Length > 0 ? Root : StoredValue(property.Name);
+                    var isEvent = property.MappingType?.Type?.EndsWith("DelegateProperty", StringComparison.Ordinal) == true; // empty, as in the own ones
+                    TableValue[] cells = [new TableValue(TypeLayout.Describe(property.MappingType) + (property.ArraySize > 1 ? $" [{property.ArraySize}]" : ""), format),
+                        new TableValue(value ?? (isEvent ? null : CppDefault), format), default, declared.GetValueOrDefault(property.Name)];
+                    if (value == null && !isEvent) _cppDefaults.Add((property.Name, property.MappingType, cells));
+                    properties.Add(Faint(property.Name, cells));
+                }
 
             return (own.Select(list => list.Kind switch
             {
@@ -327,22 +413,15 @@ public sealed class BlueprintMembers
             object StoredValue(string name) => values.Select(v => v[name].FirstOrDefault()).FirstOrDefault(v => v != null);
             TableRow Faint(string name, TableValue[] cells) => new(TableFormat.MemberName(name), cells) { IsFaint = true };
             BlueprintMemberList All(BlueprintMemberList list, string[] columns, List<TableRow> inherited) => new(list.Kind,
-                new TableModel(type.Name, list.Table.Description, list.Table.NameHeader, [..columns, "Declared In"], [..list.Table.Rows.Select(r => With(r, self, false)), ..inherited], format)) { IsAll = true };
-            static TableRow With(TableRow row, TableValue origin, bool faint) => new(row.Name, [row[0], row[1], row[2], origin]) { Depth = row.Depth, IsFaint = faint };
+                new TableModel(type.Name, list.Table.Description, list.Table.NameHeader, [..columns, "Declared In"], [..list.Table.Rows.Select(r => With(r, false, r.IsRoot, self)), ..inherited], format)) { IsAll = true };
         }
 
         /// <summary>Named as in the editor: "Mesh (CharacterMesh0)", the variable and the object in it.</summary>
         private List<TableRow> NativeComponents(UObject defaults, Dictionary<string, TableValue> declared, HashSet<string> names)
         {
-            var variables = new Dictionary<UObject, string>(ReferenceEqualityComparer.Instance);
-            foreach (var property in defaults.Properties)
-                if (property.Tag?.GenericValue is FPackageIndex { IsExport: true } index && index.Load() is { } inner && IsPartOf(inner, defaults))
-                {
-                    names.Add(property.Name.Text);
-                    // Every actor also has its root under this name.
-                    if (!variables.TryGetValue(inner, out var known) || known == "RootComponent") variables[inner] = property.Name.Text;
-                }
-            names.Remove("RootComponent");
+            var variables = ComponentVariables(defaults);
+            names.UnionWith(variables.Values);
+            names.Remove(RootProperty);
             var rows = new List<TableRow>();
             foreach (var component in type.Owner?.GetExports().Where(e => IsPartOf(e, defaults)) ?? [])
             {
@@ -352,10 +431,10 @@ public sealed class BlueprintMembers
                     if (variable != null) names.Remove(variable); // some other object: stays with the properties
                     continue;
                 }
-                var name = variable is null or "RootComponent" ? component.Name : variable;
+                var name = variable is null or RootProperty ? component.Name : variable;
                 var parent = component.GetOrDefault<FPackageIndex>("AttachParent") is { IsNull: false } attached ? attached.Name : null;
                 rows.Add(new TableRow(name == component.Name ? name : $"{name} ({component.Name})",
-                    [ClassCell(component.Class), new TableValue(parent, format), Values(component), variable == null ? default : declared.GetValueOrDefault(variable)]) { IsFaint = true, Member = name });
+                    [ClassCell(component.Class), new TableValue(parent, format), Values(component), variable == null ? default : declared.GetValueOrDefault(variable)]) { IsFaint = true, IsRoot = IsRoot(component), Member = name });
             }
             return rows;
         }
@@ -363,20 +442,21 @@ public sealed class BlueprintMembers
         private TableValue ClassCell(ResolvedObject owner) => owner == null ? default
             : new TableValue(new TableLink(WithoutSuffix(owner.Name.Text), TableReference.Soft(owner.GetPathName()), null), format);
 
-        private bool IsComponent(UObject part)
+        private bool IsComponent(UObject part) => IsA(part.Class, "ActorComponent") ?? (part is UActorComponent || part.Class?.Name.Text.EndsWith("Component", StringComparison.Ordinal) == true);
+
+        /// <summary>Whether a class is or derives from a C++ class; null if that can't be told without mappings.</summary>
+        private bool? IsA(ResolvedObject owner, string native)
         {
-            var owner = part.Class;
             for (var depth = 0; depth < MaxDepth && owner != null; depth++)
             {
                 if (owner.GetPathName().StartsWith("/Script/", StringComparison.Ordinal))
                 {
                     var chain = NativeChain(owner.Name.Text);
-                    // Without mappings: by what CUE4Parse knows, or else the name.
-                    return chain.Count > 0 ? chain.Exists(c => c.Name == "ActorComponent") : part is UActorComponent || owner.Name.Text.EndsWith("Component", StringComparison.Ordinal);
+                    return chain.Count > 0 ? chain.Exists(c => c.Name == native) : null;
                 }
                 owner = (owner.Load() as UStruct)?.SuperStruct?.ResolvedObject;
             }
-            return part is UActorComponent;
+            return null;
         }
 
         private static string WithoutSuffix(string name) => name.EndsWith("_C", StringComparison.Ordinal) ? name[..^2] : name;

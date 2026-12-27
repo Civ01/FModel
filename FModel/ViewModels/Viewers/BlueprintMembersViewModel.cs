@@ -79,9 +79,32 @@ public class BlueprintMembersViewModel : TableHostViewModel
             FLogger.Append(ELog.Error, () => FLogger.Text($"{_entry.NameWithoutExtension}: {Message}", Constants.WHITE, true));
             return;
         }
+        var filling = FillCppDefaults(members);
+        // Usually there right away; only the first time the whole file has to be gone through.
+        await Task.WhenAny(filling, Task.Delay(100));
+        var waited = !filling.IsCompleted;
         _page.ShowInherited(all.Item1.Lists);
-        Message = null;
-        Report(all.Item1.Problems);
+        Message = waited ? "Reading the C++ defaults from the .jmap…" : null;
+        var problem = await filling;
+        if (waited)
+        {
+            Message = null;
+            _page.ValuesChanged?.Invoke();
+        }
+        Report(problem == null ? all.Item1.Problems : [..all.Item1.Problems, problem]);
+    }
+
+    /// <summary>Needs a .jmap; without one they stay "(C++ default)". Returns what went wrong.</summary>
+    private async Task<string> FillCppDefaults(BlueprintMembers members)
+    {
+        var mappings = ApplicationService.ApplicationView.CUE4Parse.AppliedLocalMappingPath;
+        if (!members.NeedsCppDefaults || !BlueprintDecompiler.IsJmapPath(mappings)) return null;
+        string error = null;
+        Exception exception = null;
+        var result = await Task.Run(() => BlueprintDecompiler.Isolated(() => Tuple.Create(members.FillCppDefaults(CppDefaults.Load(mappings))), BlueprintDecompiler.DefaultTimeout * 4, out error, out exception));
+        if (result != null) return result.Item1;
+        Log.Error(exception, "C++ defaults of {Package} failed: {Error}", _entry.Path, error);
+        return $"C++ defaults couldn't be read from the .jmap: {exception?.Message ?? error}";
     }
 
     private void Report(IReadOnlyList<string> problems)
@@ -111,6 +134,9 @@ public class BlueprintMembersViewModel : TableHostViewModel
 /// <summary>The lists, one of which is shown, with a filter that stays when another is picked.</summary>
 public class BlueprintMembersPage(string title, Action<Exception> onError, Action<BlueprintMembers> readInherited) : TablePopupPage(title)
 {
+    /// <summary>Set by the view: rows that are on screen got other values.</summary>
+    public Action ValuesChanged { get; set; }
+
     private BlueprintMembers _members;
     private IReadOnlyList<BlueprintMemberList> _all;
     private bool _isReading;

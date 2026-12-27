@@ -126,6 +126,17 @@ public partial class TablePopup : UserControl
         TakeFocus();
     }
 
+    // C++ defaults come in after the list is on screen.
+    private void OnMembersGridLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not TableGrid { DataContext: BlueprintMembersPage page } grid) return;
+        page.ValuesChanged = () =>
+        {
+            grid.Reload();
+            grid.ShowSort(page.SortColumn, page.SortDescending);
+        };
+    }
+
     private void OnPlayClick(object sender, RoutedEventArgs e) => (ViewModel?.Page as TablePreviewPage)?.Play();
 
     private void OnMembersHeaderClicked(object sender, int column)

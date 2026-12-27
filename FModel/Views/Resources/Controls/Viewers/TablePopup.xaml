@@ -66,7 +66,7 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </DockPanel>
-                <viewers:TableGrid InPopup="True" Table="{Binding Selected.Table}" ItemsSource="{Binding Rows}" HeaderClicked="OnMembersHeaderClicked"
+                <viewers:TableGrid InPopup="True" Table="{Binding Selected.Table}" ItemsSource="{Binding Rows}" HeaderClicked="OnMembersHeaderClicked" Loaded="OnMembersGridLoaded"
                                    Host="{Binding DataContext.Owner, RelativeSource={RelativeSource AncestorType=viewers:TablePopup}}" />
             </DockPanel>
         </DataTemplate>

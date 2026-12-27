@@ -79,6 +79,69 @@ public class BlueprintMembersTests
         Assert.Equal($"Array of {expected}", TypeLayout.Describe(new PropertyType("ArrayProperty", innerType: new PropertyType(type, structType))));
     }
 
+    private const string Jmap = """
+        {
+          "metadata": { "objects": 1 },
+          "objects": {
+            "/Script/Engine.Default__Skipped:Inner": { "property_values": { "Health": 1 } },
+            "/Script/Engine.Hero": { "type": "Class" },
+            "/Script/Engine.Default__Hero": { "class": "/Script/Engine.Hero", "property_values": {
+              "Health": 0.1, "Lives": 3, "bDead": false, "Team": "None", "Mode": "EMode::Walking", "Title": "Größe \"1\"",
+              "Owner": null, "Weapon": "/Script/Engine.Gun", "Speed": "Infinity",
+              "Location": { "X": 0.0, "Y": 1.5 }, "Names": ["A", "B"], "Empty": [], "Slots": [1, 2],
+              "Scores": [["A", 1], ["B", 2]], "NotWanted": 5 } },
+            "/Game/BP.Default__BP_C": { "property_values": {} }
+          },
+          "vtables": { "/Script/Engine.Default__Other": {} }
+        }
+        """;
+
+    [Theory]
+    [InlineData(1 << 20)]
+    [InlineData(16)] // has to grow and to carry on in the middle of everything
+    public void CppDefaults_AreFoundInTheFile(int buffer)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(Jmap);
+        var (name, place) = Assert.Single(CppDefaults.Index(new MemoryStream(bytes), buffer));
+        Assert.Equal("/Script/Engine.Default__Hero", name);
+        var text = System.Text.Encoding.UTF8.GetString(bytes, (int) place.Start, place.Length);
+        Assert.StartsWith("{ \"class\"", text);
+        Assert.EndsWith("5 } }", text);
+    }
+
+    [Theory]
+    [InlineData(".jmap")]
+    [InlineData(".jmap.gz")]
+    public void CppDefaults_ReadLikeStoredOnes(string extension)
+    {
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + extension);
+        try
+        {
+            using (var file = File.Create(path))
+            using (Stream stream = extension.EndsWith("gz") ? new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest) : file)
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(Jmap));
+            var types = new Dictionary<string, PropertyType>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Health"] = new("FloatProperty"), ["Lives"] = new("IntProperty"), ["bDead"] = new("BoolProperty"), ["Team"] = new("NameProperty"), ["Mode"] = new("ByteProperty"),
+                ["Title"] = new("StrProperty"), ["Owner"] = new("ObjectProperty"), ["Weapon"] = new("ClassProperty"), ["Speed"] = new("FloatProperty"), ["Location"] = new("StructProperty", "Vector2D"),
+                ["Names"] = new("ArrayProperty", innerType: new PropertyType("NameProperty")), ["Empty"] = new("ArrayProperty", innerType: new PropertyType("IntProperty")), ["Slots"] = new("IntProperty"),
+                ["Scores"] = new("MapProperty", innerType: new PropertyType("NameProperty"), valueType: new PropertyType("IntProperty")), ["NotInTheFile"] = new("TextProperty"),
+            };
+            var defaults = CppDefaults.Load(path);
+            Assert.Null(defaults.Read("/Script/Engine.Villain", types, null));
+            var values = defaults.Read("/Script/Engine.Hero", types, null);
+            var format = new TableFormat(EGame.GAME_UE5_6);
+            Assert.Equal("Health 0.1 | Lives 3 | bDead False | Team None | Mode Walking | Title Größe \"1\" | Owner None | Weapon /Script/Engine.Gun | Speed Infinity | Location (X=0.0,Y=1.5) | " +
+                         "Names (\"A\",\"B\") | Empty  | Slots (1,2) | Scores ((\"A\", 1),(\"B\", 2))", string.Join(" | ", values.Select(v => $"{v.Key} {new TableValue(v.Value, format).Text}")));
+            Assert.Equal(["Location", "Names", "Scores", "Slots", "Weapon"], values.Where(v => new TableValue(v.Value, format).Kind != TableValueKind.Text).Select(v => v.Key).Append("Location").Order());
+            Assert.Equal(["A = 1", "B = 2"], new TableValue(values["Scores"], format).Details("Scores").Rows.Select(row => $"{row.Name} = {row[0].Text}"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void UnreadableParts_AreReported_AndDontThrow()
     {
@@ -111,6 +174,8 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         var (classes, withoutGraph, unreadable, structsWithoutDefault, componentsWithoutVariable) = (0, 0, 0, 0, 0);
         var allTimes = new List<double>();
         var inherited = (Properties: 0, Components: 0);
+        var filled = (Values: 0, Left: 0);
+        var wrongRoots = new List<string>();
         var times = new List<(double Milliseconds, string Name)>();
         foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && !f.Path.StartsWith("Engine/") &&
                      (f.Name.StartsWith("BP") || f.Name.StartsWith("WBP_") || f.Name.StartsWith("ABP_") || f.Name.StartsWith("WGT_") || f.NameWithoutExtension.EndsWith("BP"))).OrderBy(f => f.Path))
@@ -124,6 +189,12 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
             time.Restart();
             var (all, inheritedProblems) = members.ReadInherited();
             allTimes.Add(time.Elapsed.TotalMilliseconds);
+            var unknown = all[0].Table.Rows.Count(r => r[1].Text == "(C++ default)");
+            if (members.NeedsCppDefaults && members.FillCppDefaults(CppDefaults.Load(Environment.GetEnvironmentVariable("BPGRAPH_JMAP"))) is { } unfilled) problems.Add($"{file.Name}: {unfilled}");
+            var left = all[0].Table.Rows.Count(r => r[1].Text == "(C++ default)");
+            filled = (filled.Values + unknown - left, filled.Left + left);
+            // Every actor has exactly one root, in one of the lists of components.
+            if (all[1].Table.Rows.Count(r => r.IsRoot) is var roots && roots != (all[0].Table.Rows.Any(r => r.Name == "RootComponent") && all[1].Table.Rows.Count > 0 ? 1 : 0)) wrongRoots.Add($"{file.Name} ({roots})");
             inherited = (inherited.Properties + all[0].Table.Rows.Count(r => r.IsFaint), inherited.Components + all[1].Table.Rows.Count(r => r.IsFaint));
             problems.AddRange(members.Problems.Concat(inheritedProblems).Select(p => $"{file.Name}: {p}"));
             foreach (var list in members.Lists.Concat(all.Take(2)))
@@ -142,6 +213,7 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         output.WriteLine($"members: with \"Show all\" {inherited.Properties:N0} properties and {inherited.Components:N0} components more; {allTimes[allTimes.Count / 2]:0.0} ms each, slowest {allTimes[^1]:0} ms");
         output.WriteLine($"members: {classes} Blueprints, {withoutGraph} without graph; {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Value:N0} {c.Key.ToString().ToLowerInvariant()}"))}; " +
                          $"{problems.Count} problems, {unreadable} unreadable cells; {times[times.Count / 2].Milliseconds:0.0} ms each, slowest {times[^1].Milliseconds:0} ms ({times[^1].Name})");
+        output.WriteLine($"members: C++ defaults from the .jmap {filled.Values:N0}, not in it {filled.Left:N0}; {wrongRoots.Count} without exactly one root{(wrongRoots.Count > 0 ? ": " + string.Join(", ", wrongRoots.Take(12)) : "")}");
         foreach (var problem in problems.Take(10)) output.WriteLine($"  {problem}");
         Assert.Equal((0, 0, 0, 0), (problems.Count, unreadable, componentsWithoutVariable, structsWithoutDefault));
     }

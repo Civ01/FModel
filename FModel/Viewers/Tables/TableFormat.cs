@@ -99,22 +99,8 @@ public sealed partial class TableFormat(EGame game)
             case UScriptArray array: WriteList(sb, array.Properties, limit, depth); break;
             case UScriptSet { Properties.Count: 0 } or UScriptMap { Properties.Count: 0 }: sb.Append("()"); break;
             case UScriptSet set: WriteList(sb, set.Properties, limit, depth); break;
-            case UScriptMap map:
-                sb.Append('(');
-                var first = true;
-                foreach (var (key, item) in map.Properties)
-                {
-                    if (display && sb.Length > limit) break;
-                    if (!first) sb.Append(',');
-                    first = false;
-                    sb.Append('(');
-                    Write(sb, key, true, limit, depth + 1);
-                    sb.Append(", ");
-                    Write(sb, item, true, limit, depth + 1);
-                    sb.Append(')');
-                }
-                sb.Append(')');
-                break;
+            case UScriptMap map: WriteMap(sb, map.Properties.Select(p => ((object) p.Key, (object) p.Value)), limit, depth); break;
+            case JmapMap map: WriteMap(sb, map.Pairs, limit, depth); break;
             case IUStruct:
                 sb.Append('(');
                 var any = false;
@@ -148,6 +134,24 @@ public sealed partial class TableFormat(EGame game)
             Write(sb, item, true, limit, depth + 1);
         }
         if (any) sb.Append(')');
+    }
+
+    private void WriteMap(StringBuilder sb, IEnumerable<(object Key, object Value)> pairs, int limit, int depth)
+    {
+        sb.Append('(');
+        var first = true;
+        foreach (var (key, item) in pairs)
+        {
+            if (limit > 0 && sb.Length > limit) break;
+            if (!first) sb.Append(',');
+            first = false;
+            sb.Append('(');
+            Write(sb, key, true, limit, depth + 1);
+            sb.Append(", ");
+            Write(sb, item, true, limit, depth + 1);
+            sb.Append(')');
+        }
+        sb.Append(')');
     }
 
     private static void WriteText(StringBuilder sb, FText text, bool nested)
@@ -233,6 +237,7 @@ public sealed partial class TableFormat(EGame game)
     {
         if (value is FStructFallback fallback)
             return Group(fallback.Properties).Select(p => (MemberName(p.Name), p.Value));
+        if (value is JmapStruct native) return native.Members;
         return Fields.GetOrAdd(value.GetType(), t => t.GetFields(BindingFlags.Public | BindingFlags.Instance)).Select(f => (f.Name, f.GetValue(value)));
     }
 

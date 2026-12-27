@@ -41,6 +41,8 @@ public readonly struct TableValue(object raw, TableFormat format)
         UScriptMap map => DetailsIf(map.Properties.Count > 0),
         Array array => DetailsIf(array.Length > 0),
         FStructFallback fallback => DetailsIf(fallback.Properties.Count > 0),
+        JmapMap map => DetailsIf(map.Pairs.Length > 0),
+        JmapStruct { Members.Length: > 4 } => TableValueKind.Details,
         FText or FGuid or FDateTime => TableValueKind.Text,
         // Vectors, colors, … are short enough to read as text.
         IUStruct => DetailsIf(TableFormat.Members(_value).Any(m => TableFormat.Unwrap(m.Value) is TableReference { IsNone: false } or IUStruct and not FText or Array { Length: > 0 })),
@@ -90,6 +92,7 @@ public readonly struct TableValue(object raw, TableFormat format)
             UScriptSet set => ("Index", List(set.Properties)),
             Array array => ("Index", List(array.Cast<object>())),
             UScriptMap map => ("Key", map.Properties.Select(p => Row(f.Display(p.Key), p.Value)).ToList()),
+            JmapMap map => ("Key", map.Pairs.Select(p => Row(f.Display(p.Key), p.Value)).ToList()),
             IUStruct => ("Member", TableFormat.Members(value).Select(m => Row(m.Name, m.Value)).ToList()),
             _ => ("Value", [Row("", value)]),
         };
@@ -119,6 +122,8 @@ public sealed class TableRow
     public int Depth { get; init; }
     /// <summary>Drawn fainter: a member that's only inherited.</summary>
     public bool IsFaint { get; init; }
+    /// <summary>Its name has a color of its own: the component that is the actor's root.</summary>
+    public bool IsRoot { get; init; }
     /// <summary>The member's own name, if <see cref="Name"/> says more: "Mesh" for "Mesh (CharacterMesh0)".</summary>
     public string Member { get => field ?? Name; init; }
 
@@ -134,6 +139,9 @@ public sealed class TableRow
         _data = data;
         _model = model;
     }
+
+    /// <summary>Only for rows made of ready values.</summary>
+    internal TableValue[] Values => _values;
 
     public TableValue this[int column] => _values != null
         ? column < _values.Length ? _values[column] : default

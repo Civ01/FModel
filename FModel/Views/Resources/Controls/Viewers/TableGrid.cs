@@ -146,6 +146,14 @@ public class TableGrid : DataGrid
         double Measure(string text, double size) => new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface, size, Brushes.Black, 1).WidthIncludingTrailingWhitespace;
     }
 
+    /// <summary>Shows values that have come in since: measures and fills the columns anew, and stays where it is.</summary>
+    public void Reload()
+    {
+        var scroll = Scroll;
+        BuildColumns();
+        Scroll = scroll;
+    }
+
     /// <summary>Shows the sort arrow. In the header's text, because the theme's headers don't draw one.</summary>
     public void ShowSort(int? column, bool descending)
     {
@@ -335,6 +343,7 @@ public sealed class TableCellView : DockPanel
     private static readonly Brush ReferenceBrush = Frozen(0, 168, 242); // the editor's object pin
     private static readonly Brush DetailsBrush = Frozen(0, 214, 230);
     private static readonly Brush DisabledBrush = Frozen(120, 120, 120);
+    private static readonly Brush RootBrush = Frozen(255, 190, 120);
 
     private readonly int _column;
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(4, 0, 4, 0), FontSize = 11 };
@@ -360,10 +369,12 @@ public sealed class TableCellView : DockPanel
             _text.Text = "";
             return;
         }
-        Opacity = row.IsFaint ? 0.55 : 1;
+        Opacity = !row.IsFaint ? 1 : row.IsRoot && _column < 0 ? 0.8 : 0.55; // the root's color has to stay recognizable
         if (_column < 0)
         {
             _text.Text = row.Name;
+            if (row.IsRoot) _text.Foreground = RootBrush;
+            else _text.ClearValue(TextBlock.ForegroundProperty); // the control is reused for other rows
             _text.Margin = new Thickness(4 + 14 * row.Depth, 0, 4, 0);
             return;
         }
@@ -402,6 +413,7 @@ public sealed class TableCellView : DockPanel
         var lines = new List<string>();
         var text = _column < 0 ? row.Name : value.Start(value.Kind == TableValueKind.Details ? MaxDetailsToolTip : MaxToolTip);
         if (text.Length > 0) lines.Add(text);
+        if (_column < 0 && row.IsRoot) lines.Add("The actor's root component");
         if (value.Reference is { IsSoft: false } reference) lines.Add($"Class: {reference.ClassName}");
         if (value.Note is { } note) lines.Add($"Internal name: {note}");
         if (value.Kind == TableValueKind.Reference && !value.CanOpen)

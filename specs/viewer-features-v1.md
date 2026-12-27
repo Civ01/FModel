@@ -238,8 +238,12 @@ the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Bl
 - **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some.
 - **Show all** (off by default, not saved) adds what's inherited to the first two lists, fainter and after the own ones, with a *Declared In* column. The lists are then called All Properties / All Components.
   - Components made by C++ are named as in the editor: "HealthComponent (SCHealth)", variable and object. *Changed Values* is only what this Blueprint changes.
-  - Defaults come from the nearest class that stores one. "(C++ default)": nothing on the way changes it, and the value itself isn't in the archives.
+  - Defaults come from the nearest class that stores one. If no Blueprint does, it's the C++ default, which is only in a jmap: with a usmap the cell says "(C++ default)". The same for
+    texts, soft and weak references, which a jmap leaves out. The jmap's values are from the running game, so what it changed after starting (e.g. from config files) is in them.
   - C++ properties come from the mappings file, usmap or jmap, so also those Blueprints can't see. No flags, and only "Object Reference" for objects, as a usmap doesn't have more.
+- **Root component:** its name is light orange in every list (user). `RootComponent` is only a second pointer to it that every actor has, so its value is just that component's name.
+  - Made by C++: the object `RootComponent` points to. Else the first scene component of the topmost Blueprint (`USimpleConstructionScript::ExecuteScriptOnActor`).
+  - Unmarked if C++ made scene components but set none as root: the engine then picks one "arbitrarily" (6 Blueprints in The Isle and Sandfox).
 - Filter (Ctrl+F) over all columns, sorting by header. **Find in Graph** in the right-click menu outlines the member's nodes in the opened graph and goes to the first; it says so if there are none.
 - Found nodes and hover cards stay left of the popup.
 
@@ -249,10 +253,11 @@ How it's told apart, checked in three games (1,172 Blueprints, `ENVIRONMENT.md` 
 - **A default that isn't stored is zero, false, None or empty.** The engine compares a class's own variables with zero when it saves the defaults, and always stores structs
   (`UScriptStruct::CompareScriptStruct`; true for all 2,805 struct variables).
 - **Components made by C++ are objects inside the class's default object**, also unchanged ones. Compared with the jmaps' C++ default objects: 3,271 of 3,274 found (the 3: an AI controller's `ActionsComp`).
+- Compared with the jmaps: the root is right for all 777 Blueprints whose root is made by C++, and so are all 89,394 C++ defaults that are plain values.
 - Not in cooked games: categories, tooltips. Before UE 4.25 variables can't be listed, and the popup says so.
 
-Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The rows only point at the parsed class. One unreadable object costs its own row and is logged.
-Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
+Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The jmap is gone through once per session (0.1-0.3 s for 120 MB), in the background: the list shows first, the values follow. Only where each default object is stays in memory (1 MB). The rows only point at the parsed class. One unreadable object costs its own row and is logged.
+Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF), `BlueprintMembersViewModel`.
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
@@ -287,6 +292,7 @@ Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
   it seemed to need a CUE4Parse change; it didn't. FModel's queue, not one asset at a time (5-20 times slower, §12).
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
+- 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
@@ -301,7 +307,7 @@ Code: `Viewers/Tables/BlueprintMembers` (no WPF), `BlueprintMembersViewModel`.
 - **BP graph without a jmap.** Take property layouts from a usmap and infer native calls' pins from the bytecode ("Param 1").
   Without a jmap 86% of graphs fail today. Needs decompiler work.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
-- **Member list: C++ default values** instead of "(C++ default)", with a jmap (the widget preview already reads them), and the parent's value beside a changed one.
+- **Member list: the parent's value** beside a changed one (C++ ones are at hand with a jmap, see `CppDefaults`).
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
