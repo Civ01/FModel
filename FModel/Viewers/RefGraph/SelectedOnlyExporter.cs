@@ -63,8 +63,6 @@ public sealed class SelectedOnlyExporter(UObject asset, ExporterBase exporter) :
         public Action<StreamingLevelFilterArgs, CancellationToken> StreamingLevelFilter => session.StreamingLevelFilter;
         public SemaphoreSlim StreamingLevelFilterLock => session.StreamingLevelFilterLock;
         public PbrMaterialDto ResolveMaterial(UMaterialInterface material, EMaterialDepth? depth = null) => session.ResolveMaterial(material, depth);
-        public string ResolveOutputPath(IExporter exporter, string savePath, string ext, string nameSuffix = null) => session.ResolveOutputPath(exporter, savePath, ext, nameSuffix);
-        [Obsolete("Replaced by the one above, but still part of the interface.")]
         public string ResolveOutputPath(string savePath, string ext, string nameSuffix = null) => session.ResolveOutputPath(savePath, ext, nameSuffix);
     }
 }

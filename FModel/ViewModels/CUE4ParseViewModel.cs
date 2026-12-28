@@ -876,8 +876,7 @@ public partial class CUE4ParseViewModel : ViewModel
             case "bank":
             {
                 var archive = entry.CreateReader();
-                _ = FmodProvider; // reads the banks' encryption key when it's created
-                if (!FModProvider.TryLoadBank(archive, entry.NameWithoutExtension, out var fmodReader))
+                if (!FmodProvider.TryLoadBank(archive, entry.NameWithoutExtension, out var fmodReader))
                 {
                     Log.Error($"Failed to load FMOD bank {entry.Path}");
                     break;
@@ -885,7 +884,7 @@ public partial class CUE4ParseViewModel : ViewModel
 
                 TabControl.SelectedTab.SetDocumentText(JsonConvert.SerializeObject(fmodReader, Formatting.Indented, converters: [new FmodSoundBankConverter(), new StringEnumConverter()]), saveProperties, updateUi);
 
-                var extractedSounds = FModProvider.ExtractBankSounds(fmodReader);
+                var extractedSounds = FmodProvider.ExtractBankSounds(fmodReader);
                 var directory = Path.GetDirectoryName(entry.Path) ?? "/FMOD/Desktop/";
                 foreach (var sound in extractedSounds)
                 {

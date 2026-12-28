@@ -38,7 +38,7 @@ panel; saving anything back to assets.
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
 
-Upstream sync: 2026-12-28 to FModel `dev` `0c760dfd` (nothing newer) and CUE4Parse `master` `49004c16`, which is 12 commits ahead of the version FModel `dev` uses (user: work on the latest). UEBlueprintGraphViewer
+Upstream sync: 2026-12-26 to FModel `dev` `0c760dfd`, CUE4Parse `158f7469` (the version FModel `dev` uses). UEBlueprintGraphViewer
 has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 
 ### Our changes in upstream's files
@@ -123,7 +123,7 @@ first export that isn't inside another one.
 ### Code
 - CUE4Parse `PackageRefIndex`: one pass over all mounted container headers, cached, rebuilt after mount/unmount. For a
   package in several containers the one providing the active file wins. `ScanForPackageRefs` ("Find References") uses it too.
-  Upstream's own scan (fast since `7f08cea3`, about 4 ms) lists such a package once per container; otherwise the results are the same (checked 2026-12-28 with every 20th package of The Isle: 178 second copies, nothing missing).
+  Upstream's newer scan (`7f08cea3`, not merged yet, about 4 ms) lists such a package once per container; otherwise the results are the same (checked 2026-12-28 with every 20th package of The Isle: 178 second copies, nothing missing).
 - `FModel/Viewers/RefGraph`: `RefGraphBuilder` (breadth-first, never mutates a drawn graph; Expand rebuilds),
   `RefGraphLayout` (own layered layout; layers over 24 nodes wrap into sub-columns), `RefGraphRadialLayout`,
   `CircularReferences`, `AssetKinds`, `RefGraphScene`. `ViewModels/Viewers/AssetClassResolver` reads the classes.
@@ -310,6 +310,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
+- 2026-12-28: CUE4Parse stays at the version FModel `dev` uses (user). Its newer `master` was merged and taken back.
 - 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
   mean rewriting (user). The splitter height isn't saved any more: no settings for now (user).
 - 2026-12-27: Side panel can be hidden with Ctrl+` (§13). Shortcut only, no button, so that upstream's files stay nearly as they are (user).
@@ -516,7 +517,7 @@ Chain sizes, up to 300 random assets per name prefix (typical / largest), measur
   stand-in session whose `Add` does nothing. Everything else (textures, animations, grooms...) adds nothing and is queued as usual. FModel's own menus are unaffected.
 - **What gets lost:** a glTF mesh keeps its look, since materials and textures are inside the file. A USD mesh still points to its material files, which are only there if they're exported too;
   a USD material leaves out textures that aren't. Materials in the other formats are JSON and name their textures either way.
-- **What an upstream merge can break:** a new member in `IExportSession` is a compile error in `SelectedOnlyExporter`, unless upstream gives it a default body (as `ResolveOutputPath` on 2026-12-28): pass it on there. A new kind of exporter that adds assets, or additions by another way than
+- **What an upstream merge can break:** a new member in `IExportSession` is a compile error in `SelectedOnlyExporter`, unless upstream gives it a default body (as the new `ResolveOutputPath` in CUE4Parse `master`): pass it on there. A new kind of exporter that adds assets, or additions by another way than
   `Add`, would still compile. For meshes, materials, textures and animations `bp-tests.sh exports` notices (`ENVIRONMENT.md` §4); run it after an upstream sync.
 
 ### Measured (2026-12-26, outside FModel, all nodes of a graph)
