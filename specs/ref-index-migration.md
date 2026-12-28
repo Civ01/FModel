@@ -17,6 +17,29 @@ Everything the index reads is public in CUE4Parse, so it can live in FModel.
 **The choice between A (Find References on our index) and B (upstream's) is settled:** Find References is upstream's again since 2026-12-28. It lists an asset once per archive, and that's right, because modders have to know which
 archive to edit (user). Our index-based version hid that.
 
+## Is the index needed at all?
+Asked by the user on 2026-12-28. No: the ref-graph would show the same nodes with upstream's functions, the index is there for speed. Upstream has both directions: `ScanForPackageRefs` (who uses it, goes through all
+packages once per asset) and `TryFindStoreEntry` (what it uses). The graph needs both for every node it draws, also at depth 1, because of the "+3" and unresolved badges.
+
+Measured on The Isle (55,435 packages), same graph code, exactly the same nodes wherever it was run ("as is" = loading the asset first, as upstream does):
+
+| Graph (Both) | Index | Upstream as is | Upstream, ID without loading the asset | One pass per level |
+|---|---|---|---|---|
+| `M_Vignette`, depth 1, 6 nodes | < 1 ms | 18 ms | 15 ms | 11-16 ms |
+| `MI_Trim_Metal_003_DN`, depth 1, 332 nodes | 3 ms | 1.1-3.9 s | 0.5 s | 13 ms |
+| `MI_Trim_Metal_003_DN`, depth 3, 1,242 nodes | 8 ms | not run | 1.1 s | 51 ms |
+| `BP_TestHuman`, depth 5, 2,000 nodes | 4 ms | not run | 1.7 s | 43 ms (without the limit, 5,714 nodes) |
+| Full chain of `DinoVocals`, 99 assets | 3 ms | not run | 0.1 s | not written |
+
+The index is built once after loading the archives: 30-60 ms, 10 MB. ARK has about four times as many packages, so the other columns should grow about as much (not measured).
+
+- **Upstream as is:** too slow for large graphs.
+- **One pass per level** (look up all assets of a level at once): fast enough and nothing stored that can get outdated. But it's new code too, and Full chain, the export counts and ×2 would have to be written for it.
+- `TryFindStoreEntry` takes the archive that was mounted first, not the one the game reads. Matters only if the copies differ.
+
+**Recommended: keep the index and move it as described here.** Dropping it wouldn't make merging easier, as the move already takes our lines out of upstream's file. One pass per level is the fallback if the stored
+index causes trouble.
+
 ## Steps
 1. Revert `AbstractVfsFileProvider.cs` to the version FModel `dev` uses. See first whether upstream's newer scan (`7f08cea3`) still loads the package. If it does, either keep our two lines or offer them upstream: without them
    Find References fails when no mappings are loaded, and takes about 40 ms instead of 2.
