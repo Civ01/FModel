@@ -9,6 +9,7 @@ using CUE4Parse.UE4.Objects.UObject;
 using UEBlueprintGraphViewer;
 using UEBlueprintGraphViewer.Assets;
 using UEBlueprintGraphViewer.Decompiler;
+using UEBlueprintGraphViewer.Nodes;
 using BpSettings = UEBlueprintGraphViewer.Settings;
 
 namespace FModel.Viewers.BlueprintGraph;
@@ -245,6 +246,9 @@ public static class BlueprintDecompiler
                 decompileTime = timer.Elapsed;
                 problems = result.Problems.Select(p => BlueprintProblem.Parse(p.Message, p.IsCritical)).ToList();
 
+                foreach (var local in decompiler.Graph.Nodes.OfType<K2Node_TemporaryVariable>())
+                    local.Name = LocalVariableTitle(local);
+
                 timer.Restart();
                 decompiler.Graph.LayoutNodesMsagl(null); // the built-in layout while Settings.IsMSAGL is off
                 layoutTime = timer.Elapsed;
@@ -262,6 +266,10 @@ public static class BlueprintDecompiler
             LayoutTime = layoutTime,
         };
     }
+
+    /// <summary>"Local Integer (Loop Counter)": the editor's title, and in brackets what it shows as a comment above the node.</summary>
+    internal static string LocalVariableTitle(K2Node_TemporaryVariable node) =>
+        $"Local {BlueprintGraphTooltips.TypeName(node.VarPin.PinType)}{(node.Comment.Length > 0 ? $" ({node.Comment})" : "")}";
 
     private static void EnsureMacros()
     {

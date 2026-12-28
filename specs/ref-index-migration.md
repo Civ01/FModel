@@ -1,6 +1,6 @@
 # Moving the reference index from CUE4Parse to FModel
 
-Written 2026-12-28. **Not started; the user picks A or B first.** Once done, move the result to `viewer-features-v1.md` (§1, §4, §7) and delete this file.
+Written 2026-12-28. **Waiting (user, 2026-12-28): looked at again when FModel `dev` moves to a newer CUE4Parse**, then A, B or something else gets decided. Once done, move the result to `viewer-features-v1.md` (§1, §4, §7) and delete this file.
 
 ## Goal
 `CUE4Parse/FileProvider/Vfs/AbstractVfsFileProvider.cs` goes back to upstream's version (ours: 30 lines added, 13 removed). Upstream changes that file often, and it was
@@ -40,6 +40,8 @@ Everything the index reads is public in CUE4Parse, so it can live in FModel.
 
 Compared on 578 packages of The Isle: both find the same packages; for 26 of them B lists at least one twice.
 Example: `ATT_Omniraptor_MaxOxygen` is used by `DT_OmniraptorAttributeCurves`, which is in `pakchunk1` and `pakchunk2`: 1 entry with A, 2 with B.
+More to try in an FModel without our changes (server archives; both the CUE4Parse of FModel `dev` and the newer one do it): `M_Vignette` → `MI_Vignette_Previewer`,
+`T_Herrerasaurus_Adult_Pattern_5` → `DT_SkinDataList`, `CU_Dino_Foley_Wings_Membrane_Tiny_Leaves_Rustle` → `BP_Ptero_JumpScare`. Each has one user, listed twice.
 
 **Recommendation: A**, because nothing changes for the user and it costs one line. B is the choice if having no change in upstream's code matters more than the double entries.
 

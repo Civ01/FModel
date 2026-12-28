@@ -108,9 +108,9 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 296 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 298/310, 5.6 297/310, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
-| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 700 clean, 17 with warnings, **0 failed**, no "error" in `bp-problems.txt`; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 301 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 310/324, 5.6 309/324, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 702 clean, 15 with warnings, **0 failed**, no "error" in `bp-problems.txt`; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~15 s; The Isle runs with `game`) | member list changed, and after an upstream sync | 282 (Wild Omission), 154 (Sandfox) and 736 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 663, 2,334; C++ defaults 17,725, 11,862, 79,053 |
@@ -129,9 +129,9 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 52 | pin/node colors, hover text, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 54 | pin/node colors, hover text, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
-| `BlueprintNodeExpansionTests` | 17 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; types for unknown variables; and cases that must be left alone |
+| `BlueprintNodeExpansionTests` | 20 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 29 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
@@ -141,7 +141,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v10, upload `*-BP_tests_v10.7z` (5.8 is from v8), in `/home/claude/samples/v10/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v11, upload `*-BP_tests_v11.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v11/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -150,10 +150,11 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - Groups: 01 print, 02 math, 03 variables, 04 flow (Branch, Switch, Select), 05 macros, 06 casts, 07 function graph, 08 self
   calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
   17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
-  18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table.
+  18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table,
+  20 nodes from macros placed in the graph: Local variable, Assign, SET by-ref.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v10/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v11/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -163,7 +164,8 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
     byte, so the enum is gone);
   - a Branch on a pure cast's bSuccess (same bytecode as an impure cast); a Set Members with no member pins shown (compiles to
     nothing);
-  - 15_mixed: the editor's Assign node and a function-parameter getter come out as equivalent direct wiring;
+  - 15_mixed: the editor's Assign node (to an ordinary variable) and a function-parameter getter come out as equivalent direct wiring;
+  - 20: SET by-ref on an ordinary variable, with its getter (same bytecode as SET);
   - 17 in 5.6 and 5.8: `==` on ints kept its 4.27 node class through the engine upgrade; we write what 5.x creates.
 
 **The Isle** (`BlueprintGraphGameTests`)
@@ -171,10 +173,11 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   text, and checks that text (balanced blocks, unique names, every link on both pins).
 - Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 28 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 4, For Each Loop 109, with Break 7, For Loop 17, Is Valid 384,
-  While Loop 7; skipped 28 casts, 14 Input Actions, 8 Assign, 4 temporaries, 3 Switch on Enum.
-- `TestResults/bp-problems.txt` has the full detail of every warning (leftover `Temp_*` variables with their event, values and
-  readers): start there to find missing macros. The archives hold some packages twice, so 17 graphs with warnings are 12 different
-  ones. `BPGRAPH_LIMIT=N` caps the package count.
+  While Loop 7; skipped 28 casts, 14 Input Actions, 3 Switch on Enum.
+- `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 15 graphs with warnings are 10 different ones.
+- `TestResults/bp-locals.txt` lists the graphs with Local variable or Assign nodes, with their event, values and readers. They're no problem by themselves, but **an engine macro or node we don't know yet would only
+  show up there**: 2 graphs now, both a macro of the game. If the number grows, look.
+  `BPGRAPH_LIMIT=N` caps the package count.
 - A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
 
 **Widgets** (`WidgetSampleTests`)
@@ -187,7 +190,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - `WIDGETS_ONLY=<part of a name>` limits it, `WIDGETS_HOVER=x,y` adds a picture with outlines and the hover text, `WIDGETS_HIDDEN=1` draws hidden widgets too.
 
 **Finding out why a graph is wrong**
-1. `bp-problems.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).
+1. `bp-problems.txt` or `bp-locals.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).
 2. `tools/dev-env/bp-tests.sh dump isle /BP_Name.uasset out.txt` writes the bytecode with the same offsets.
 3. A fixed shape → a macro pattern (above). A shape that contains the user's own variables, or an engine node's hidden expansion
    (`UK2Node_…::ExpandNode` in the engine source) → a step in `Decompiler/NodeExpansions.cs`, with a unit test.

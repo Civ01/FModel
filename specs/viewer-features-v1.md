@@ -156,7 +156,7 @@ first export that isn't inside another one.
 - **Nodes the compiler splits up** (`Decompiler/NodeExpansions.cs`, after the macro patterns): Play Montage and other async nodes, AI
   Move To, Async Load Asset, Format Text, Get Data Table Row, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
   places (its copies are merged only if their inputs are equal). Each acts only on the complete shape from the engine source.
-- **Problems** carry details: leftover `Temp_*` variables with their event, what sets them and to what, and what reads them;
+- **Problems** carry details: unconnected `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
   line to the log pane, and the banner's Copy button copies the same report.
 
@@ -225,27 +225,32 @@ first export that isn't inside another one.
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
   Class Asset, AI task nodes, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
-- Skipped in The Isle: 8 Assign and 4 temporary variables (the macro, §5.9), 28 casts whose class isn't loaded, 14 legacy Input Actions, 3 Switch on Enum.
+- **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
+  its name in the game, so it's written back too.
+- Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
+- Skipped in The Isle: 28 casts whose class isn't loaded, 14 legacy Input Actions, 3 Switch on Enum.
 
 ### 5.8 Results (2026-12-28)
-- Editor samples v10: 298 of 310 nodes match in 4.27, 297 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle with the jmap of 2026-12-28: 717 graphs, 700 clean, 17 with warnings, 0 failed, all complete and rendered. 31,382 nodes and 33,980 links exported (28,876 and 31,064 while unknown variables still
+- Editor samples v11: 310 of 324 nodes match in 4.27, 309 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- The Isle with the jmap of 2026-12-28: 717 graphs, 702 clean, 15 with warnings, 0 failed, all complete and rendered. 31,394 nodes and 34,005 links exported (28,876 and 31,064 while unknown variables still
   stopped 5 different graphs).
 
 ### 5.9 Known decompiler gaps
-12 different graphs in The Isle still have warnings (30 before the v7 samples). All of them are complete:
+10 different graphs in The Isle still have warnings (30 before the v7 samples). All of them are complete:
 
 | Cause | Graphs |
 |---|---|
 | Client widgets, missing from the server archives: `BP_PlayerController` (Event Graph, SetupAdminPanelList, UpdateTeamJoinRequest, UpdateTeamMembers), `BP_TestHuman` (Create-, Kill-, ToggleLootingScreen), `BP_SpectatorName`, `BP_ReplayPlayerController`, `BP_ItemDragGeneric`. Should be fine with the client's archives. | 10 |
-| A macro of the game: `BP_HallucinationFog`, `BP_BurrowBase` (3 times). | 2 |
 
 - 3 more warned about missing C++ members until 2026-12-28 (`BP_Ptero_Harass_MeatChunk`, `BP_TestHuman` twice). The jmap was older than the archives; one of the same build has them. **So for "not found" in `/Script/…`, check the jmap's age first.**
 - **Members of a class that isn't loaded** never stop a graph:
   - Functions: inferred pins (outputs with name and type, inputs as "Param 1"). One warning per function, not per call.
   - Variables: name, and the type of what they're connected to (function parameter, Branch, Set, float conversion); otherwise unknown and gray. The hover card says "(from the connection)". One warning lists them all.
-- **The macro** is the same in all 4 places: array length > 0 → Branch → a Local Boolean set to true or false → both paths go on together → `Random Integer in Range (0, Last Index)` as the array's index. So probably "random item of
-  an array, and whether there was one", made by the studio: no engine macro known with that shape, and macro names aren't in cooked games. Shown as "Local Bool" with two Assign nodes. Nothing is missing in the graph, only the warning is misleading. Ideas in `proposals.md`.
+- **Macros of the game** can't be put back: their names aren't in cooked games, and there's no end of them (user). Their content is shown as ordinary nodes, "Local Boolean" and Assign included, without a warning, because
+  the same nodes can also have been placed by hand. In The Isle: `BP_HallucinationFog` and `BP_BurrowBase` (3 times), probably "random item of an array, and whether there was one".
+  - **Placed or the compiler's?** The compiler makes such variables too, and those are folded away: read by a Select, or passed by reference right after being set (or never set). That covers all 304 in The Isle; every
+    other reader means a real node. Variables that aren't connected to anything still give a warning, as something wasn't understood then.
+  - A by-ref SET on a plain variable, and an Assign to one, compile to the same as SET and are shown as that.
 
 ### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -286,7 +291,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 298/310, 5.6 297/310, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 310/324, 5.6 309/324, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -321,6 +326,8 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
+- 2026-12-28: No patterns for a game's own macros; Local variable and Assign are ordinary nodes, shown and copied (user, sample 20).
+- 2026-12-28: Moving the reference index out of CUE4Parse waits until FModel `dev` moves to a newer CUE4Parse; the approach is looked at again then (user, `ref-index-migration.md`).
 - 2026-12-28: Ref-graph for pak games is dropped, not deferred: it would have to read every asset (user).
 - 2026-12-28: CUE4Parse stays at the version FModel `dev` uses (user). Its newer `master` was merged and taken back.
 - 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
@@ -382,7 +389,7 @@ WPF: `TableGrid` (the grid with its clicks and menu, used by table and popup), `
 - `TableGrid` has a 2 px row header on purpose: WPF nearly hangs (thousands of layout passes) when it scrolls to a cell in a frozen column while the
   grid is scrolled by a fraction of a pixel, and the row header avoids that.
 
-**Test data:** samples v10 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
+**Test data:** samples v11 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
 Known: cooked texts have lost their `[…]` package namespace, so `NSLOCTEXT` in a copied row has an empty one.
 
 ## 10. Struct and enum layout

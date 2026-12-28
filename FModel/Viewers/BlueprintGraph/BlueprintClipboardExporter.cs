@@ -516,6 +516,18 @@ public static class BlueprintClipboardExporter
         };
     }
 
+    /// <summary>A pin type as a node's property (<c>FEdGraphPinType</c>): only what differs from the default.</summary>
+    private static string VariableType(GraphPinType type, BlueprintClipboardFormat format)
+    {
+        var (category, subCategory, subObject) = Category(type.PinCategory, type.PinSubCategoryObject, format);
+        var sb = new StringBuilder($"(PinCategory={Quote(category)}");
+        if (!string.IsNullOrEmpty(subCategory)) sb.Append($",PinSubCategory={Quote(subCategory)}");
+        if (!string.IsNullOrEmpty(subObject) && subObject != None) sb.Append($",PinSubCategoryObject={ObjectRef(TypeClassOf(category, subObject), subObject, format)}");
+        if (type.ContainerType == EPinContainerType.Map) sb.Append($",PinValueType={TerminalType(type.PinSubCategory, format)}");
+        if (type.ContainerType != EPinContainerType.None) sb.Append($",ContainerType={type.ContainerType}");
+        return sb.Append(')').ToString();
+    }
+
     private static string TerminalType(PinType value, BlueprintClipboardFormat format)
     {
         var (category, subCategory, _) = Category(value, null, format);
@@ -723,6 +735,15 @@ public static class BlueprintClipboardExporter
                         SelfClass = get.Property.Owner,
                     };
 
+                // An element of an array: the editor's node takes what to set as a pin.
+                case K2Node_VariableSet { ValuePin: var newValue } setRef when setRef.Input.Find(p => p.PinName == "Reference") is { } target:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_VariableSetRef",
+                        PinName = pin => pin == target ? "Target" : pin == newValue ? "Value" : DefaultPinName(pin),
+                        PinTypeOverride = pin => pin == target ? target.PinType with { IsReference = true } : null,
+                    };
+
                 case K2Node_VariableSet set:
                     return new NodeWriter
                     {
@@ -730,6 +751,19 @@ public static class BlueprintClipboardExporter
                         Properties = () => [$"VariableReference={VariableReference(set.Property, !HasTarget(set), context)}"],
                         SelfClass = set.Property.Owner,
                     };
+
+                // These two are at home in macros, but the editor also takes them in graphs.
+                case K2Node_TemporaryVariable temp:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_TemporaryVariable",
+                        Properties = () => temp.Comment.Length == 0
+                            ? [$"VariableType={VariableType(temp.VarPin.PinType, format)}"]
+                            : [$"VariableType={VariableType(temp.VarPin.PinType, format)}", "bCommentBubbleVisible=True", $"NodeComment={Quote(temp.Comment)}"],
+                    };
+
+                case K2Node_AssignmentStatement:
+                    return new NodeWriter { ClassName = "K2Node_AssignmentStatement" };
 
                 case K2Node_InputKey key when !string.IsNullOrEmpty(key.InputEventName):
                     return new NodeWriter

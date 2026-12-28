@@ -408,6 +408,35 @@ public class BlueprintClipboardTests
         Format = new BlueprintClipboardFormat(game),
     };
 
+    [Theory]
+    [InlineData(EGame.GAME_UE4_27, "(PinCategory=\"float\",ContainerType=Array)", "(PinCategory=\"struct\",PinSubCategoryObject=ScriptStruct'\"/Script/Engine.HitResult\"')")]
+    [InlineData(EGame.GAME_UE5_6, "(PinCategory=\"real\",PinSubCategory=\"double\",ContainerType=Array)", "(PinCategory=\"struct\",PinSubCategoryObject=\"/Script/CoreUObject.ScriptStruct'/Script/Engine.HitResult'\")")]
+    public void LocalVariables_AndSetByRef(EGame game, string doubles, string hit)
+    {
+        BPNode Local(string name, GraphPinType type)
+        {
+            var property = (UEBlueprintGraphViewer.Engine.PropertyData) System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(UEBlueprintGraphViewer.Engine.PropertyData));
+            (property.Name, property.PinType) = (name, type);
+            return new K2Node_TemporaryVariable(property, null) { NodeType = "K2Node_TemporaryVariable" };
+        }
+        var counter = Local("Temp_int_Loop_Counter_Variable_3", T(PinType.Int));
+        var assign = new K2Node_AssignmentStatement(new GraphPin("Variable", EEdGraphPinDirection.EGPD_Input, T(PinType.Int)),
+            new GraphPin("Value", "5", EEdGraphPinDirection.EGPD_Input, T(PinType.Int)), null) { NodeType = "K2Node_AssignmentStatement" };
+        UEBlueprintGraphViewer.Engine.Utils.Connect(counter.Output[0], assign.VariablePin);
+        var setRef = new K2Node_VariableSet(null, new GraphPin("New value", "7", EEdGraphPinDirection.EGPD_Input, T(PinType.Int)),
+            new GraphPin("Reference", EEdGraphPinDirection.EGPD_Input, T(PinType.Int)), null) { NodeType = "K2Node_VariableSet" };
+
+        var clip = BlueprintClipboardExporter.Export([counter, assign, setRef, Local("Temp_real_Variable", T(PinType.Double) with { ContainerType = EPinContainerType.Array }),
+            Local("Temp_struct_Variable", T(PinType.Struct, "/Script/Engine.HitResult"))], Context(game));
+        BlueprintClipboardCheck.Validate(clip);
+
+        Assert.Empty(clip.Skipped);
+        Assert.Equal(1, clip.LinkCount);
+        string[] expected = ["VariableType=(PinCategory=\"int\")", "bCommentBubbleVisible=True", "NodeComment=\"Loop Counter\"", $"VariableType={doubles}", $"VariableType={hit}",
+            "Class=/Script/BlueprintGraph.K2Node_AssignmentStatement ", "Class=/Script/BlueprintGraph.K2Node_VariableSetRef ", "PinName=\"Target\"", "PinName=\"Value\""];
+        Assert.All(expected, e => Assert.Contains(e, clip.Text));
+    }
+
     [Fact]
     public void Ue56_UsesTopLevelPathsRealPinsAndExportPath()
     {
@@ -659,6 +688,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var macroCounts = new Dictionary<string, int>();
         var flagWords = new Dictionary<string, int>();
         var problemReport = new List<string>();
+        var localsReport = new List<string>();
         int nodesWithFlags = 0, flaggedNodes = 0;
         int searchHits = 0, componentHits = 0;
         var slowestSearch = (Ms: 0.0, Name: "");
@@ -693,6 +723,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 }
                 if (result.Problems.Count > 0) warnings++; else clean++;
                 if (result.Problems.Count > 0) problemReport.Add($"{file.Path} / {page}\n{string.Join("\n", result.Problems.Select(p => p.ToReport(int.MaxValue)))}\n");
+                var locals = result.Graph.Nodes.Where(n => n is K2Node_TemporaryVariable or K2Node_AssignmentStatement).ToList();
+                if (locals.Count > 0) localsReport.Add($"{file.Path} / {page}\n    {string.Join("\n    ", UEBlueprintGraphViewer.Decompiler.LeftoverTemps.Describe(locals))}\n");
                 foreach (var macro in result.Graph.Nodes.Where(n => n.NodeType == "K2Node_MacroInstance"))
                     macroCounts[macro.Name] = macroCounts.GetValueOrDefault(macro.Name) + 1;
                 foreach (var node in result.Graph.Nodes)
@@ -752,6 +784,9 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var problemPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-problems.txt");
         File.WriteAllLines(problemPath, problemReport);
         output.WriteLine($"problems: {problemReport.Count} graphs, details in {problemPath}");
+        var localsPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-locals.txt");
+        File.WriteAllLines(localsPath, localsReport);
+        output.WriteLine($"locals: {localsReport.Count} graphs with Local variable or Assign nodes (placed, or a macro without a pattern), details in {localsPath}");
         output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
                          string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
         output.WriteLine($"search: {searchHits} hits for \"get\", {componentHits} component nodes with an \"e\"; slowest index + search {slowestSearch.Ms:0} ms ({slowestSearch.Name})");

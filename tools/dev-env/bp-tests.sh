@@ -9,7 +9,7 @@
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
-SAMPLES=${SAMPLES:-/home/claude/samples/v10}
+SAMPLES=${SAMPLES:-/home/claude/samples/v11}
 WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/server1228/IsleServer_28.12.2026.jmap}
@@ -65,7 +65,7 @@ game() {
     sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^layouts:|^  [A-Z]|\[FAIL\]|Exception'
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run_members
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
-    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
+    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|locals:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }
 
 dump() {

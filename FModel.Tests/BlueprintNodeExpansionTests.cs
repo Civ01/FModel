@@ -97,19 +97,47 @@ public class BlueprintNodeExpansionTests
     public void SingleUseTemporaries_InARow_KeepTheFlowConnected()
     {
         var (start, print) = (Event("Start"), Print());
+        var select = Add(new K2Node_Select(In("Index", PinType.Bool), [In("false", PinType.Name), In("true", PinType.Name)], null));
         var (a, b, c) = (Temp("Temp_name_A", PinType.Name), Temp("Temp_name_B", PinType.Name), Temp("Temp_name_C", PinType.Name));
         var end = Assign(start.ExecOutPin, a, "Value");
         end = Assign(end, b, a.VarPin); // passed on through two more
         end = Assign(end, c, b.VarPin);
         Connect(end, print.ExecPin);
-        Connect(c.VarPin, print.Input[1]);
+        Connect(c.VarPin, select.Cases[0]);
+        Connect(select.Output[0], print.Input[1]);
 
         NodeExpansions.ClearSingleUseTemps(_graph);
 
         Assert.Equal(print.ExecPin, start.ExecOutPin!.LinkedTo.Single());
         Assert.Equal(start.ExecOutPin, print.ExecPin!.LinkedTo.Single());
-        Assert.Equal("Value", print.Input[1].Value);
-        Assert.Equal(2, _graph.Nodes.Count);
+        Assert.Equal("Value", select.Cases[0].Value);
+        Assert.Equal(3, _graph.Nodes.Count);
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]   // read by an ordinary input: someone placed it (editor sample 20)
+    [InlineData(true, true, false)]   // by reference and set right before: the compiler's
+    [InlineData(true, false, true)]   // by reference, but set earlier
+    public void PlacedLocalVariable_Stays(bool byRef, bool justBefore, bool stays)
+    {
+        var (first, print, temp) = (Print(), Print(), Temp("Temp_int_Loop_Counter_Variable_3", PinType.String));
+        print.Input[1].PinType.IsReference = byRef;
+        var end = Assign(Event("Start").ExecOutPin, temp, "Value");
+        if (!justBefore)
+        {
+            Connect(end, first.ExecPin);
+            end = first.ExecOutPin;
+        }
+        Connect(end, print.ExecPin);
+        Connect(temp.VarPin, print.Input[1]);
+
+        NodeExpansions.ClearSingleUseTemps(_graph);
+
+        Assert.Equal(stays, _graph.Nodes.Contains(temp));
+        Assert.Equal(stays ? 1 : 0, _graph.Nodes.OfType<K2Node_AssignmentStatement>().Count());
+        Assert.Equal("Loop Counter", temp.Comment);
+        Assert.Equal("Local String (Loop Counter)", BlueprintDecompiler.LocalVariableTitle(temp));
+        Assert.Empty(LeftoverTemps.Loose(_graph.Nodes)); // no warning
     }
 
     [Theory]
