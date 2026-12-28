@@ -11,8 +11,8 @@ public enum CircularMode
     /// <summary>The package imports the root and the root imports it (a two-package cycle).</summary>
     Direct,
     /// <summary>
-    /// Planned (spec §10): the root depends on the package through any chain of imports and the package depends on
-    /// the root through any chain, i.e. both are in one strongly connected component. Not implemented yet.
+    /// The root imports the package through any number of others and the package imports the root the same way, i.e.
+    /// both are in one strongly connected component. Includes <see cref="Direct"/>.
     /// </summary>
     FullChain
 }
@@ -23,10 +23,7 @@ public enum CircularMode
 /// </summary>
 public static class CircularReferences
 {
-    public static bool IsSupported(CircularMode mode) => mode is CircularMode.None or CircularMode.Direct;
-
     /// <summary>Ids of packages circular with <paramref name="root"/> (the root itself excluded).</summary>
-    /// <exception cref="NotSupportedException">For modes that <see cref="IsSupported"/> rejects.</exception>
     public static HashSet<FPackageId> Find(IPackageRefSource source, FPackageId root, CircularMode mode)
     {
         switch (mode)
@@ -44,12 +41,28 @@ public static class CircularReferences
                 return result;
             }
             case CircularMode.FullChain:
-                // To add: forward closure over GetDependencies ∩ backward closure over GetReferencers, both from the
-                // root (two BFS passes; measured 0.1 ms median / 6.3 ms worst per root on ARK's 207k packages). Or a
-                // Tarjan SCC pass cached with the index (45 ms on ARK) if many roots need it.
+            {
+                // Everything the root leads to, then what of that leads back. The way back never leaves the first set.
+                // Measured: 0.1 ms median, 6.3 ms worst per root on ARK's 207k packages.
+                var reachable = Closure(root, source.GetDependencies, _ => true);
+                return Closure(root, source.GetReferencers, reachable.Contains);
+            }
             default:
-                throw new NotSupportedException($"Circular mode {mode} is not implemented yet.");
+                throw new ArgumentOutOfRangeException(nameof(mode), mode, null);
         }
+    }
+
+    /// <summary>All packages found by following <paramref name="next"/> from <paramref name="root"/> (itself excluded) through included ones.</summary>
+    private static HashSet<FPackageId> Closure(FPackageId root, Func<FPackageId, IReadOnlyList<FPackageId>> next, Func<FPackageId, bool> include)
+    {
+        var found = new HashSet<FPackageId> { root };
+        var queue = new Queue<FPackageId>([root]);
+        while (queue.TryDequeue(out var id))
+            foreach (var other in next(id))
+                if (include(other) && found.Add(other))
+                    queue.Enqueue(other);
+        found.Remove(root);
+        return found;
     }
 
     /// <summary>Marks the drawn nodes that are in <paramref name="circular"/> and records the totals on the graph.</summary>

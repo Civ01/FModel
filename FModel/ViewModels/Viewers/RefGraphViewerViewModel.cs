@@ -107,7 +107,6 @@ public class RefGraphViewerViewModel : ViewerViewModel
         get => _circularMode;
         set
         {
-            if (!CircularReferences.IsSupported(value)) value = CircularMode.None;
             if (!SetProperty(ref _circularMode, value)) return;
             ApplyCircular();
         }

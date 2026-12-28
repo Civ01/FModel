@@ -12,7 +12,7 @@ set -euo pipefail
 SAMPLES=${SAMPLES:-/home/claude/samples/v10}
 WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
-ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/client/TheIsle_Client.jmap}
+ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/server1228/IsleServer_28.12.2026.jmap}
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 OUT=FModel.Tests/bin/Release/net10.0

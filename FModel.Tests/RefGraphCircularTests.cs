@@ -29,12 +29,40 @@ public class RefGraphCircularTests
     }
 
     [Fact]
-    public void None_FindsNothing_AndFullChainIsNotAvailableYet()
+    public void None_FindsNothing() =>
+        Assert.Empty(CircularReferences.Find(Sample(), FakeRefSource.Id("Root"), CircularMode.None));
+
+    [Fact]
+    public void FullChain_FindsCyclesOfAnyLength()
+    {
+        // F and G are a cycle of their own that Root leads to; H leads to Root. None of them is circular with Root.
+        var s = Sample().Package("F").Package("G").Package("H").Package("Self")
+            .Imports("E", "F").Imports("F", "G").Imports("G", "F").Imports("H", "Root").Imports("Self", "Self");
+        Assert.Equal(["A", "B", "C", "D"], Names(s, "Root"));
+        Assert.Equal(["A", "B", "D", "Root"], Names(s, "C")); // the same group seen from another member
+        Assert.Equal(["G"], Names(s, "F"));
+        Assert.Empty(Names(s, "H"));
+        Assert.Empty(Names(s, "Self"));
+
+        static string[] Names(FakeRefSource source, string root) => CircularReferences.Find(source, FakeRefSource.Id(root), CircularMode.FullChain)
+            .Select(id => source.TryGetPath(id, out var path) ? Path.GetFileNameWithoutExtension(path) : "?").OrderBy(n => n).ToArray();
+    }
+
+    [Theory]
+    [InlineData(1, 4)] // all four are neighbours of Root: C imported by it, D importing it
+    [InlineData(2, 4)]
+    public void FullChain_MarksDrawnNodes(int depth, int drawn)
     {
         var s = Sample();
-        Assert.Empty(CircularReferences.Find(s, FakeRefSource.Id("Root"), CircularMode.None));
-        Assert.False(CircularReferences.IsSupported(CircularMode.FullChain));
-        Assert.Throws<NotSupportedException>(() => CircularReferences.Find(s, FakeRefSource.Id("Root"), CircularMode.FullChain));
+        var g = RefGraphBuilder.Build(s, FakeRefSource.Id("Root"), s.PathOf("Root"), RefDirection.Both, depth);
+        CircularReferences.Apply(g, CircularMode.FullChain, CircularReferences.Find(s, g.Root.Id, CircularMode.FullChain));
+        Assert.Equal(4, g.CircularTotal);
+        Assert.Equal(drawn, g.CircularDrawn);
+
+        // One direction only: D is two steps down.
+        g = RefGraphBuilder.Build(s, FakeRefSource.Id("Root"), s.PathOf("Root"), RefDirection.Dependencies, depth);
+        CircularReferences.Apply(g, CircularMode.FullChain, CircularReferences.Find(s, g.Root.Id, CircularMode.FullChain));
+        Assert.Equal(depth == 1 ? 3 : 4, g.CircularDrawn);
     }
 
     [Theory]

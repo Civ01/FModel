@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using FModel.Viewers.BlueprintGraph;
 using UEBlueprintGraphViewer;
 using UEBlueprintGraphViewer.Decompiler;
 using UEBlueprintGraphViewer.Engine;
@@ -50,6 +51,30 @@ public class BlueprintNodeExpansionTests
         Assert.Equal(second.ExecPin, first.ExecOutPin!.LinkedTo.Single());
         Assert.Equal(2, _graph.Nodes.OfType<K2Node_VariableGet>().Count()); // the second copy's getters went with it
         AssertClean();
+    }
+
+    [Fact]
+    public void UnresolvedVariable_TakesItsTypeFromTheConnection()
+    {
+        // A variable of a class that isn't loaded: only its name is known.
+        var get = Add(new K2Node_VariableGet(PropertyData.Unresolved("bIsDead", ""), "bIsDead", null, null) { NodeType = "K2Node_VariableGet" });
+        GraphPin[] readers = [In("Condition", PinType.Wildcard), In("Other", PinType.Wildcard)];
+        foreach (var reader in readers) Connect(get.VarPin, reader);
+        Assert.Contains(BlueprintGraphTooltips.ForNode(get), l => l.Text.StartsWith("Type: unknown"));
+
+        FunctionDecompiler.GiveType(readers[0], MakePinType(PinType.Wildcard)); // tells nothing
+        Assert.Equal(PinType.Wildcard, get.VarPin.PinType.PinCategory);
+        FunctionDecompiler.GiveType(readers[0], MakePinType(PinType.Bool));
+        FunctionDecompiler.GiveType(readers[1], MakePinType(PinType.Int)); // the first one counts
+        Assert.All([get.VarPin, ..readers], pin => Assert.Equal(PinType.Bool, pin.PinType.PinCategory));
+        Assert.Contains(BlueprintGraphTooltips.ForNode(get), l => l.Text.StartsWith("Type: Boolean (from the connection"));
+
+        // Real wildcards (macros, array functions) keep their type.
+        var element = Out("Array Element", PinType.Wildcard);
+        var input = In("Item", PinType.Wildcard);
+        Connect(element, input);
+        FunctionDecompiler.GiveType(input, MakePinType(PinType.Bool));
+        Assert.Equal(PinType.Wildcard, input.PinType.PinCategory);
     }
 
     [Fact]

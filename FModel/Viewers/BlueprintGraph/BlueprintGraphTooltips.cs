@@ -28,7 +28,7 @@ public static class BlueprintGraphTooltips
         lines.Add(new TooltipLine(title, TooltipLineKind.Title, BlueprintGraphColors.TitleColor(node)));
         lines.Add(new TooltipLine($"Class: {node.NodeType ?? node.GetType().Name}", TooltipLineKind.Dim));
 
-        if (property != null) lines.Add(new TooltipLine($"Type: {TypeName(property.PinType)}"));
+        if (property != null) lines.Add(new TooltipLine($"Type: {VariableType(node, property)}"));
         AddOwner(lines, node, document);
 
         if (node.Pure) lines.Add(new TooltipLine("Pure (no execution pins)"));
@@ -39,11 +39,16 @@ public static class BlueprintGraphTooltips
         return lines;
     }
 
+    private const string UnknownOwner = "Declared in: unknown (not in the loaded archives or mappings)";
+
     /// <summary>What the node uses and which class it comes from.</summary>
     private static void AddOwner(List<TooltipLine> lines, BPNode node, BlueprintDocument document)
     {
         switch (node)
         {
+            case K2Node_VariableGet or K2Node_VariableSet when VariableOf(node)?.IsUnresolved == true:
+                lines.Add(new TooltipLine(UnknownOwner, TooltipLineKind.Dim));
+                break;
             case K2Node_VariableGet or K2Node_VariableSet:
                 Add("Declared in", VariableOf(node)?.Owner);
                 break;
@@ -51,7 +56,7 @@ public static class BlueprintGraphTooltips
                 lines.Add(new TooltipLine($"Function: {call.FunctionName}"));
                 if (call.OuterName is { Length: > 1 } && call.OuterName != call.DeclaringClass) Add("Target", call.OuterName);
                 if (call.DeclaringClass != null) Add("Declared in", call.DeclaringClass);
-                else lines.Add(new TooltipLine("Declared in: unknown (not in the loaded archives or mappings)", TooltipLineKind.Dim));
+                else lines.Add(new TooltipLine(UnknownOwner, TooltipLineKind.Dim));
                 break;
             case K2Node_PromotableOperator op:
                 lines.Add(new TooltipLine($"Function: {op.FunctionName}"));
@@ -122,6 +127,14 @@ public static class BlueprintGraphTooltips
         AddFlags(lines, page.Function.FunctionFlags, verboseFlags);
         if (lines.Count == 1) lines.Add(new TooltipLine("No notable flags"));
         return string.Join("\n", lines.Select(l => l.Text));
+    }
+
+    /// <summary>A variable whose class isn't loaded has at most the type of what it's connected to.</summary>
+    private static string VariableType(BPNode node, UEBlueprintGraphViewer.Engine.PropertyData property)
+    {
+        if (!property.IsUnresolved) return TypeName(property.PinType);
+        var type = (node as K2Node_VariableGet)?.VarPin.PinType ?? (node as K2Node_VariableSet)?.ValuePin.PinType ?? property.PinType;
+        return type.PinCategory == PinType.Wildcard ? "unknown" : $"{TypeName(type)} (from the connection)";
     }
 
     private static UEBlueprintGraphViewer.Engine.PropertyData VariableOf(BPNode node) => node switch

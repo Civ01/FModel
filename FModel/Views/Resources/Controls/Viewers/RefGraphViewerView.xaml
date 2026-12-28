@@ -138,8 +138,8 @@
                             <ComboBoxItem Content="None" Tag="{x:Static refGraph:CircularMode.None}" />
                             <ComboBoxItem Content="Direct" Tag="{x:Static refGraph:CircularMode.Direct}"
                                           ToolTip="The node imports the root and the root imports the node" />
-                            <ComboBoxItem Content="Full chain" Tag="{x:Static refGraph:CircularMode.FullChain}" IsEnabled="False"
-                                          ToolTip="Cycles through any number of packages (not available yet)" ToolTipService.ShowOnDisabled="True" />
+                            <ComboBoxItem Content="Full chain" Tag="{x:Static refGraph:CircularMode.FullChain}"
+                                          ToolTip="The node leads to the root and the root leads to the node, through any number of other packages. Nodes further away show up with a higher Depth" />
                         </ComboBox>
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0 1">

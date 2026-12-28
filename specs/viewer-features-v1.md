@@ -103,8 +103,10 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
 ### Options
 - **Show** Referencers / Dependencies / Both; **Depth** 1–5 (default 1); capped at 2,000 nodes with a banner.
 - **Radial** (toolbar and canvas menu): rings around the root. Only for a single direction; Both keeps columns.
-- **Circular** None / Direct / Full chain (disabled, §8). Direct outlines in red every node that imports the root and is
-  imported by it, checked against the whole index. The status line counts them, including ones not drawn.
+- **Circular** None / Direct / Full chain. Direct outlines in red every node that imports the root and is imported by it; Full chain every node in any cycle with the root, however many
+  packages it goes through (same strongly connected component). Both are checked against the whole index, whatever the depth. The status line counts them, including ones not drawn.
+  - Useful at depth 1 already: a neighbour that only leads back over others isn't "Direct" (`BP_AquaticInteraction`: 0 direct, 5 in the full chain, 4 of them drawn at depth 1, all at 2).
+  - Checked against Tarjan's algorithm for every package: The Isle (55,435; 147 in a cycle, largest group 100, mostly sound classes) and Wild Omission (4,812; 3). 0.01 ms on average, under 0.1 s at worst.
 - **Type** dropdown: the classes in the graph with their number (Texture2D (5)). Picking one dims all other nodes; what leads to the matches from the root (say, a
   material on the way to a texture) stays half visible, with its edges. Nothing moves or disappears; hovering a node shows its neighbours as usual. The list fills
   while classes are read; the choice stays through new depths, directions and roots, and isn't saved. Only finds what's within the depth.
@@ -223,25 +225,27 @@ first export that isn't inside another one.
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
   Class Asset, AI task nodes, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
-- Skipped in The Isle: 14 Assign and 8 temporary variables (leftovers, §5.9), 3 Switch on Enum, 3 casts, 2 legacy Input Actions.
+- Skipped in The Isle: 8 Assign and 4 temporary variables (the macro, §5.9), 28 casts whose class isn't loaded, 14 legacy Input Actions, 3 Switch on Enum.
 
-### 5.8 Results (2026-12-25)
+### 5.8 Results (2026-12-28)
 - Editor samples v10: 298 of 310 nodes match in 4.27, 297 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle: 717 graphs, 696 clean, 21 with warnings, 0 failed, all rendered. 28,711 nodes and 30,887 links exported (38,788 nodes
-  before, when 2,865 Assign nodes and repeated Selects were still in the graphs).
+- The Isle with the jmap of 2026-12-28: 717 graphs, 700 clean, 17 with warnings, 0 failed, all complete and rendered. 31,382 nodes and 33,980 links exported (28,876 and 31,064 while unknown variables still
+  stopped 5 different graphs).
 
 ### 5.9 Known decompiler gaps
-15 different graphs in The Isle still have warnings (30 before the v7 samples):
+12 different graphs in The Isle still have warnings (30 before the v7 samples). All of them are complete:
 
 | Cause | Graphs |
 |---|---|
 | Client widgets, missing from the server archives: `BP_PlayerController` (Event Graph, SetupAdminPanelList, UpdateTeamJoinRequest, UpdateTeamMembers), `BP_TestHuman` (Create-, Kill-, ToggleLootingScreen), `BP_SpectatorName`, `BP_ReplayPlayerController`, `BP_ItemDragGeneric`. Should be fine with the client's archives. | 10 |
-| C++ members the jmap doesn't have either: `BP_Ptero_Harass_MeatChunk` (`HasSunkUnderWater`), `BP_TestHuman` Event Graph (`MakeCustomDataTargetHandle`) and GetItemClassFromID (`TIHumanBase.EquipmentComponent`). | 3 |
 | A macro of the game: `BP_HallucinationFog`, `BP_BurrowBase` (3 times). | 2 |
 
-- Unknown functions get inferred pins; an unknown variable still stops the graph.
+- 3 more warned about missing C++ members until 2026-12-28 (`BP_Ptero_Harass_MeatChunk`, `BP_TestHuman` twice). The jmap was older than the archives; one of the same build has them. **So for "not found" in `/Script/…`, check the jmap's age first.**
+- **Members of a class that isn't loaded** never stop a graph:
+  - Functions: inferred pins (outputs with name and type, inputs as "Param 1"). One warning per function, not per call.
+  - Variables: name, and the type of what they're connected to (function parameter, Branch, Set, float conversion); otherwise unknown and gray. The hover card says "(from the connection)". One warning lists them all.
 - **The macro** is the same in all 4 places: array length > 0 → Branch → a Local Boolean set to true or false → both paths go on together → `Random Integer in Range (0, Last Index)` as the array's index. So probably "random item of
-  an array, and whether there was one", made by the studio: no engine macro known with that shape, and macro names aren't in cooked games. Nothing is missing in the graph, only the warning is misleading. Ideas in `proposals.md`.
+  an array, and whether there was one", made by the studio: no engine macro known with that shape, and macro names aren't in cooked games. Shown as "Local Bool" with two Assign nodes. Nothing is missing in the graph, only the warning is misleading. Ideas in `proposals.md`.
 
 ### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -294,7 +298,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-11-23: Ref-graph traversal is directional per side.
 - 2026-11-24: Own layouts instead of MSAGL (user reported a hang at 100+ refs, depth 2+).
 - 2026-12-01: Radial spread as a toggle, not automatic.
-- 2026-12-16: Circular ships with Direct only; Full chain on the backburner.
+- 2026-12-16: Circular ships with Direct only; Full chain on the backburner (done 2026-12-28).
 - 2026-12-17: BP graph reuses UEBlueprintGraphViewer's core with our own view. jmap required, from the existing mappings setting.
 - 2026-12-18: Decompiling never crashes FModel; UE editor colors; pure ≠ impure (user).
 - 2026-12-18: Copy whole graph and selection in the format of the game's own UE version (user).
@@ -316,6 +320,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
+- 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
 - 2026-12-28: Ref-graph for pak games is dropped, not deferred: it would have to read every asset (user).
 - 2026-12-28: CUE4Parse stays at the version FModel `dev` uses (user). Its newer `master` was merged and taken back.
 - 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
@@ -327,21 +332,19 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 
 ## 8. Backburner
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
-- **Circular: Full chain.** Flag packages in a cycle with the root through any number of hops (same strongly connected component).
-  - Where: `CircularReferences.Find` case `FullChain`, `IsSupported`, and the disabled dropdown item in `RefGraphViewerView.xaml`.
-  - Measured: per root (forward ∩ backward closure) 0.1 ms median, 6.3 ms worst on ARK; one Tarjan pass over the index 45 ms on ARK, 6 ms on The Isle.
-  - 0.7% of ARK packages and 0.3% of The Isle's are in a cycle; the largest have 252 and 96 packages. Most members are beyond
-    the drawn depth, so the "not drawn" count matters.
-  - Extras: highlight the edges along the cycle; "Show cycle" to expand its members.
 - **BP graph without a jmap.** Take property layouts from a usmap and infer native calls' pins from the bytecode ("Param 1").
-  Without a jmap 86% of graphs fail today. Needs decompiler work.
+  - Backburner (user, 2026-12-28). Tried with an empty jmap on The Isle after the unknown-variable change: 551 of 717 graphs come through to the end (14% before). All 166 others stop at a struct constant, whose
+    member names a usmap has.
+  - **Types do show without names:** constants, the Blueprint's own variables and all outputs have theirs; C++ variables have name and type in the usmap. Only inputs of C++ functions are "Param 1", "Param 2", with the type of what's connected.
+  - **Lost:** input names, function flags, pure or not for some calls, and most macros (For Each Loop, Flip Flop, `++`), which are recognized by parameter names. In the clipboard text such calls wouldn't paste with their inputs connected.
+  - **Size:** about 100-150 lines: struct members and C++ variables from the usmap, the check that asks for a jmap, a note in the banner. Getting the macros back would be extra.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
 - **Member list: the parent's value** beside a changed one (C++ ones are at hand with a jmap, see `CppDefaults`).
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
 - **Widget preview: curtain rule.** "No texts or controls above" doesn't count lists, combo boxes and widgets drawn by C++ yet, so a page with a plain background and only
-  a list on it, lying over another page, would lose its background. Not seen in a game so far. Fix: count those kinds in `WidgetPainter.IsContent`.
+  a list on it, lying over another page, would lose its background. Not seen in a game so far: wait for a real case (user). Fix: count those kinds in `WidgetPainter.IsContent`.
 - Macro drill-in, a wider layout for big event graphs.
 
 ## 9. String table and data table viewer
