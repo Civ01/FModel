@@ -63,7 +63,7 @@ its own new, empty folder.
   - `FModProvider.TryLoadBank` and `ExtractBankSounds(FModReader)` are static. FModel `dev` will have its own fix; check that `FmodProvider` is still created first, its constructor reads the banks' key.
   - `SelectedOnlyExporter`: pass on `ResolveOutputPath(IExporter, ...)`. It has a default body, so nothing complains if it's missing.
   - `GameFile.Path` is built on every call, `IoStoreReader.PackageIdIndex` is gone, `ExportOptions.Directories` (a folder per kind of export) is new.
-- Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: keep ours, which asks `PackageRefIndex`.
+- Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: take upstream's; ours only gets the ID from the entry instead of loading the package. It has to list an asset once per archive (user).
 - Proof that "Find References" is unchanged: write its result for every package to a file before and after, and compare.
 - The curve fixes were offered upstream by the user on 2026-12-28 (from another account; the branch `curve-fixes` is deleted). If they're merged, take upstream's version at the next sync.
 - `master` of our CUE4Parse fork is upstream's, only ever fast-forwarded.
@@ -108,8 +108,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 301 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 310/324, 5.6 309/324, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 302 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 320/336, 5.6 319/336, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 702 clean, 15 with warnings, **0 failed**, no "error" in `bp-problems.txt`; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
@@ -125,7 +125,7 @@ covered by any of them: check that in FModel itself (§5).
 | `ViewerCoreTests` | 8 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion |
 | `CurveEvaluationTests` | 56 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo. "Editor" tests: the user's 4.27 assets, cooked ones and editor pictures in `/home/claude/samples/curves427` (not in the repo) |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
-| `RefGraphTests` | 45 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, type filter, selection, full dependency chain and its question, what the export queue logs |
+| `RefGraphTests` | 46 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter, selection, full dependency chain and its question, what the export queue logs |
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
@@ -141,7 +141,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v11, upload `*-BP_tests_v11.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v11/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v12, upload `*-BP_tests_v12.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v12/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -151,10 +151,10 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   calls, 09 delegates, 10 input, 11 containers, 12 spawn/construct/widget, 13 timeline, 14 empty, 15 mixed, 16 structs,
   17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
   18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table,
-  20 nodes from macros placed in the graph: Local variable, Assign, SET by-ref.
+  20 nodes from macros placed in the graph: Local variable, Assign, SET by-ref, 21 the same with the variable read twice.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v11/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v12/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -165,7 +165,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   - a Branch on a pure cast's bSuccess (same bytecode as an impure cast); a Set Members with no member pins shown (compiles to
     nothing);
   - 15_mixed: the editor's Assign node (to an ordinary variable) and a function-parameter getter come out as equivalent direct wiring;
-  - 20: SET by-ref on an ordinary variable, with its getter (same bytecode as SET);
+  - 20, 21: SET by-ref and Assign on an ordinary variable, with its getter (same bytecode as SET);
   - 17 in 5.6 and 5.8: `==` on ints kept its 4.27 node class through the engine upgrade; we write what 5.x creates.
 
 **The Isle** (`BlueprintGraphGameTests`)

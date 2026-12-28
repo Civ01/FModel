@@ -95,8 +95,8 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
     public RefGraphModel Graph => _graph;
     public RefNode HoveredNode => _hovered;
 
-    /// <summary>Name of the container a node's package is read from, for its hover card; asked when the card is drawn. May return null.</summary>
-    public Func<RefNode, string> ContainerOf { get; set; }
+    /// <summary>The containers a node's package is stored in, the one it's read from first, for its hover card; asked when the card is drawn. May return null.</summary>
+    public Func<RefNode, IReadOnlyList<(string Name, long Size)>> ContainersOf { get; set; }
 
     public bool FlipY => false;
     public bool UniformScale => true;
@@ -280,14 +280,26 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
         return true;
     }
 
+    /// <summary>One line per copy, the one the game reads first.</summary>
+    public static IEnumerable<TooltipLine> DescribeCopies(IReadOnlyList<(string Name, long Size)> containers)
+    {
+        yield return new TooltipLine($"Stored in {containers.Count} archives:", TooltipLineKind.Dim);
+        for (var i = 0; i < containers.Count; i++)
+        {
+            var size = containers[i].Size.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+            yield return new TooltipLine($"  {containers[i].Name}  ·  {size} bytes{(i == 0 ? "  ·  read by the game" : "")}", i == 0 ? TooltipLineKind.Normal : TooltipLineKind.Dim);
+        }
+    }
+
     private void DrawHoverCard(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface)
     {
         if (_card is not { } at || _hovered == null) return;
         using var text = new SKPaint { TextSize = theme.FontSize, Typeface = typeface };
         var lines = HoverCard.WrapPath(_hovered.Path, Math.Min(MaxCardText, HoverCard.TextWidth(viewport)), line => text.MeasureText(line))
             .Select(line => new TooltipLine(line)).ToList();
-        if (ContainerOf?.Invoke(_hovered) is { Length: > 0 } container)
-            lines.Add(new TooltipLine($"Container: {container}", TooltipLineKind.Dim));
+        var containers = ContainersOf?.Invoke(_hovered) ?? [];
+        if (containers.Count == 1) lines.Add(new TooltipLine($"Container: {containers[0].Name}", TooltipLineKind.Dim));
+        else if (containers.Count > 1) lines.AddRange(DescribeCopies(containers));
         HoverCard.Draw(canvas, viewport, theme, typeface, lines, at);
     }
 
@@ -481,7 +493,9 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
         }
     }
 
-    private enum PillAnchor { Center, RightEdge }
+    private enum PillAnchor { Center, RightEdge, LeftEdge }
+
+    private static readonly SKColor CopiesBackground = new(0x5B, 0x3F, 0x8C), CopiesText = new(0xE9, 0xDD, 0xFF);
 
     private static void DrawBadges(SKCanvas canvas, ViewerTheme theme, SKTypeface typeface, RefNode node, SKRect rect, byte alpha)
     {
@@ -491,6 +505,8 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
             DrawPill(canvas, typeface, $"+{node.HiddenReferencers}", new SKPoint(rect.Left, rect.Bottom), PillAnchor.Center, theme.Border, theme.Text, alpha);
         if (node.HiddenDependencies > 0)
             DrawPill(canvas, typeface, $"+{node.HiddenDependencies}", new SKPoint(rect.Right, rect.Bottom), PillAnchor.Center, theme.Border, theme.Text, alpha);
+        if (node.Copies > 1)
+            DrawPill(canvas, typeface, $"×{node.Copies}", new SKPoint(rect.Left + 6, rect.Top), PillAnchor.LeftEdge, CopiesBackground, CopiesText, alpha);
         if (node.UnresolvedCount > 0)
             DrawPill(canvas, typeface, $"{node.UnresolvedCount}?", new SKPoint(rect.Right - 6, rect.Top), PillAnchor.RightEdge,
                 new SKColor(0x8A, 0x6A, 0x1E), new SKColor(0xFF, 0xE8, 0xB0), alpha);
@@ -501,7 +517,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
         using var paint = new SKPaint { IsAntialias = true, TextSize = 9.5f, Typeface = typeface, FakeBoldText = true };
         var width = paint.MeasureText(text) + 8;
         const float height = 14;
-        var left = mode == PillAnchor.Center ? anchor.X - width / 2 : anchor.X - width;
+        var left = mode switch { PillAnchor.Center => anchor.X - width / 2, PillAnchor.RightEdge => anchor.X - width, _ => anchor.X };
         var rect = SKRect.Create(left, anchor.Y - height / 2, width, height);
         paint.Color = background.WithAlpha(alpha);
         canvas.DrawRoundRect(rect, height / 2, height / 2, paint);
@@ -532,6 +548,13 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
             using var ring = new SKPaint { IsAntialias = true, Style = SKPaintStyle.Stroke, StrokeWidth = 2f, Color = CircularColor };
             canvas.DrawRoundRect(SKRect.Create(x, y - 8, 12, 8), 2, 2, ring);
             canvas.DrawText("Circular with root", x + 18, y, text);
+            x += 18 + text.MeasureText("Circular with root") + 14;
+        }
+
+        if (_graph.Nodes.Any(n => n.Copies > 1))
+        {
+            DrawPill(canvas, typeface, "×2", new SKPoint(x, y - 4), PillAnchor.LeftEdge, CopiesBackground, CopiesText, 255);
+            canvas.DrawText("In several archives", x + 24, y, text);
         }
     }
 

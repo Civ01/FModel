@@ -15,7 +15,7 @@ public static class RefGraphBuilder
     {
         depth = System.Math.Clamp(depth, 1, MaxDepth);
         var graph = new RefGraphModel { MaxNodes = maxNodes };
-        graph.Root = graph.AddNode(new RefNode(rootId, rootPath, true));
+        graph.Root = graph.AddNode(new RefNode(rootId, rootPath, true) { Copies = source.GetCopyCount(rootId) });
 
         if (direction is RefDirection.Dependencies or RefDirection.Both)
             Traverse(graph, source, graph.Root, depth, dependencies: true, cancellationToken);
@@ -72,7 +72,7 @@ public static class RefGraphBuilder
                         continue;
                     }
 
-                    other = graph.AddNode(new RefNode(id, path, false) { Layer = node.Layer + (dependencies ? 1 : -1) });
+                    other = graph.AddNode(new RefNode(id, path, false) { Layer = node.Layer + (dependencies ? 1 : -1), Copies = source.GetCopyCount(id) });
                     discovered = true;
                 }
 

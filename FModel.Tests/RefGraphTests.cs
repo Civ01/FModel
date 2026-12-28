@@ -43,6 +43,14 @@ internal sealed class FakeRefSource : IPackageRefSource
     public IReadOnlyList<FPackageId> GetReferencers(FPackageId id) => _refs.TryGetValue(id, out var r) ? r : [];
     public bool TryGetPath(FPackageId id, out string path) => _paths.TryGetValue(id, out path);
     public string PathOf(string name) => _paths[Id(name)];
+
+    private readonly Dictionary<FPackageId, int> _copies = new();
+    public int GetCopyCount(FPackageId id) => _copies.GetValueOrDefault(id, 1);
+    public FakeRefSource Copies(string name, int count)
+    {
+        _copies[Id(name)] = count;
+        return this;
+    }
 }
 
 public class RefGraphTests
@@ -333,12 +341,36 @@ public class RefGraphTests
     }
 
     [Fact]
+    public void PackagesInSeveralArchives_AreOneMarkedNode()
+    {
+        var g = Build(Sample().Copies("BP_Hero", 2).Copies("SK_Hero", 3), "BP_Hero", RefDirection.Both, 1);
+        Assert.Equal(["BP_Hero 2", "SK_Hero 3"], g.Nodes.Where(n => n.Copies > 1).Select(n => $"{n.Name} {n.Copies}").OrderBy(x => x));
+        Assert.Single(g.Nodes, n => n.Name == "SK_Hero");
+
+        var lines = RefGraphScene.DescribeCopies([("pakchunk1.utoc", 5421), ("pakchunk2.utoc", 5430)]).Select(l => l.Text).ToArray();
+        Assert.Equal(["Stored in 2 archives:", "  pakchunk1.utoc  ·  5,421 bytes  ·  read by the game", "  pakchunk2.utoc  ·  5,430 bytes"], lines);
+
+        // The badge is drawn: the picture differs from the same graph without copies.
+        var plain = Build(Sample(), "BP_Hero", RefDirection.Both, 1);
+        byte[] Render(RefGraphModel graph)
+        {
+            RefGraphLayout.Apply(graph, n => RefGraphScene.MeasureNodeWidth(n));
+            var scene = new RefGraphScene(graph);
+            var viewport = new SKSize(1200, 600);
+            var view = new ViewTransform { Plot = scene.GetPlotRect(viewport) };
+            view.Fit(scene.GetContentBounds()!.Value, scene.UniformScale, scene.MaxScale);
+            return SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport);
+        }
+        Assert.NotEqual(Render(plain), Render(g));
+    }
+
+    [Fact]
     public void HoverCard_OpensOnRequestAndClosesWithTheNode()
     {
         var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
         RefGraphLayout.Apply(g, n => RefGraphScene.MeasureNodeWidth(n));
         var asked = new List<RefNode>();
-        var scene = new RefGraphScene(g) { ContainerOf = n => { asked.Add(n); return "pakchunk23-Windows.utoc"; } };
+        var scene = new RefGraphScene(g) { ContainersOf = n => { asked.Add(n); return [("pakchunk23-Windows.utoc", 1234)]; } };
         var viewport = new SKSize(1200, 600);
         var view = new ViewTransform { Plot = scene.GetPlotRect(viewport) };
         view.Fit(scene.GetContentBounds()!.Value, scene.UniformScale, scene.MaxScale);

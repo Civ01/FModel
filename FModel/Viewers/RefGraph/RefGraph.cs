@@ -21,6 +21,9 @@ public interface IPackageRefSource
 
     /// <summary>Path of the mounted package file, e.g. <c>Game/Content/Maps/Map.uasset</c>. False when the id isn't mounted.</summary>
     bool TryGetPath(FPackageId id, out string path);
+
+    /// <summary>In how many archives the package is stored.</summary>
+    int GetCopyCount(FPackageId id) => 1;
 }
 
 public sealed class PackageRefIndexSource(PackageRefIndex index) : IPackageRefSource
@@ -29,6 +32,7 @@ public sealed class PackageRefIndexSource(PackageRefIndex index) : IPackageRefSo
 
     public IReadOnlyList<FPackageId> GetDependencies(FPackageId id) => Index.GetDependencies(id);
     public IReadOnlyList<FPackageId> GetReferencers(FPackageId id) => Index.GetReferencers(id);
+    public int GetCopyCount(FPackageId id) => System.Math.Max(1, Index.GetCopies(id).Count);
 
     public bool TryGetPath(FPackageId id, out string path)
     {
@@ -62,6 +66,11 @@ public sealed class RefNode
 
     /// <summary>Imports that don't map to a mounted package (e.g. a container that isn't loaded).</summary>
     public int UnresolvedCount { get; internal set; }
+
+    /// <summary>
+    /// In how many archives the package is stored. References are by package, not by copy, so all copies are one node.
+    /// </summary>
+    public int Copies { get; internal set; } = 1;
 
     /// <summary>Dependencies / referencers that exist but aren't drawn (beyond the depth limit or the node cap).</summary>
     public int HiddenDependencies { get; internal set; }

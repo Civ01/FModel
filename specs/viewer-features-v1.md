@@ -46,7 +46,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - **FModel:** `CUE4ParseViewModel.Viewers.cs`, `TabControlViewModel.Viewers.cs`, `SearchView.Viewers.cs`, `MainWindow.SidePanel.cs` are the other halves of upstream's classes (`partial`);
   `Views/Resources/Viewers.xaml` has our icons and the view of each viewer. Still in upstream's files: the menu items (3 XAML files) with their commands, and a few calls.
 - `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
-- **CUE4Parse:** the curve fixes (§3), `ScanForPackageRefs` on `PackageRefIndex` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
+- **CUE4Parse:** the curve fixes (§3), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
 
 ## 2. Shared foundation
 
@@ -112,6 +112,12 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
   while classes are read; the choice stays through new depths, directions and roots, and isn't saved. Only finds what's within the depth.
 - **Hover card:** when the pointer rests on a node for half a second, a card shows the full path (as Copy Path gives it, wrapped at slashes if long) and the container
   the package is read from (`pakchunk2-WindowsServer.utoc`; with patches, the one that wins). It stays put until the pointer leaves the node; clicks and the wheel close it.
+- **Assets stored in several archives** (user, 2026-12-28) are one node with a violet **×2**, as references go to the package and not to one of its copies. The hover card lists the archives with each copy's size,
+  the one the game reads first. Open Asset, exports and the node's own references use that copy.
+  - **Which one the game reads** (engine source, the same in 4.27, 5.6 and 5.8): the archive with the higher order (`_P` patches), else the one whose name comes first, as containers are mounted from Z to A and the last one
+    wins. FModel itself takes whichever it mounted last, which can change from start to start.
+  - The Isle: 2,338 of 55,435 packages are in `pakchunk1` and `pakchunk2`, all byte for byte the same.
+  - Not shown: if a patch changes an asset's references, only the patched ones are in the graph. Find References lists the outdated copy too.
 - **All edges**, shown above 1,500 edges: by default a dense graph draws only the edge that discovered each node; hovering
   always shows all of a node's edges.
 - Double-click opens the asset. Node menu: open, re-root, expand here, ref-graph in a new tab, Find References, copy
@@ -124,8 +130,9 @@ first export that isn't inside another one.
 
 ### Code
 - CUE4Parse `PackageRefIndex`: one pass over all mounted container headers, cached, rebuilt after mount/unmount. For a
-  package in several containers the one providing the active file wins. `ScanForPackageRefs` ("Find References") uses it too.
-  Upstream's newer scan (`7f08cea3`, not merged yet, about 4 ms) lists such a package once per container; otherwise the results are the same (checked 2026-12-28 with every 20th package of The Isle: 178 second copies, nothing missing).
+  package in several containers it takes the one the game reads and remembers the others (`GetCopies`).
+- `ScanForPackageRefs` ("Find References") is upstream's own and lists a package once per archive, which modders need to know (user). Only the asset's ID comes from its entry instead of loading it: works without mappings, 2 ms
+  instead of about 40. Same results as upstream's for every 100th package of The Isle, archives included.
 - `FModel/Viewers/RefGraph`: `RefGraphBuilder` (breadth-first, never mutates a drawn graph; Expand rebuilds),
   `RefGraphLayout` (own layered layout; layers over 24 nodes wrap into sub-columns), `RefGraphRadialLayout`,
   `CircularReferences`, `AssetKinds`, `RefGraphScene`. `ViewModels/Viewers/AssetClassResolver` reads the classes.
@@ -231,7 +238,7 @@ first export that isn't inside another one.
 - Skipped in The Isle: 28 casts whose class isn't loaded, 14 legacy Input Actions, 3 Switch on Enum.
 
 ### 5.8 Results (2026-12-28)
-- Editor samples v11: 310 of 324 nodes match in 4.27, 309 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v12: 320 of 336 nodes match in 4.27, 319 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle with the jmap of 2026-12-28: 717 graphs, 702 clean, 15 with warnings, 0 failed, all complete and rendered. 31,394 nodes and 34,005 links exported (28,876 and 31,064 while unknown variables still
   stopped 5 different graphs).
 
@@ -291,8 +298,8 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 310/324, 5.6 309/324, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
-- Ref-graph: depth 1 Referencers equals "Find References"; no `.uasset` reads while building.
+- BP graph: samples don't score lower (4.27 320/336, 5.6 319/336, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
 ## 7. Decisions
@@ -326,6 +333,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
+- 2026-12-28: Find References lists every copy of an asset again, as vanilla does: which archive to edit matters to modders (user). In the ref-graph they're one marked node.
 - 2026-12-28: No patterns for a game's own macros; Local variable and Assign are ordinary nodes, shown and copied (user, sample 20).
 - 2026-12-28: Moving the reference index out of CUE4Parse waits until FModel `dev` moves to a newer CUE4Parse; the approach is looked at again then (user, `ref-index-migration.md`).
 - 2026-12-28: Ref-graph for pak games is dropped, not deferred: it would have to read every asset (user).
@@ -389,7 +397,7 @@ WPF: `TableGrid` (the grid with its clicks and menu, used by table and popup), `
 - `TableGrid` has a 2 px row header on purpose: WPF nearly hangs (thousands of layout passes) when it scrolls to a cell in a frozen column while the
   grid is scrolled by a fraction of a pixel, and the row header avoids that.
 
-**Test data:** samples v11 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
+**Test data:** samples v12 (4.27, 5.6) and The Isle, see `ENVIRONMENT.md` §4. All 1,792 cells of `DT_With_Struct` equal the editor's CSV in both versions.
 Known: cooked texts have lost their `[…]` package namespace, so `NSLOCTEXT` in a copied row has an empty one.
 
 ## 10. Struct and enum layout

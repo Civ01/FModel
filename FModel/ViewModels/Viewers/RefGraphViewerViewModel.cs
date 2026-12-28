@@ -376,11 +376,18 @@ public class RefGraphViewerViewModel : ViewerViewModel
         _root = root;
         RootName = root.NameWithoutExtension;
         _scene.SelectionChanged += () => SelectedCount = _scene.SelectedCount;
-        _scene.ContainerOf = node => TryGetFile(node, out var file) && file is VfsEntry entry ? entry.Vfs.Name : null;
+        _scene.ContainersOf = ContainersOf;
         Rebuild(fit: true);
     }
 
     private static AbstractVfsFileProvider Provider => ApplicationService.ApplicationView.CUE4Parse.Provider;
+
+    private IReadOnlyList<(string, long)> ContainersOf(RefNode node)
+    {
+        if (!TryGetFile(node, out var file)) return null;
+        var copies = _index.GetCopies(node.Id);
+        return (copies.Count > 0 ? copies : [file]).OfType<VfsEntry>().Select(entry => (entry.Vfs.Name, entry.Size)).ToList();
+    }
 
     public bool TryGetFile(RefNode node, out GameFile file)
     {
