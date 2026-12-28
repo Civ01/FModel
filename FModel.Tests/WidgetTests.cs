@@ -1,6 +1,9 @@
 using System;
 using System.Linq;
 using System.Text;
+using CUE4Parse.UE4.Objects.Core.Misc;
+using CUE4Parse.UE4.Objects.Engine.Curves;
+using CUE4Parse.UE4.Objects.MovieScene;
 using FModel.Viewers.Core;
 using FModel.Viewers.Widgets;
 using SkiaSharp;
@@ -144,7 +147,7 @@ public class WidgetTests
     [InlineData(2160, 4)]
     [InlineData(100, 1)]
     [InlineData(9000, 4)]
-    public void UiScale_ComesFromTheLastCurve(float pixels, float expected)
+    public void UiScale_ComesFromTheLastCurve(int pixels, float expected)
     {
         const string ini = """
             [/Script/Engine.UserInterfaceSettings]
@@ -152,13 +155,67 @@ public class WidgetTests
             ApplicationScale=1.000000
             UIScaleCurve=(EditorCurveData=(Keys=((Time=480.0,Value=1.0),(InterpMode=RCIM_Constant,Time=1080.000000,Value=2.000000),(Time=2160.0,Value=4.0))),ExternalCurve=None)
             """;
-        Assert.Equal(expected, WidgetPreview.UiScale(ini, pixels));
-        Assert.Equal(1, WidgetPreview.UiScale("[Other]", pixels));
+        Assert.Equal(expected, WidgetPreview.UiScale(ini, new SKSizeI(10_000, pixels)));
     }
+
+    [Theory]
+    [InlineData(1920, 1080, 1)]
+    [InlineData(1080, 1920, 1)]
+    [InlineData(1280, 720, 0.666f)]
+    [InlineData(3840, 2160, 2)]
+    public void UiScale_WithoutACurve_IsTheEngines(int width, int height, float expected) =>
+        Assert.Equal(expected, WidgetPreview.UiScale("[Other]", new SKSizeI(width, height)), 3);
+
+    [Theory]
+    [InlineData("ShortestSide", 500)]
+    [InlineData("LongestSide", 800)]
+    [InlineData("Horizontal", 500)]
+    [InlineData("Vertical", 800)]
+    public void UiScale_FollowsTheProjectsRule(string rule, float side) =>
+        Assert.Equal(side / 1000, WidgetPreview.UiScale($"UIScaleRule={rule}\r\nUIScaleCurve=(EditorCurveData=(Keys=((Time=0,Value=0),(Time=1000,Value=1.0))))\r\n", new SKSizeI(500, 800)), 3);
+
+    [Fact]
+    public void UiScale_ToFitADesignSize() =>
+        Assert.Equal(1.5f, WidgetPreview.UiScale("UIScaleRule=ScaleToFit\nDesignScreenSize=(X=1280,Y=720)", new SKSizeI(1920, 1200)));
 
     [Fact]
     public void UiScale_BetweenKeys_IsInterpolated() =>
-        Assert.Equal(0.75f, WidgetPreview.UiScale("UIScaleCurve=(EditorCurveData=(Keys=((Time=0,Value=0.5),(Time=1000,Value=1.0))))", 500));
+        Assert.Equal(0.75f, WidgetPreview.UiScale("UIScaleCurve=(EditorCurveData=(Keys=((Time=0,Value=0.5),(Time=1000,Value=1.0))))", new SKSizeI(500, 500)));
+
+    [Fact]
+    public void Animation_ReplacesOnlyWhatItTouches_AndCanBeTakenBack()
+    {
+        var node = Box(10, 10, """ "RenderOpacity":1,"RenderTransform":{"Translation":{"X":5,"Y":6},"Angle":7} """);
+        node.Slot = Props(Canvas(0, 0, 0, 0, 1, 2, 3, 4));
+        var (own, slot) = (node.Props, node.Slot);
+        node.Animate(false, "RenderTransform", [("RenderTransform.Translation.X", 50d), ("RenderTransform.Scale.X", 2d)]);
+        node.Animate(true, "LayoutData.Offsets", [("LayoutData.Offsets.Left", 9d)]);
+        Assert.Equal(new SKPoint(50, 6), node.Props.Struct("RenderTransform").Vector("Translation"));
+        Assert.Equal(7, node.Props.Struct("RenderTransform").Number("Angle"));
+        Assert.Equal(2d, node.Props.At("RenderTransform.Scale.X"));
+        Assert.Equal(new SKRect(9, 2, 3, 4), node.Slot.Struct("LayoutData").Margin("Offsets"));
+        Assert.Contains(WidgetDescription.Lines(node, 1), l => l.Text == "RenderTransform, LayoutData.Offsets from the animation");
+
+        node.ResetAnimation();
+        Assert.Same(own, node.Props);
+        Assert.Same(slot, node.Slot);
+        Assert.Equal(5, own.Struct("RenderTransform").Vector("Translation").X); // may be shared with other widgets
+        Assert.Empty(node.Animated);
+    }
+
+    [Fact]
+    public void Animation_Curve_IsReadInTicks()
+    {
+        static FMovieSceneTangentData Tangent(float slope) => new(slope, slope, 0, 0, ERichCurveTangentWeightMode.RCTWM_WeightedNone);
+        float At(double time, ERichCurveInterpMode mode, float slope = 0) => (float) WidgetAnimation.Evaluate([new FFrameNumber(0), new FFrameNumber(60_000)],
+            [(10, Tangent(slope), mode), (20, Tangent(slope), mode)], ERichCurveExtrapolation.RCCE_Constant, ERichCurveExtrapolation.RCCE_Constant, new FFrameRate(60_000, 1), time)!.Value;
+        Assert.Equal(10, At(0, ERichCurveInterpMode.RCIM_Linear));
+        Assert.Equal(12.5f, At(15_000, ERichCurveInterpMode.RCIM_Linear), 3);
+        Assert.Equal(20, At(70_000, ERichCurveInterpMode.RCIM_Linear));
+        Assert.Equal(11.5625f, At(15_000, ERichCurveInterpMode.RCIM_Cubic), 3); // eases in
+        Assert.Equal(12.5f, At(15_000, ERichCurveInterpMode.RCIM_Cubic, 10 / 60_000f), 3); // tangents along the line
+        Assert.Null(WidgetAnimation.Evaluate([], [], default, default, default, 0));
+    }
 
     [Fact]
     public void NeedsScreen_OnlyIfSomethingRefersToItsSize()

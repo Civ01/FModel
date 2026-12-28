@@ -61,18 +61,37 @@
                     </Button>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Wraps to a second row in a narrow window; a label stays with its box. -->
+                <WrapPanel VerticalAlignment="Center">
                     <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 4 0" Text="Widget:" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 14 0" Text="{Binding PackageName}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
-                    <StackPanel Orientation="Horizontal" Visibility="{Binding HasContent, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal" Margin="0 4" Visibility="{Binding HasContent, Converter={StaticResource BoolToVisibilityConverter}}">
                         <CheckBox VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Content="Outlines" IsChecked="{Binding ShowOutlines}"
                                   ToolTip="Boxes around all widgets: yellow for those with something to see, blue for panels" />
                         <CheckBox VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Content="Hidden widgets" IsChecked="{Binding ShowHidden}"
                                   ToolTip="Also shows widgets that are hidden or fully transparent until a script or animation shows them. What would cover the whole screen is drawn faint" />
-                        <CheckBox VerticalAlignment="Center" FontSize="11" Content="Full screen" IsChecked="{Binding FillScreen}"
-                                  ToolTip="Lays it out for a screen of 1920 × 1080. Off: the size it asks for itself, for parts of other widgets" />
+                        <CheckBox VerticalAlignment="Center" FontSize="11" Margin="0 0 12 0" Content="Full screen" IsChecked="{Binding FillScreen}"
+                                  ToolTip="Lays it out for the whole screen. Off: the size it asks for itself, for parts of other widgets" />
                     </StackPanel>
-                </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0 1" Visibility="{Binding HasContent, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Screen"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="106" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0"
+                                  ItemsSource="{Binding Screens}" SelectedItem="{Binding Screen}" DisplayMemberPath="Label"
+                                  ToolTip="Size of the screen in pixels. The game's UI scale for it is applied too, so widgets of their own size change as well" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="0 1" Visibility="{Binding HasAnimations, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Animation"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <ComboBox Width="130" Height="22" Padding="6 2" FontSize="11" Margin="0 0 6 0"
+                                  ItemsSource="{Binding Animations}" SelectedItem="{Binding Animation}" DisplayMemberPath="Label"
+                                  ToolTip="Shows the widgets as they are in one frame of this animation. What a script or another animation did before isn't known" />
+                    </StackPanel>
+                    <!-- On its own, or the Animation box would jump to the next row when one is picked. -->
+                    <ComboBox Width="86" Height="22" Padding="6 2" FontSize="11" Margin="0 1 12 1" ItemsSource="{Binding Frames}" SelectedIndex="{Binding Frame}"
+                              ToolTip="An animation that fades in has nothing to see in its first frame: its last one shows what comes out"
+                              Visibility="{Binding HasAnimation, Converter={StaticResource BoolToVisibilityConverter}}" />
+                </WrapPanel>
             </DockPanel>
         </Border>
 

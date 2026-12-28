@@ -66,7 +66,24 @@ public sealed class WidgetProps : Dictionary<string, object>
         return result;
     }
 
+    /// <summary>These properties with one of them, or a member of a struct ("RenderTransform.Angle"), changed.</summary>
+    public WidgetProps With(string path, object value)
+    {
+        var result = With(null);
+        var dot = path.IndexOf('.');
+        if (dot < 0) result[path] = value;
+        else result[path[..dot]] = Struct(path[..dot]).With(path[(dot + 1)..], value);
+        return result;
+    }
+
     // ---- reading, never throws ----
+
+    /// <summary>A property or a member of a struct.</summary>
+    public object At(string path)
+    {
+        var dot = path.IndexOf('.');
+        return dot < 0 ? Object(path) : Struct(path[..dot]).At(path[(dot + 1)..]);
+    }
 
     public WidgetProps Struct(string name) => GetValueOrDefault(name) as WidgetProps ?? Empty;
     public List<object> List(string name) => GetValueOrDefault(name) as List<object> ?? [];

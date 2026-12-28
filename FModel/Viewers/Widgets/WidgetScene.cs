@@ -6,6 +6,12 @@ using SkiaSharp;
 
 namespace FModel.Viewers.Widgets;
 
+/// <summary>A laid out and recorded preview.</summary>
+/// <param name="Scale">Pixels per unit.</param>
+/// <param name="FillsScreen">Whether it was laid out for the whole screen.</param>
+/// <param name="Skipped">What of the animation isn't shown.</param>
+public sealed record WidgetRecording(SKPicture Picture, WidgetLayout Layout, float Scale, bool FillsScreen, IReadOnlyList<string> Skipped);
+
 /// <summary>
 /// Shows a widget Blueprint. One world unit is one pixel of the previewed screen. The widgets are recorded once and played back
 /// for each frame; only the outline and the text of the widget under the pointer are drawn anew.
@@ -60,28 +66,33 @@ public sealed class WidgetScene : IViewerScene, IInteractiveScene, IDisposable
     public SKSize Size => _size;
 
     /// <summary>Lays out and records a preview; can run on any thread. <see cref="Show"/> then puts it on screen.</summary>
-    public static (SKPicture Picture, WidgetLayout Layout) Record(WidgetPreview preview, bool showHidden, ref bool fillScreen)
+    public static WidgetRecording Record(WidgetPreview preview, WidgetView view)
     {
-        var layout = new WidgetLayout(preview.Resources, showHidden);
+        IReadOnlyList<string> skipped = [];
+        if (view.Animation != null) skipped = view.Animation.Apply(preview.Root, view.AtEnd);
+        else WidgetAnimation.Reset(preview.Root);
+        var scale = preview.ScaleOn(view.Screen);
+        var fillScreen = view.FillScreen ?? preview.FillsScreen;
+        var layout = new WidgetLayout(preview.Resources, view.ShowHidden);
         if (!fillScreen) layout.Run(preview.Root, null);
         // Some widgets have no size of their own: all they contain adapts to what's around.
         if (fillScreen |= preview.Root.Size.Width < 1 || preview.Root.Size.Height < 1)
-            layout.Run(preview.Root, new SKSize(WidgetPreview.Screen.Width / preview.Scale, WidgetPreview.Screen.Height / preview.Scale));
+            layout.Run(preview.Root, new SKSize(view.Screen.Width / scale, view.Screen.Height / scale));
         using var recorder = new SKPictureRecorder();
         var canvas = recorder.BeginRecording(new SKRect(-20_000, -20_000, 40_000, 40_000));
-        canvas.Scale(preview.Scale);
+        canvas.Scale(scale);
         new WidgetPainter(preview.Resources, layout).Draw(canvas, preview.Root);
-        return (recorder.EndRecording(), layout);
+        return new WidgetRecording(recorder.EndRecording(), layout, scale, fillScreen, skipped);
     }
 
-    /// <param name="fillScreen">Nothing shows outside of a screen. A widget of its own size may stick out of its box.</param>
-    public void Show(WidgetPreview preview, SKPicture picture, WidgetLayout layout, bool fillScreen)
+    public void Show(WidgetPreview preview, WidgetRecording recording)
     {
         Clear(false);
-        (_picture, _scale) = (picture, preview.Scale);
+        (_picture, _scale) = (recording.Picture, recording.Scale);
         _size = new SKSize(preview.Root.Size.Width * _scale, preview.Root.Size.Height * _scale);
-        _atScreen = fillScreen;
-        Collect(preview.Root, layout, fillScreen ? SKRect.Create(preview.Root.Size) : new SKRect(float.MinValue, float.MinValue, float.MaxValue, float.MaxValue));
+        // Nothing shows outside of a screen. A widget of its own size may stick out of its box.
+        _atScreen = recording.FillsScreen;
+        Collect(preview.Root, recording.Layout, _atScreen ? SKRect.Create(preview.Root.Size) : new SKRect(float.MinValue, float.MinValue, float.MaxValue, float.MaxValue));
         Changed?.Invoke();
     }
 

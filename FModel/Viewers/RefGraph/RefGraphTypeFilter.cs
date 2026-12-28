@@ -39,6 +39,23 @@ public sealed class RefGraphTypeFilter
         }
     }
 
+    /// <summary>
+    /// A graph of only the root, the matches and the nodes on the way to them, for "Hide filtered". Its nodes are copies, as they
+    /// get other places. What they reference is still counted in full.
+    /// </summary>
+    public static RefGraphModel Only(RefGraphModel graph, string className)
+    {
+        var filter = new RefGraphTypeFilter(graph, className);
+        var result = new RefGraphModel { MaxNodes = graph.MaxNodes, Truncated = graph.Truncated };
+        foreach (var node in graph.Nodes)
+            if (node.IsRoot || filter.Matches.Contains(node) || filter.OnTheWay.Contains(node)) result.AddNode(node.Copy());
+        result.TryGetNode(graph.Root.Id, out var root);
+        result.Root = root;
+        foreach (var edge in graph.Edges)
+            if (result.TryGetNode(edge.From.Id, out var from) && result.TryGetNode(edge.To.Id, out var to)) result.AddEdge(from, to, edge.IsPrimary);
+        return result;
+    }
+
     /// <summary>Classes in the graph with their number of nodes, by name. Nodes whose class isn't known (yet) are left out.</summary>
     public static IReadOnlyList<(string ClassName, int Count)> Classes(RefGraphModel graph) => graph == null ? [] : graph.Nodes
         .Select(n => n.ClassName).Where(c => !string.IsNullOrEmpty(c)).GroupBy(c => c, StringComparer.Ordinal)

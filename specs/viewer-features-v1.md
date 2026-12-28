@@ -111,6 +111,10 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
 - **Type** dropdown: the classes in the graph with their number (Texture2D (5)). Picking one dims all other nodes; what leads to the matches from the root (say, a
   material on the way to a texture) stays half visible, with its edges. Nothing moves or disappears; hovering a node shows its neighbours as usual. The list fills
   while classes are read; the choice stays through new depths, directions and roots, and isn't saved. Only finds what's within the depth.
+  - **Hide filtered** (next to it, only there with a type picked): leaves the dimmed nodes out and lays the rest out anew. The root and what leads from it to a match stay (half visible), or
+    matches would hang in the air. The status line says "15 of 230 nodes". `ABP_Hypsilophodon` at depth 2, SoundCue: 8 matches, 6 on the way, the root.
+  - Where the classes of new nodes are still being read, the graph is laid out once more when they're known, not in between. Hidden nodes aren't selected and so not exported; "Full Chain" still takes everything a
+    node depends on. The +N badges still count all references that aren't in the graph itself.
 - **Hover card:** when the pointer rests on a node for half a second, a card shows the full path (as Copy Path gives it, wrapped at slashes if long) and the container
   the package is read from (`pakchunk2-WindowsServer.utoc`; with patches, the one that wins). It stays put until the pointer leaves the node; clicks and the wheel close it.
 - **Assets stored in several archives** (user, 2026-12-28) are one node with a violet **×2**, as references go to the package and not to one of its copies. The hover card lists the archives with each copy's size,
@@ -314,6 +318,9 @@ The toolbar then says "no .jmap", with a tooltip on what that costs.
 
 Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usmap has: 271 of 283 and 30 of 30 graphs the same. Editor samples: 313, 314 and 258 nodes match (with jmap 320, 319, 263).
 
+**Without any mappings** too, for UE4 games that work without: Road Nations and Lotto 6/49 (4.26), 42 graphs, all through to the end, 38 with the same nodes as with a jmap (that of another game, 4.27). Before 2026-12-29
+15 of them stopped halfway at a constant of a C++ struct ("Value cannot be null"); now its values show without names. The toolbar's warning is the same.
+
 - **Inputs of C++ functions** are "Param 1", "Param 2", with the type of what's connected. UE5 gives some names away: a float that's converted goes through `CallFunc_Delay_Duration_ImplicitCast`. Outputs always have their names.
 - **Pure or impure**, in this order:
   1. The bytecode. Nobody reads the output: impure, as the compiler leaves out unused pure nodes. Written in several places, or the call is another one's argument: pure, as the compiler repeats those.
@@ -363,6 +370,9 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
 - 2026-12-29: BP graph also without a jmap (user). Pure or impure may come from the function's name then, as long as the hover card says so.
 - 2026-12-29: "Native" and "Static" on the hover card stay as they are; "Open Copy From" for assets in several archives goes to the backburner (user).
+- 2026-12-29: Ref-graph "Hide filtered" next to Type (user's name for it). Wider layout for big event graphs to the backburner (user).
+- 2026-12-29: Widget preview gets more screen sizes and the first frame of animations; list entries and materials stay on the backburner (user). The last frame came along: it's the same code, and an animation that
+  fades something in has nothing to see in its first.
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -384,10 +394,13 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
-- **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
+- **Widget preview**: materials beyond their main texture and color, list entries (the entry class drawn a few times).
 - **Widget preview: curtain rule.** "No texts or controls above" doesn't count lists, combo boxes and widgets drawn by C++ yet, so a page with a plain background and only
   a list on it, lying over another page, would lose its background. Not seen in a game so far: wait for a real case (user). Fix: count those kinds in `WidgetPainter.IsContent`.
-- Macro drill-in, a wider layout for big event graphs.
+- **Wider layout for big event graphs** (user, 2026-12-29). Events are laid out one below the other, so an event graph with many of them is a thin column: `BP_PlayerController` in The Isle has 116 events and is
+  7,391 wide and 62,117 high, which fit-to-view shrinks to a line. Instead: several columns of events side by side, filled in order from top to bottom, as many as make the whole about as wide as the canvas.
+  Fit-to-view would then show it up to about 5 times larger. Events stay in one piece, and wires between events (few) get longer. No setting: it would simply be how big event graphs look; small ones and functions stay as they are.
+- Macro drill-in.
 
 ## 9. String table and data table viewer
 Opens by itself under the JSON of a `UStringTable` or `UDataTable` (composite tables included), like the curve viewer. A string table is Key +
@@ -438,14 +451,14 @@ viewer's popup (§9) by itself: same cells, copy, menu, back arrow. × or Esc cl
 - Code: `TypeLayout` (makes the `TableModel`), `TypeLayoutViewModel`; `ViewerViewModel.IsOverlay` makes `ViewerSplitPanel` lay a viewer over the document.
 
 ## 11. Widget Blueprint preview
-"Show Widget Preview" (explorer, search, tab menu) shows a widget Blueprint under its JSON the way the game first lays it out, on a 1920 × 1080 screen. In the
+"Show Widget Preview" (explorer, search, tab menu) shows a widget Blueprint under its JSON the way the game first lays it out, on a 1920 × 1080 screen or another. In the
 explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings file.
 
 ### What it does
 - **Properties:** cooked widgets store only what differs from the engine's defaults, and those are in the jmap (`UMG.Default__Button` …). Order: engine default,
   each Blueprint class on the way down, the widget's own; structs merge member by member.
 - **Layout** follows `ComputeDesiredSize` / `OnArrangeChildren` of Slate: canvas, boxes, overlay, grids, wrap, scroll, size, scale and switcher panels, render transforms,
-  the project's UI scale curve (`DefaultEngine.ini`). Nested widget Blueprints and named slots are filled in.
+  the project's UI scale rule and curve (`DefaultEngine.ini`, else the engine's). A rule in the game's own code (Custom) isn't known and counts as "shortest side". Nested widget Blueprints and named slots are filled in.
 - **Drawing:** brushes (image, 9-slice box, border, rounded box, tiling, tint), textures, sprites, the engine's own packed images (`Engine/Content/Slate`, png and svg),
   the game's fonts with outline and shadow, wrapping, rich text styles, progress bars, sliders, check boxes. A material shows its main texture and color only.
 - **Hover:** name, class, which nested Blueprint it's in, slot settings, size, text, font, image, and why something looks different from the game.
@@ -453,6 +466,14 @@ explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings fil
 - **Toolbar** (nothing is saved): Outlines; Hidden widgets (those a script or animation shows later, also fully transparent ones; on a full screen, one that covers everything or
   lies over texts and controls, like a fade or loading screen, is drawn at 25% so the rest stays visible, and hover prefers what's under it); Full screen, on by itself if the root canvas depends on its size, else the
   widget has the size it asks for. Export as PNG at real size with a transparent background.
+- **Screen:** 1024 × 768, 1280 × 720, 1280 × 800, 1920 × 1080 (at first), 2560 × 1440, 3440 × 1440, 3840 × 2160, and a phone both ways. The game's UI scale for that size is applied, so a widget of its own size changes
+  too. Sandfox: scale 2 at 1080p and 720p, 3 at 1440p, 4 at 2160p.
+- **Animation** (only there if the Blueprint has or inherits some): shows the widgets as they are in its **first or last frame**. An animation that fades in has nothing to see in its first; the banner then names what's fully
+  transparent, and also what is hidden until a script shows it (Hidden widgets shows that), and what can't be shown.
+  - Taken from the animation's own tracks: opacity, render transform, colors, visibility, slot offsets, and other numbers, vectors and checkboxes. A channel without keys leaves the widget's own value. Hover lists the animated properties.
+  - Not: material parameters (named in the banner), values added on top of others (Additive, Relative), events and sounds (nothing to see), animations of nested Blueprints (open those).
+  - What a script or another animation did before isn't known: only this animation's own properties change. What it animates is never taken for a curtain.
+  - A track whose widget the game's makers have deleted since is named in the banner; the game skips it too.
 - **Curtains:** on a full screen, an opaque plain color that covers everything, with texts or controls under it and none above, is left out, as the game's UI can't stay like
   that. The banner names it; with Hidden widgets it's drawn at 25%. Images over the whole screen (glass, scan lines) are drawn, but hovering looks through them.
 - Errors and missing images or fonts show in a banner and in FModel's log pane: name, reason, the widgets that use it, and archives that aren't loaded (10 lines at
@@ -473,11 +494,13 @@ Compared by eye with the user's game screenshots. Everything not listed under "W
 
 The Isle's `WBP_Title` came out black (user, 2026-12-26): its `FullscreenFade` is a black image over everything, visible by default, that the script hides and the quit
 animation uses. Led to the curtain rule above; checked by rebuilding the widget from the JSON the user sent.
+Animations (2026-12-29): all 94 in 44 of Sandfox's Blueprints at both ends, no failures; 11 have tracks for widgets that no longer exist, and there was no other kind of track it can't show. The other two games have none, so
+**animations in a UE5 game are untested**; their tracks for double and enum values are from the engine source only. Road Nations (4.26, no jmap of its own): 3 Blueprints with 21 widgets, no failures. Lotto 6/49 (4.26) has no widgets.
 Known difference: Sandfox's navigation map is yellow/green instead of its region colors, which a script gives the material.
 Memory: replacing the preview of that map ten times stays level.
 
 ### Code
-`FModel/Viewers/Widgets`: `WidgetDefaults` (jmap) → `WidgetTreeLoader` (tree of `WidgetNode`) → `WidgetLayout` → `WidgetPainter`, with images and fonts from `WidgetResources`;
+`FModel/Viewers/Widgets`: `WidgetDefaults` (jmap) → `WidgetTreeLoader` (tree of `WidgetNode`) → `WidgetAnimation` (values of one frame) → `WidgetLayout` → `WidgetPainter`, with images and fonts from `WidgetResources`;
 `WidgetPreview` ties them together, `WidgetScene` shows a recording of the result (`SKPicture`), `WidgetDescription` writes the hover text.
 
 ## 12. Ref-graph: select and export

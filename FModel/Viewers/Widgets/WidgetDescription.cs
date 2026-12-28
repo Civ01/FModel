@@ -31,8 +31,9 @@ public static class WidgetDescription
         if (node.Kind is "TextBlock" or "RichTextBlock" && node.Props.Text("Text") is { Length: > 0 } text) lines.Add(($"Text \"{Short(text)}\"", Tone.Normal));
         if (FontOf(node) is { } font) lines.Add((font, Tone.Normal));
         if (Image(node) is { } image) lines.Add(($"Image {image.Name}", Tone.Normal));
-        if (node.Visibility is "Collapsed" or "Hidden") lines.Add(($"{node.Visibility} by default", Tone.Dim));
-        if (node.Props.Number("RenderOpacity", 1) is var opacity and < 1) lines.Add((opacity <= 0 ? "Opacity 0 by default: an animation or script fades it in" : $"Opacity {Number(opacity)}", Tone.Dim));
+        if (node.Animated.Count > 0) lines.Add(($"{string.Join(", ", node.Animated)} from the animation", Tone.Dim));
+        if (node.Visibility is "Collapsed" or "Hidden") lines.Add(($"{node.Visibility}{(node.Animated.Contains("Visibility") ? "" : " by default")}", Tone.Dim));
+        if (node.Props.Number("RenderOpacity", 1) is var opacity and < 1) lines.Add((opacity <= 0 && !node.Animated.Contains("RenderOpacity") ? "Opacity 0 by default: an animation or script fades it in" : $"Opacity {Number(opacity)}", Tone.Dim));
         if (node.IsCurtain) lines.Add(("Covers everything until a script or animation takes it away: left out here", Tone.Dim));
         if (node.Faint) lines.Add(("Covers everything: drawn faint here", Tone.Dim));
         if (node.Note != null) lines.Add((node.Note, Tone.Dim));

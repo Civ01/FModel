@@ -58,6 +58,8 @@ public class RefGraphViewerViewModel : ViewerViewModel
     private CancellationTokenSource _resolveCts;
     private PackageRefIndex _index;
     private GameFile _root;
+    /// <summary>The graph with all its nodes; the scene shows fewer with <see cref="HideFiltered"/>.</summary>
+    private RefGraphModel _full;
 
     public override string Title => "Ref-graph";
     public override IViewerScene Scene => _scene;
@@ -131,23 +133,38 @@ public class RefGraphViewerViewModel : ViewerViewModel
     public ObservableCollection<RefGraphTypeItem> Types { get; } = [new RefGraphTypeItem(null)];
 
     private RefGraphTypeItem _selectedType;
-    /// <summary>Dims every node that isn't of this class. Stays through new depths, directions and roots; not saved.</summary>
+    /// <summary>Dims or hides every node that isn't of this class. Stays through new depths, directions and roots; not saved.</summary>
     public RefGraphTypeItem SelectedType
     {
         get => _selectedType ??= Types[0];
         set
         {
             if (!SetProperty(ref _selectedType, value ?? Types[0])) return;
+            RaisePropertyChanged(nameof(HasType));
             _scene.TypeFilter = _selectedType.ClassName;
             UpdateTypes();
+            if (_hideFiltered) Rebuild(fit: true);
+        }
+    }
+
+    public bool HasType => SelectedType.ClassName != null;
+
+    private bool _hideFiltered;
+    /// <summary>With a type picked: leaves the nodes out that would be dimmed and moves the rest together. Not saved.</summary>
+    public bool HideFiltered
+    {
+        get => _hideFiltered;
+        set
+        {
+            if (SetProperty(ref _hideFiltered, value) && HasType) Rebuild(fit: true);
         }
     }
 
     /// <summary>Updates the list in place, so that an open dropdown neither closes nor jumps.</summary>
     private void UpdateTypes()
     {
-        var classes = RefGraphTypeFilter.Classes(_scene.Graph);
-        Types[0].Count = _scene.Graph?.Nodes.Count ?? 0;
+        var classes = RefGraphTypeFilter.Classes(_full);
+        Types[0].Count = _full?.Nodes.Count ?? 0;
         var known = classes.Select(c => c.ClassName).ToHashSet();
         for (var i = Types.Count - 1; i > 0; i--)
         {
@@ -166,12 +183,16 @@ public class RefGraphViewerViewModel : ViewerViewModel
         }
     }
 
-    /// <summary>Classes were read in the background: list them, refresh the filter and redraw.</summary>
-    private void OnTypesResolved(RefGraphModel graph) => Application.Current?.Dispatcher.BeginInvoke(() =>
+    /// <summary>
+    /// Classes were read in the background: list them, refresh the filter and redraw. What was hidden without its class being known
+    /// comes in once they're all <paramref name="done"/>, or the graph would keep moving.
+    /// </summary>
+    private void OnTypesResolved(RefGraphModel graph, bool done) => Application.Current?.Dispatcher.BeginInvoke(() =>
     {
-        if (!ReferenceEquals(graph, _scene.Graph)) return;
+        if (!ReferenceEquals(graph, _full)) return;
         UpdateTypes();
-        _scene.RefreshFilter();
+        if (ReferenceEquals(graph, _scene.Graph)) _scene.RefreshFilter();
+        else if (done && !IsBusy) Rebuild(fit: true, resolveTypes: false);
     });
 
     private int _depth = 1;
@@ -415,7 +436,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
 
     public void StopTypeResolution() => _resolveCts?.Cancel();
 
-    private void Rebuild(bool fit)
+    private void Rebuild(bool fit, bool resolveTypes = true)
     {
         _buildCts?.Cancel();
         _resolveCts?.Cancel();
@@ -426,6 +447,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
         var depth = _depth;
         var expansions = _expansions.ToArray();
         var radial = _radialLayout && CanUseRadialLayout;
+        var only = _hideFiltered ? SelectedType.ClassName : null;
 
         IsBusy = true;
         Status = "Building graph…";
@@ -443,29 +465,30 @@ public class RefGraphViewerViewModel : ViewerViewModel
             var indexMs = phase.ElapsedMilliseconds;
             phase.Restart();
             var source = new PackageRefIndexSource(index);
-            var graph = RefGraphBuilder.Build(source, rootId, root.Path, direction, depth, cancellationToken: token);
+            var full = RefGraphBuilder.Build(source, rootId, root.Path, direction, depth, cancellationToken: token);
             foreach (var id in expansions)
             {
-                if (graph.TryGetNode(id, out var node))
-                    RefGraphBuilder.Expand(graph, source, node, direction, token);
+                if (full.TryGetNode(id, out var node))
+                    RefGraphBuilder.Expand(full, source, node, direction, token);
             }
 
             var traverseMs = phase.ElapsedMilliseconds;
             phase.Restart();
 
-            foreach (var node in graph.Nodes)
+            foreach (var node in full.Nodes)
                 ApplyCachedClass(provider, node);
+            var graph = only == null ? full : RefGraphTypeFilter.Only(full, only);
 
             var font = SystemFonts.MessageFontFamily.Source;
             if (radial) RefGraphRadialLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
             else RefGraphLayout.Apply(graph, node => RefGraphScene.MeasureNodeWidth(node, font), token);
             var layoutMs = phase.ElapsedMilliseconds;
 
-            Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges{Truncated} in {Elapsed} ms " +
+            Log.Information("Ref-graph: {Root} ({Direction}, depth {Depth}) -> {Nodes} nodes, {Edges} edges{Truncated}{Filtered} in {Elapsed} ms " +
                             "(index {IndexMs} ms for {Packages} packages, traverse {TraverseMs} ms, {Layout} layout {LayoutMs} ms)",
-                root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, graph.Truncated ? " (truncated)" : "",
+                root.Path, direction, depth, graph.Nodes.Count, graph.Edges.Count, graph.Truncated ? " (truncated)" : "", only == null ? "" : $" (only {only}, of {full.Nodes.Count} nodes)",
                 stopwatch.ElapsedMilliseconds, indexMs, index.PackageCount, traverseMs, graph.LayoutKind.ToString().ToLowerInvariant(), layoutMs);
-            return (graph, index);
+            return (full, graph, index);
         }, token).ContinueWith(task =>
         {
             if (token.IsCancellationRequested) return;
@@ -479,12 +502,14 @@ public class RefGraphViewerViewModel : ViewerViewModel
                     var error = task.Exception?.GetBaseException();
                     Log.Error(error, "Ref-graph failed for {Root}", root.Path);
                     Status = error?.Message ?? "Failed to build the graph.";
+                    _full = null;
                     _scene.SetGraph(null);
                     return;
                 }
 
-                var (graph, index) = task.Result;
+                var (full, graph, index) = task.Result;
                 _index = index;
+                _full = full;
                 var sceneTimer = Stopwatch.StartNew();
                 _scene.SetGraph(graph);
                 UpdateTypes();
@@ -498,7 +523,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
                     ? $"Graph truncated at {graph.MaxNodes} nodes. Lower the depth or re-root on a node to see the rest."
                     : null;
 
-                ResolveTypes(graph);
+                if (resolveTypes) ResolveTypes(full);
             });
         }, TaskScheduler.Default);
     }
@@ -507,7 +532,8 @@ public class RefGraphViewerViewModel : ViewerViewModel
     {
         var graph = _scene.Graph;
         if (graph == null) return;
-        var nodes = $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")}";
+        var hidden = _full != null && _full.Nodes.Count > graph.Nodes.Count;
+        var nodes = hidden ? $"{graph.Nodes.Count} of {_full.Nodes.Count} nodes" : $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")}";
         var status = _scene.DrawsAllEdges
             ? $"{nodes} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}"
             : $"{nodes} · showing {graph.PrimaryEdgeCount} of {graph.Edges.Count} edges (hover a node for all of its edges)";
@@ -568,11 +594,11 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 if (stopwatch.ElapsedMilliseconds - lastNotify > 150)
                 {
                     lastNotify = stopwatch.ElapsedMilliseconds;
-                    OnTypesResolved(graph);
+                    OnTypesResolved(graph, false);
                 }
             }
 
-            OnTypesResolved(graph);
+            OnTypesResolved(graph, true);
             Log.Information("Ref-graph: resolved {Reads} package headers in {Elapsed} ms{Stopped}",
                 reads, stopwatch.ElapsedMilliseconds, token.IsCancellationRequested ? " (stopped)" : "");
         }, token).ContinueWith(_ =>

@@ -17,6 +17,19 @@ using SkiaSharp;
 
 namespace FModel.ViewModels.Viewers;
 
+/// <summary>A screen in the Screen dropdown.</summary>
+public sealed record WidgetScreenItem(int Width, int Height, string Name)
+{
+    public SKSizeI Size => new(Width, Height);
+    public string Label => $"{Width} × {Height}{(Name == null ? "" : $"  {Name}")}";
+}
+
+/// <summary>An animation in the dropdown; without one it's how the widgets start.</summary>
+public sealed record WidgetAnimationItem(WidgetAnimation Animation)
+{
+    public string Label => Animation?.Name ?? "None";
+}
+
 /// <summary>
 /// Picture of a widget Blueprint as its assets describe it. Scripts don't run, so what they fill in is missing. Loading and
 /// layout run in the background one after the other; every failure ends up in <see cref="ErrorMessage"/>.
@@ -47,16 +60,76 @@ public class WidgetViewerViewModel : ViewerViewModel
         }
     }
 
-    private bool _fillScreen;
+    private bool? _fillScreen; // null until the widget itself has decided
     /// <summary>Laid out for the whole screen, or at the size it asks for itself.</summary>
     public bool FillScreen
     {
-        get => _fillScreen;
+        get => _fillScreen == true;
         set
         {
-            if (!SetProperty(ref _fillScreen, value)) return;
+            if (_fillScreen == value) return;
+            _fillScreen = value;
+            RaisePropertyChanged(nameof(FillScreen));
             View.RequestFit();
             Refresh();
+        }
+    }
+
+    public IReadOnlyList<WidgetScreenItem> Screens { get; } =
+    [
+        new(1024, 768, "4:3"), new(1280, 720, null), new(1280, 800, "Steam Deck"), new(1920, 1080, null), new(2560, 1440, null),
+        new(3440, 1440, "Ultrawide"), new(3840, 2160, "4K"), new(2400, 1080, "Phone"), new(1080, 2400, "Phone, upright"),
+    ];
+
+    private WidgetScreenItem _screen;
+    /// <summary>Size of the screen. Also decides the game's UI scale, so it matters for small widgets too.</summary>
+    public WidgetScreenItem Screen
+    {
+        get => _screen ??= Screens.First(s => s.Size == WidgetView.FullHd);
+        set
+        {
+            if (value == null || !SetProperty(ref _screen, value)) return;
+            View.RequestFit();
+            Refresh();
+        }
+    }
+
+    private IReadOnlyList<WidgetAnimationItem> _animations = [new(null)];
+    public IReadOnlyList<WidgetAnimationItem> Animations
+    {
+        get => _animations;
+        private set
+        {
+            if (SetProperty(ref _animations, value)) RaisePropertyChanged(nameof(HasAnimations));
+        }
+    }
+
+    public bool HasAnimations => _animations.Count > 1;
+
+    private WidgetAnimationItem _animation;
+    /// <summary>Shows the widgets as they are in the first or last frame of this animation.</summary>
+    public WidgetAnimationItem Animation
+    {
+        get => _animation ?? _animations[0];
+        set
+        {
+            if (!SetProperty(ref _animation, value)) return;
+            RaisePropertyChanged(nameof(HasAnimation));
+            Refresh();
+        }
+    }
+
+    public bool HasAnimation => Animation.Animation != null;
+
+    public IReadOnlyList<string> Frames { get; } = ["First frame", "Last frame"];
+
+    private int _frame;
+    public int Frame
+    {
+        get => _frame;
+        set
+        {
+            if (SetProperty(ref _frame, value)) Refresh();
         }
     }
 
@@ -128,24 +201,22 @@ public class WidgetViewerViewModel : ViewerViewModel
             if (!BlueprintDecompiler.IsJmapPath(mappings))
                 throw new WidgetPreviewException("The widget preview needs a .jmap as the mappings file (Settings → mappings, local file): widgets only store what differs from the engine's defaults, and those are in there.");
             var defaults = WidgetDefaults.Load(mappings);
-            var preview = WidgetPreview.Load(provider.LoadPackage(entry), provider, defaults, (texture, size) => texture.Decode(size, options)?.ToSkBitmap());
-            return (preview, preview.FillsScreen);
+            return WidgetPreview.Load(provider.LoadPackage(entry), provider, defaults, (texture, size) => texture.Decode(size, options)?.ToSkBitmap());
         });
     }
 
     private void Refresh()
     {
         if (_preview is not { } preview || _released) return;
-        var fill = _fillScreen;
         IsBusy = true;
-        Run(() => (preview, fill));
+        Run(() => preview);
     }
 
     /// <summary>Gets a preview, lays it out and records it in the background, then shows it.</summary>
-    private void Run(Func<(WidgetPreview Preview, bool FillScreen)> source)
+    private void Run(Func<WidgetPreview> source)
     {
         var generation = ++_generation;
-        var showHidden = _showHidden;
+        var view = new WidgetView(Screen.Size, _fillScreen, _showHidden, Animation.Animation, _frame == 1);
         _scene.Suspend();
         _work = _work.ContinueWith(_ =>
         {
@@ -153,23 +224,22 @@ public class WidgetViewerViewModel : ViewerViewModel
             WidgetPreview loaded = null;
             var result = BlueprintDecompiler.Isolated(() =>
             {
-                var (preview, fill) = source();
-                loaded = preview;
-                var (picture, layout) = WidgetScene.Record(preview, showHidden, ref fill);
-                return new Recording(preview, picture, layout, fill, [.. preview.Resources.Missing.Select(m => m with { Widgets = [.. m.Widgets] }).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)]);
+                var preview = loaded = source();
+                var recording = WidgetScene.Record(preview, view);
+                return new Result(preview, view, recording, [.. preview.Resources.Missing.Select(m => m with { Widgets = [.. m.Widgets] }).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)]);
             }, _timeout, out var error, out var exception);
             Application.Current?.Dispatcher.Invoke(() => Show(generation, result, loaded, error, exception, timer.ElapsedMilliseconds));
         }, TaskScheduler.Default);
     }
 
-    private sealed record Recording(WidgetPreview Preview, SKPicture Picture, WidgetLayout Layout, bool FillScreen, IReadOnlyList<MissingResource> Missing);
+    private sealed record Result(WidgetPreview Preview, WidgetView View, WidgetRecording Recording, IReadOnlyList<MissingResource> Missing);
 
-    private void Show(int generation, Recording result, WidgetPreview loaded, string error, Exception exception, long elapsed)
+    private void Show(int generation, Result result, WidgetPreview loaded, string error, Exception exception, long elapsed)
     {
         if (_released || generation != _generation)
         {
             // Closed or changed in the meantime. A changed one is drawn again right after this.
-            result?.Picture.Dispose();
+            result?.Recording.Picture.Dispose();
             if (_released) loaded?.Resources.Dispose();
             else _preview ??= loaded;
             return;
@@ -191,20 +261,53 @@ public class WidgetViewerViewModel : ViewerViewModel
         }
 
         var preview = result.Preview;
-        SetProperty(ref _fillScreen, result.FillScreen, nameof(FillScreen));
-        _scene.Show(preview, result.Picture, result.Layout, result.FillScreen);
+        var recording = result.Recording;
+        _fillScreen = recording.FillsScreen;
+        RaisePropertyChanged(nameof(FillScreen));
+        _scene.Show(preview, recording);
         HasContent = true;
-        Status = $"{preview.Count:N0} widget{(preview.Count == 1 ? "" : "s")} · {_scene.Size.Width:0} × {_scene.Size.Height:0} px{(preview.Scale == 1 ? "" : $" · UI scale {preview.Scale:0.##}")}";
+        foreach (var problem in preview.Problems.Where(_logged.Add))
+        {
+            Log.Warning("Widget preview: animation left out in {Package}: {Problem}", _entry.Path, problem);
+            FLogger.Append(ELog.Warning, () => FLogger.Text($"Widget preview {PackageName}: couldn't read the animation {problem}", Constants.WHITE, true));
+        }
+        if (!HasAnimations && preview.Animations.Count > 0)
+        {
+            Animations = [new WidgetAnimationItem(null), .. preview.Animations.Select(a => new WidgetAnimationItem(a))];
+            RaisePropertyChanged(nameof(Animation));
+        }
+        Status = $"{preview.Count:N0} widget{(preview.Count == 1 ? "" : "s")}{(recording.FillsScreen ? "" : $" · {_scene.Size.Width:0} × {_scene.Size.Height:0} px")}{(recording.Scale == 1 ? "" : $" · UI scale {recording.Scale:0.##}")}";
         var missing = result.Missing;
         var messages = new List<string>();
         if (preview.Root.Children.Count == 0) messages.Add(preview.Root.Note);
         if (missing.Count > 0) messages.Add($"{missing.Count} image{(missing.Count == 1 ? "" : "s")} or font{(missing.Count == 1 ? "" : "s")} can't be shown, see the log");
         var curtains = WidgetPreview.All(preview.Root).Where(n => n.IsCurtain).Select(n => n.Name).ToList();
         if (curtains.Count > 0) messages.Add($"Left out {string.Join(", ", curtains)}: covers everything until the game takes it away");
+        if (result.View.Animation != null) messages.AddRange(AboutAnimation(preview, result.View, recording));
         Message = messages.Count == 0 ? null : string.Join("  ·  ", messages);
         MessageDetail = missing.Count == 0 ? null : string.Join('\n', missing.Take(40));
         LogMissing(missing);
         Log.Information("Widget preview: {Package}: {Count} widgets in {Elapsed} ms, {Missing} resources missing", _entry.Path, preview.Count, elapsed, missing.Count);
+    }
+
+    /// <summary>Why the picture may show less of an animation than one would think.</summary>
+    private static IEnumerable<string> AboutAnimation(WidgetPreview preview, WidgetView view, WidgetRecording recording)
+    {
+        static string Names(IReadOnlyCollection<WidgetNode> nodes) => $"{string.Join(", ", nodes.Take(4).Select(n => n.Name))}{(nodes.Count > 4 ? $" and {nodes.Count - 4} more" : "")}";
+        var animated = WidgetPreview.All(preview.Root).Where(n => n.Animated.Count > 0).ToList();
+        if (animated.Count == 0) yield return "This animation changes nothing the preview can show";
+        var hidden = animated.Where(n => HiddenBy(n) != null).ToList();
+        if (hidden.Count > 0 && !view.ShowHidden) yield return $"Hidden until a script shows it: {Names(hidden)} (tick Hidden widgets to see it)";
+        var transparent = animated.Except(view.ShowHidden ? [] : hidden).Where(n => n.Animated.Contains("RenderOpacity") && n.Props.Number("RenderOpacity", 1) <= 0).ToList();
+        if (transparent.Count > 0) yield return $"Fully transparent in this frame: {Names(transparent)}";
+        if (recording.Skipped.Count > 0) yield return $"Not shown from this animation: {string.Join("; ", recording.Skipped.Distinct())}";
+    }
+
+    /// <summary>The widget or the panel around it that starts hidden.</summary>
+    private static WidgetNode HiddenBy(WidgetNode node)
+    {
+        while (node != null && !WidgetLayout.HiddenByDefault(node)) node = node.Parent;
+        return node;
     }
 
     private const int MaxLogLines = 10;

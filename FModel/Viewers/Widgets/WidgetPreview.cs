@@ -13,23 +13,38 @@ using SkiaSharp;
 
 namespace FModel.Viewers.Widgets;
 
+/// <summary>How a preview is to be shown.</summary>
+/// <param name="Screen">Screen it's made for, in pixels.</param>
+/// <param name="FillScreen">Laid out for the whole screen, or at the size it asks for itself; null decides by the widget.</param>
+/// <param name="ShowHidden">Also what stays hidden until a script or animation shows it.</param>
+/// <param name="Animation">Shows the widgets as they are in one frame of it; null for how they start.</param>
+/// <param name="AtEnd">Its last frame instead of its first.</param>
+public sealed record WidgetView(SKSizeI Screen, bool? FillScreen = null, bool ShowHidden = false, WidgetAnimation Animation = null, bool AtEnd = false)
+{
+    public static readonly SKSizeI FullHd = new(1920, 1080);
+}
+
 /// <summary>A loaded widget Blueprint: its tree plus what's needed to draw it.</summary>
 public sealed class WidgetPreview
 {
-    /// <summary>Screen the preview is made for.</summary>
-    public static readonly SKSizeI Screen = new(1920, 1080);
+    /// <summary>What the engine uses if the project has no curve of its own.</summary>
+    private const string EngineCurve = "(EditorCurveData=(Keys=((Time=480,Value=0.444),(Time=720,Value=0.666),(Time=1080,Value=1.0),(Time=8640,Value=8.0))))";
+
+    private readonly string _engineIni;
 
     public WidgetNode Root { get; }
     public WidgetResources Resources { get; }
-    /// <summary>The game's UI scale at <see cref="Screen"/>: 2 means a widget of 100 units is 200 pixels wide.</summary>
-    public float Scale { get; }
+    /// <summary>Its own animations and those of its parent classes.</summary>
+    public IReadOnlyList<WidgetAnimation> Animations { get; }
+    /// <summary>Animations that couldn't be read, and why.</summary>
+    public IReadOnlyList<string> Problems { get; private init; }
     public int Count { get; }
     /// <summary>Whether it's made to fill the screen, or a part of other widgets that has a size of its own.</summary>
     public bool FillsScreen { get; }
 
-    private WidgetPreview(WidgetNode root, WidgetResources resources, float scale)
+    private WidgetPreview(WidgetNode root, WidgetResources resources, IReadOnlyList<WidgetAnimation> animations, string engineIni)
     {
-        (Root, Resources, Scale) = (root, resources, scale);
+        (Root, Resources, Animations, _engineIni) = (root, resources, animations, engineIni);
         Count = All(root).Count() - 1;
         FillsScreen = NeedsScreen(root);
     }
@@ -49,37 +64,54 @@ public sealed class WidgetPreview
     {
         var type = package.GetExports().FirstOrDefault(IsWidgetBlueprint) ?? throw new InvalidOperationException("This asset is not a widget Blueprint.");
         var root = new WidgetTreeLoader(provider, defaults).Load(type);
-        return new WidgetPreview(root, new WidgetResources(provider, decode), UiScale(provider));
+        var problems = new List<string>();
+        return new WidgetPreview(root, new WidgetResources(provider, decode), WidgetAnimation.Of(type as UStruct, problems), EngineIni(provider)) { Problems = problems };
     }
 
     public static IEnumerable<WidgetNode> All(WidgetNode node) => node.Children.SelectMany(All).Prepend(node);
 
-    /// <summary>The project's DPI curve at the screen's shortest side, from its DefaultEngine.ini. The engine's own gives 1.</summary>
-    private static float UiScale(IFileProvider provider)
+    private static string EngineIni(IFileProvider provider)
     {
         try
         {
-            var file = $"{provider.ProjectName}/Config/DefaultEngine.ini";
-            return provider.TrySaveAsset(file, out var data) ? UiScale(Encoding.UTF8.GetString(data), Math.Min(Screen.Width, Screen.Height)) : 1;
+            return provider.TrySaveAsset($"{provider.ProjectName}/Config/DefaultEngine.ini", out var data) ? Encoding.UTF8.GetString(data) : "";
         }
         catch
         {
-            return 1;
+            return "";
         }
     }
 
-    internal static float UiScale(string ini, float pixels)
+    /// <summary>The game's UI scale on a screen: 2 means a widget of 100 units is 200 pixels wide.</summary>
+    public float ScaleOn(SKSizeI screen) => UiScale(_engineIni, screen);
+
+    /// <summary>The project's rule and DPI curve from its DefaultEngine.ini, or the engine's. A rule made by the game's own code isn't known: it counts as the usual one.</summary>
+    internal static float UiScale(string ini, SKSizeI screen)
     {
         static float Parse(string number) => float.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture);
         var application = Regex.Match(ini, @"^\s*ApplicationScale=([\d.]+)", RegexOptions.Multiline) is { Success: true } match ? Parse(match.Groups[1].Value) : 1;
         // Can be there more than once: the last one counts.
-        var curve = Regex.Matches(ini, @"^\s*UIScaleCurve=(.*)$", RegexOptions.Multiline).LastOrDefault()?.Groups[1].Value ?? "";
+        string Last(string name) => Regex.Matches(ini, $@"^\s*{name}=(.*)$", RegexOptions.Multiline).LastOrDefault()?.Groups[1].Value.Trim();
+        var curve = Last("UIScaleCurve") ?? EngineCurve;
+        var rule = Last("UIScaleRule");
+        float pixels = rule switch
+        {
+            "LongestSide" => Math.Max(screen.Width, screen.Height),
+            "Horizontal" => screen.Width,
+            "Vertical" => screen.Height,
+            _ => Math.Min(screen.Width, screen.Height),
+        };
         // Values left out are zero, as everywhere in Unreal's text format.
         static float Part(string key, string name) => Regex.Match(key, $@"\b{name}=([\d.]+)") is { Success: true } part ? Parse(part.Groups[1].Value) : 0;
         var keys = Regex.Matches(curve, @"\([^()]*\b(?:Time|Value)=[^()]*\)")
             .Select(k => (Time: Part(k.Value, "Time"), Value: Part(k.Value, "Value"), Steps: k.Value.Contains("RCIM_Constant"))).OrderBy(k => k.Time).ToList();
         var scale = 1f;
-        if (keys.Count > 0)
+        if (rule == "ScaleToFit")
+        {
+            var design = Last("DesignScreenSize") ?? "";
+            if (Part(design, "X") is > 0 and var x && Part(design, "Y") is > 0 and var y) scale = Math.Min(screen.Width / x, screen.Height / y);
+        }
+        else if (keys.Count > 0)
         {
             var after = keys.FindIndex(k => k.Time >= pixels);
             scale = after switch

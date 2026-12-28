@@ -281,6 +281,35 @@ public class RefGraphTests
     }
 
     [Fact]
+    public void HideFiltered_KeepsTheMatchesAndTheirConnection()
+    {
+        var g = Build(Sample(), "BP_Hero", RefDirection.Both, 2);
+        foreach (var node in g.Nodes) node.ClassName = node.Name;
+        RefGraphLayout.Apply(g, _ => 200);
+        var before = g.Nodes.Select(n => (n.X, n.Y)).ToList();
+
+        var only = RefGraphTypeFilter.Only(g, "T_Hero");
+        Assert.Equal(["BP_Hero", "M_Hero", "T_Hero"], only.Nodes.Select(n => n.Name).Order());
+        Assert.Equal(["BP_Hero>M_Hero", "M_Hero>T_Hero"], only.Edges.Where(e => e.IsPrimary).Select(e => $"{e.From.Name}>{e.To.Name}").Order());
+        Assert.Equal("BP_Hero", only.Root.Name);
+        Assert.All(only.Edges, e => Assert.True(only.Nodes.Contains(e.From) && only.Nodes.Contains(e.To)));
+
+        // Laying it out leaves the graph on screen alone.
+        RefGraphLayout.Apply(only, _ => 100);
+        Assert.Equal(before, g.Nodes.Select(n => (n.X, n.Y)));
+        Assert.Equal(200, g.Root.Width);
+
+        // A selected node that is still there stays selected, a hidden one doesn't.
+        var scene = new RefGraphScene(g);
+        scene.SelectAll();
+        scene.SetGraph(only);
+        Assert.Equal(3, scene.SelectedCount);
+
+        // Nothing of that class, or not known yet: the root alone.
+        Assert.Equal([g.Root.Name], RefGraphTypeFilter.Only(g, "Gone").Nodes.Select(n => n.Name));
+    }
+
+    [Fact]
     public void TypeFilter_DimsTheRest_ButNotAroundThePointer()
     {
         var g = Build(Sample(), "BP_Hero", RefDirection.Dependencies, 2);

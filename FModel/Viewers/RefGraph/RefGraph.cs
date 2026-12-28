@@ -105,6 +105,9 @@ public sealed class RefNode
         Kind = AssetKinds.FromName(Name, Directory);
     }
 
+    /// <summary>For a graph with fewer nodes, which places them elsewhere.</summary>
+    internal RefNode Copy() => (RefNode) MemberwiseClone();
+
     public override string ToString() => Path;
 }
 

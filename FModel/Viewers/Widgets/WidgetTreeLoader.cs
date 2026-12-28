@@ -18,9 +18,11 @@ public sealed class WidgetNode
     public string ClassName { get; init; }
     /// <summary>Closest engine class the preview knows: "Button". "Widget" if there's none.</summary>
     public string Kind { get; init; }
-    public WidgetProps Props { get; init; }
+    public WidgetProps Props { get => _animatedProps ?? _props; init => _props = value; }
     /// <summary>Settings of the slot it sits in; null for the root and what has no slot.</summary>
-    public WidgetProps Slot { get; set; }
+    public WidgetProps Slot { get => _animatedSlot ?? _slot; set => _slot = value; }
+    /// <summary>The widget tree it's saved in: that of its own Blueprint, also if it sits in a named slot of another.</summary>
+    internal string Tree { get; init; }
     public string SlotClass { get; set; }
     /// <summary>Package of its Blueprint class, if it's one.</summary>
     public string BlueprintPath { get; init; }
@@ -47,6 +49,33 @@ public sealed class WidgetNode
     public bool IsOverContent;
     /// <summary>Width given the last time, for what wraps.</summary>
     internal float WrapWidth;
+
+    // ---- animation ----
+
+    private readonly WidgetProps _props;
+    private WidgetProps _slot;
+    private WidgetProps _animatedProps;
+    private WidgetProps _animatedSlot;
+    private readonly List<string> _animated = [];
+
+    /// <summary>Properties that have the value of an animation instead of their own.</summary>
+    public IReadOnlyList<string> Animated => _animated;
+
+    internal void Animate(bool slot, string property, IEnumerable<(string Path, object Value)> values)
+    {
+        foreach (var (path, value) in values)
+        {
+            if (slot) _animatedSlot = (Slot ?? new WidgetProps()).With(path, value);
+            else _animatedProps = Props.With(path, value);
+        }
+        if (!_animated.Contains(property)) _animated.Add(property);
+    }
+
+    internal void ResetAnimation()
+    {
+        (_animatedProps, _animatedSlot) = (null, null);
+        _animated.Clear();
+    }
 }
 
 /// <summary>Builds the widget tree of a widget Blueprint, including those of widget Blueprints inside it.</summary>
@@ -77,10 +106,10 @@ public sealed class WidgetTreeLoader(IFileProvider provider, WidgetDefaults defa
         return root;
     }
 
-    private WidgetNode UserWidget(UStruct type, WidgetProps own, string name, string textFromOutside, int depth)
+    private WidgetNode UserWidget(UStruct type, WidgetProps own, string name, string textFromOutside, int depth, string inTree = null)
     {
         var props = ClassProps(type).With(own);
-        var node = new WidgetNode { Name = name, ClassName = type.Name, Kind = "UserWidget", Props = props, BlueprintPath = PackageOf(type) };
+        var node = new WidgetNode { Name = name, ClassName = type.Name, Kind = "UserWidget", Props = props, Tree = inTree, BlueprintPath = PackageOf(type) };
         var (text, source) = TextFor(own);
         if (text == null && textFromOutside != null) (text, source) = (textFromOutside, null);
         if (text == null) (text, source) = TextFor(props);
@@ -137,13 +166,13 @@ public sealed class WidgetTreeLoader(IFileProvider provider, WidgetDefaults defa
             // A text goes on into widgets that are for text, not into the icon next to them.
             var forText = export.Name.Contains("Text", StringComparison.OrdinalIgnoreCase) || type.Name.Contains("Text", StringComparison.OrdinalIgnoreCase)
                 || export.Name.Contains("Label", StringComparison.OrdinalIgnoreCase);
-            return UserWidget(type, own, export.Name, forText ? text : null, depth);
+            return UserWidget(type, own, export.Name, forText ? text : null, depth, export.Outer?.GetPathName());
         }
 
         var props = (type is { SuperStruct: not null } and not UScriptClass ? ClassProps(type) : Native(native)).With(own);
         var node = new WidgetNode
         {
-            Name = export.Name, ClassName = export.ExportType, Kind = kind, Props = props,
+            Name = export.Name, ClassName = export.ExportType, Kind = kind, Props = props, Tree = export.Outer?.GetPathName(),
             BlueprintPath = export.ExportType.EndsWith("_C", StringComparison.Ordinal) && type != null ? PackageOf(type) : null,
         };
         if (kind == "TextBlock" && text != null && IsPlaceholder(props.GetValueOrDefault("Text")))

@@ -33,12 +33,13 @@ samples() {
 }
 
 widgets() {
-  local games=("$WIDGETS/Sandfox-WindowsNoEditor/Paks|$(sample_jmap 4.27)|GAME_UE4_27" "$WIDGETS/WildOmission/Paks|$WIDGETS/WildOmission/Wild.jmap|GAME_UE5_3")
+  local games=("$WIDGETS/Sandfox-WindowsNoEditor/Paks|$(sample_jmap 4.27)|GAME_UE4_27" "$WIDGETS/WildOmission/Paks|$WIDGETS/WildOmission/Wild.jmap|GAME_UE5_3"
+    "$WIDGETS/RoadNations|$(sample_jmap 4.27)|GAME_UE4_26") # came without a .jmap: that of 4.27 for the engine's defaults
   local paks jmap game
   for entry in "${games[@]}"; do
     IFS='|' read -r paks jmap game <<< "$entry"
     echo "== widgets $game: $paks"
-    WIDGETS_PAKS=$paks WIDGETS_JMAP=$jmap WIDGETS_GAME=$game run WidgetSampleTests | sed 's/.*\[OUTPUT\] /   /' | grep -E 'drawn|missing|^     |FAILED|\[FAIL\]|Exception' || true
+    WIDGETS_PAKS=$paks WIDGETS_JMAP=$jmap WIDGETS_GAME=$game run WidgetSampleTests | sed 's/.*\[OUTPUT\] /   /' | grep -E 'drawn|missing|animations|not shown|^     |FAILED|\[FAIL\]|Exception' || true
   done
 }
 

@@ -108,10 +108,10 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 316 passed, 11 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 328 passed, 11 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 320/336, 5.6 319/336, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 702 clean, 15 with warnings, **0 failed**, no "error" in `bp-problems.txt`; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
-| **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
+| **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~15 s; The Isle runs with `game`) | member list changed, and after an upstream sync | 282 (Wild Omission), 154 (Sandfox) and 736 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 663, 2,334; C++ defaults 17,725, 11,862, 79,053 |
 
@@ -190,7 +190,10 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   2 `MainMenuWidgetBP`, 3 `DisplayMenuWidgetBP` + `GlobalNavigationBP`, 5 `NavigationMapBP`, 6 `PauseMenuWidgetBP`; Wild Omission 1 `WBP_CraftingMenu`, 2 `WBP_PlayerHUD`.
 - `samples/widgets/WBP_Title`: The Isle's title screen as saved properties plus four images (user, 2026-12-26), as the client archives are too large to share. The
   sample test can't read it.
-- `WIDGETS_ONLY=<part of a name>` limits it, `WIDGETS_HOVER=x,y` adds a picture with outlines and the hover text, `WIDGETS_HIDDEN=1` draws hidden widgets too.
+- `WIDGETS_ONLY=<part of a name>` limits it, `WIDGETS_HOVER=x,y` adds a picture with outlines and the hover text, `WIDGETS_HIDDEN=1` draws hidden widgets too, `WIDGETS_SCREEN=3840x2160` another screen, `WIDGETS_ANIMATIONS=1` adds
+  `<name>.<animation>.start.png` and `.end.png`.
+- **Road Nations** and **Lotto 6/49** (`samples/widgets/RoadNations`, `/Lotto`; user, 2026-12-29, both free on itch.io): 4.26, unencrypted, load without mappings, no jmaps. Road Nations has 3 simple widgets, Lotto none. Better as
+  Blueprint samples (28 and 14 graphs) for games without any mappings: `gdump` with `-` as mappings and `ALL=1`. itch.io's downloads can't be fetched from here (it checks for a human), so the user has to attach such files.
 
 **Finding out why a graph is wrong**
 1. `bp-problems.txt` or `bp-locals.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).

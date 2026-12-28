@@ -30,8 +30,8 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         Draw(canvas, root, new Look(White, White), canvas.TotalMatrix);
     }
 
-    /// <summary>With the hidden widgets, a fully transparent color counts as one a script or animation sets later.</summary>
-    private SKColorF Shown(SKColorF color) => layout.ShowHidden && color.Alpha <= 0 ? color.WithAlpha(1) : color;
+    /// <summary>With the hidden widgets, a fully transparent color counts as one a script or animation sets later. Not if the shown animation set it.</summary>
+    private SKColorF Shown(WidgetNode node, string property, SKColorF color) => layout.ShowHidden && color.Alpha <= 0 && !node.Animated.Contains(property) ? color.WithAlpha(1) : color;
 
     private static bool IsContent(WidgetNode node) => node.Kind is "TextBlock" or "RichTextBlock" or "Button" or "CheckBox" or "Slider" or "ProgressBar" or "EditableText" or "EditableTextBox";
 
@@ -53,7 +53,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
             if (!node.Arranged || layout.Hidden(node)) return;
             alpha *= Math.Clamp(node.Props.Number("RenderOpacity", 1), 0, 1);
             if (alpha <= 0) return;
-            drawn.Add((node, alpha * PlainAlpha(node) > 0.95f));
+            drawn.Add((node, node.Animated.Count == 0 && alpha * PlainAlpha(node) > 0.95f)); // one that's animated is what's to be seen
             foreach (var child in Ordered(node)) Collect(child, alpha);
         }
     }
@@ -80,7 +80,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
         if (opacity <= 0)
         {
             // Waits for an animation to fade it in.
-            if (!layout.ShowHidden) return;
+            if (!layout.ShowHidden || node.Animated.Contains("RenderOpacity")) return;
             opacity = 1;
             if (node != _root) look = look with { Hidden = true };
         }
@@ -108,10 +108,10 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
                 break;
             case "Border":
                 Brush(canvas, props.Struct("Background"), area, own.Tinted(props.Color("BrushColor")));
-                look = look.Tinted(Shown(props.Color("ContentColorAndOpacity")));
+                look = look.Tinted(Shown(node, "ContentColorAndOpacity", props.Color("ContentColorAndOpacity")));
                 break;
             case "UserWidget":
-                look = look.Tinted(Shown(props.Color("ColorAndOpacity"))) with { Foreground = props.SlateColor("ForegroundColor", look.Foreground) };
+                look = look.Tinted(Shown(node, "ColorAndOpacity", props.Color("ColorAndOpacity"))) with { Foreground = props.SlateColor("ForegroundColor", look.Foreground) };
                 break;
             case "Button":
             {
@@ -130,7 +130,7 @@ public sealed class WidgetPainter(WidgetResources resources, WidgetLayout layout
             case "ProgressBar": ProgressBar(canvas, props, area, look); break;
             case "Slider": Slider(canvas, props, area, look); break;
             case "TextBlock":
-                Text(canvas, node, area, look.Tinted(White), Shown(props.SlateColor("ColorAndOpacity", look.Foreground)), props);
+                Text(canvas, node, area, look.Tinted(White), Shown(node, "ColorAndOpacity", props.SlateColor("ColorAndOpacity", look.Foreground)), props);
                 break;
             case "RichTextBlock":
             {
