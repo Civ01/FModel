@@ -38,7 +38,7 @@ panel; saving anything back to assets.
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
 
-Upstream sync: 2026-12-26 to FModel `dev` `0c760dfd`, CUE4Parse `158f7469` (the version FModel `dev` uses). UEBlueprintGraphViewer
+Upstream sync: 2026-12-28 to FModel `dev` `0c760dfd` (nothing newer) and CUE4Parse `master` `49004c16`, which is 12 commits ahead of the version FModel `dev` uses (user: work on the latest). UEBlueprintGraphViewer
 has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 
 ### Our changes in upstream's files
@@ -80,6 +80,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
   The engine has had floor in every version since 4.20.
 - `FRichCurve.WeightedEvalForTwoKeys`: the arrive tangent used `Cos` for the sine term.
 - `CubicCurve2D.SolveCubic`: "nearly zero" is 1e-8 in the engine, CUE4Parse's helper has 1e-4 by default. Made some weighted curves wrong, by up to half their value.
+  Only `FRichCurve.WeightedEvalForTwoKeys` calls it; the helper itself is unchanged. `Eval` is used by our viewer, the 3D viewer's animation timeline and DBD's procedural maps, not by JSON or exports.
 - `UCurveVector` / `UCurveLinearColor` take the channel from `ArrayIndex` instead of the property's position. No effect seen so far: all 2,708 channels in Sandfox and The Isle are stored, also empty ones.
 
 | 1.74 million samples of random curves | 4.23 | 4.27 | 5.6 / 5.8 |
@@ -122,6 +123,7 @@ first export that isn't inside another one.
 ### Code
 - CUE4Parse `PackageRefIndex`: one pass over all mounted container headers, cached, rebuilt after mount/unmount. For a
   package in several containers the one providing the active file wins. `ScanForPackageRefs` ("Find References") uses it too.
+  Upstream's own scan (fast since `7f08cea3`, about 4 ms) lists such a package once per container; otherwise the results are the same (checked 2026-12-28 with every 20th package of The Isle: 178 second copies, nothing missing).
 - `FModel/Viewers/RefGraph`: `RefGraphBuilder` (breadth-first, never mutates a drawn graph; Expand rebuilds),
   `RefGraphLayout` (own layered layout; layers over 24 nodes wrap into sub-columns), `RefGraphRadialLayout`,
   `CircularReferences`, `AssetKinds`, `RefGraphScene`. `ViewModels/Viewers/AssetClassResolver` reads the classes.
@@ -514,7 +516,7 @@ Chain sizes, up to 300 random assets per name prefix (typical / largest), measur
   stand-in session whose `Add` does nothing. Everything else (textures, animations, grooms...) adds nothing and is queued as usual. FModel's own menus are unaffected.
 - **What gets lost:** a glTF mesh keeps its look, since materials and textures are inside the file. A USD mesh still points to its material files, which are only there if they're exported too;
   a USD material leaves out textures that aren't. Materials in the other formats are JSON and name their textures either way.
-- **What an upstream merge can break:** a new member in `IExportSession` is a compile error in `SelectedOnlyExporter`. A new kind of exporter that adds assets, or additions by another way than
+- **What an upstream merge can break:** a new member in `IExportSession` is a compile error in `SelectedOnlyExporter`, unless upstream gives it a default body (as `ResolveOutputPath` on 2026-12-28): pass it on there. A new kind of exporter that adds assets, or additions by another way than
   `Add`, would still compile. For meshes, materials, textures and animations `bp-tests.sh exports` notices (`ENVIRONMENT.md` §4); run it after an upstream sync.
 
 ### Measured (2026-12-26, outside FModel, all nodes of a graph)

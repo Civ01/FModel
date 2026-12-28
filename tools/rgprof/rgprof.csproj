@@ -8,7 +8,7 @@
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../FModel/Viewers/**/*.cs" LinkBase="Viewers" />
+    <Compile Include="../../FModel/Viewers/Core/**/*.cs;../../FModel/Viewers/RefGraph/**/*.cs" Exclude="../../FModel/Viewers/RefGraph/SelectedOnlyExporter.cs" LinkBase="Viewers" />
     <ProjectReference Include="../../CUE4Parse/CUE4Parse/CUE4Parse.csproj" />
     <PackageReference Include="SkiaSharp" Version="[2.88.9]" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="[2.88.9]" />

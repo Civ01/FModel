@@ -49,7 +49,7 @@ its own new, empty folder.
 - Commit messages end with the attribution lines from the session's system reminder.
 - Don't push the fork's `dev`: it triggers upstream's `qa.yml`, which needs upstream secrets and fails.
 
-### Upstream sync (last done 2026-12-26: FModel `0c760dfd`, CUE4Parse `158f7469`)
+### Upstream sync (last done 2026-12-28: FModel `0c760dfd`, CUE4Parse `master` `49004c16`)
 1. In `/home/claude/cue4parse`: `git fetch https://github.com/FabianFG/CUE4Parse <commit>` where `<commit>` is the CUE4Parse commit
    upstream FModel pins (`git ls-tree upstream/dev CUE4Parse`). Merge it into `feature/fmodel-viewers`, push to `github`, then fetch it into FModel's submodule and check it out there.
 2. In FModel: `git fetch https://github.com/4sval/FModel dev:refs/remotes/upstream/dev`, then
@@ -57,8 +57,14 @@ its own new, empty folder.
 3. The only expected conflict is the CUE4Parse pointer: `git update-index --cacheinfo 160000,<merged sha>,CUE4Parse`.
    Init new submodules (`git submodule update --init <name>`) and, if `git -C CUE4Parse submodule status` shows a `+`, update that one too; build, run all kinds of tests (§4), commit, push, check CI.
    Push CUE4Parse before FModel, or CI can't check out the submodule.
-- CUE4Parse `master` is usually ahead of the pinned commit; wait until FModel uses it. Next time expect a conflict in `AbstractVfsFileProvider.ScanForPackageRefs`
-  (upstream `7f08cea3` sped up the scan): keep ours, which asks `PackageRefIndex`.
+- CUE4Parse `master` is usually ahead of the pinned commit. On 2026-12-28 we took it before FModel did (user), so FModel had to be adapted by us:
+  - `FModProvider.TryLoadBank` and `ExtractBankSounds` are static now (`CUE4ParseViewModel`, case "bank"). `FmodProvider` still has to be touched first, its constructor reads the banks' key.
+    When FModel `dev` catches up, take its version, but check that it still reads the key.
+  - Files don't store their path any more: `GameFile.Path` is built on every call. Going through `Files` or `Files.Keys` still works, but is marked obsolete (4 places in upstream's FModel code, left alone).
+  - `IoStoreReader.PackageIdIndex` is gone; `PackageRefIndex` asks the active file for its container instead.
+  - `ExportOptions.Directories` (a folder per kind of export) isn't set by FModel yet, so everything still goes to the model folder.
+- Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: keep ours, which asks `PackageRefIndex`.
+- Proof that "Find References" is unchanged: write its result for every package to a file before and after, and compare.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
 ## 4. Building and tests
