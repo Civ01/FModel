@@ -11,7 +11,7 @@ This file lives in Civ01/FModel (`specs/`); the claude.ai project holds a copy.
 
 ## BP graph: go on after an unknown variable
 - Proposed 2026-12-28. Today a variable of a class that isn't loaded stops the graph; unknown functions already get inferred pins.
-- **What:** draw the variable with its name and an unknown type (grey pin), and carry on, with a warning. 5 of The Isle's 15 graphs with warnings stop there.
+- **What:** draw the variable with its name and an unknown type (grey pin), and carry on, with a warning. 6 of The Isle's 15 graphs with warnings stop there.
 
 ## BP graph: Shift-drag moves a node with everything wired to it
 - Proposed 2026-12-21; user: not for now, keep as a proposal.
