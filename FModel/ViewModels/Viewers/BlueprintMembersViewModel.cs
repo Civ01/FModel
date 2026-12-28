@@ -59,9 +59,12 @@ public class BlueprintMembersViewModel : TableHostViewModel
             return;
         }
 
-        _page.Show(members);
+        _page.Show(members, message != null);
         Message = message;
         Report(members.Problems);
+        // The parent's values that no Blueprint stores.
+        if (await FillCppDefaults(members) is { } problem) Report([problem]);
+        else _page.ValuesChanged?.Invoke();
     }
 
     /// <summary>Adds the inherited members, read the first time they're asked for.</summary>
@@ -218,10 +221,11 @@ public class BlueprintMembersPage(string title, Action<Exception> onError, Actio
     public bool SortDescending { get; private set; }
 
     /// <summary>Starts with the first list that has something in it.</summary>
-    public void Show(BlueprintMembers members)
+    /// <param name="hasNoGraph">Shown in place of the graph that was asked for: the title says so.</param>
+    public void Show(BlueprintMembers members, bool hasNoGraph)
     {
         _members = members;
-        Title = $"{members.Name} · Parent: {members.Parent}";
+        Title = $"{members.Name}{(hasNoGraph ? " has no graph" : "")} · Parent: {members.Parent}";
         Lists = members.Lists;
         Selected = members.Lists.FirstOrDefault(l => l.Table.Rows.Count > 0 && l.Kind != BlueprintMemberKind.Generated) ?? members.Lists[0];
         if (ShowAll) readInherited(members); // ticked while the class was being read

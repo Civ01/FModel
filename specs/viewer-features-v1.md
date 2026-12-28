@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-28. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-29. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -11,6 +11,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph: select and export | Done 2026-12-27: selection, raw, converted, full chain, selected only (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
+| BP graph: without a `.jmap` | Done 2026-12-29 (§5.12) |
 | BP graph: owner on hover, member list | Done 2026-12-27, confirmed by user 2026-12-28 (§5.4, §5.11) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
 | Struct and enum layout | Done 2026-12-25, confirmed by user 2026-12-28 (§10) |
@@ -46,7 +47,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - **FModel:** `CUE4ParseViewModel.Viewers.cs`, `TabControlViewModel.Viewers.cs`, `SearchView.Viewers.cs`, `MainWindow.SidePanel.cs` are the other halves of upstream's classes (`partial`);
   `Views/Resources/Viewers.xaml` has our icons and the view of each viewer. Still in upstream's files: the menu items (3 XAML files) with their commands, and a few calls.
 - `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
-- **CUE4Parse:** the curve fixes (§3), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
+- **CUE4Parse:** the curve fixes (§3, already in upstream's `master`), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
 
 ## 2. Shared foundation
 
@@ -75,7 +76,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - Values come from CUE4Parse's own `Eval`, no second implementation.
 - Code: `FModel/Viewers/Curves` (`CurveAsset`, `CurveScene`). Hook: `CUE4ParseViewModel.CheckExport`.
 
-**CUE4Parse fixes** (8 lines, offered upstream by the user on 2026-12-28, not decided yet). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
+**CUE4Parse fixes** (8 lines; upstream has exactly the same since 2026-12-28, `9963e389` (#517), so they stop being ours with the next sync). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
 - `FRealCurve.CycleTime` truncated instead of floor. Broke Cycle/CycleWithOffset/Oscillate next to the key range and threw `OverflowException` when the first and last key share a time.
   The engine has had floor in every version since 4.20.
 - `FRichCurve.WeightedEvalForTwoKeys`: the arrive tangent used `Cos` for the sine term.
@@ -148,7 +149,7 @@ first export that isn't inside another one.
 - "Show Blueprint Graph" in the explorer (enabled only for Blueprint classes, the type the explorer already resolved), tab
   header and Search menus (enabled for any UE package; a non-Blueprint gets a message).
 - Needs Settings → Serialize Script Bytecode (the error banner has a button that turns it on) and a **`.jmap`** as FModel's
-  mappings file. No extra setting. No jmap → an error, never a guess (§8).
+  mappings file. No extra setting. Other mappings (`.usmap`, or the ones FModel downloads) work too, with less detail: §5.12.
 - Two parsers read the jmap: CUE4Parse's for property layouts, the decompiler's `JmapData` for functions and interfaces
   (~2–3 s once, cached per file).
 
@@ -190,6 +191,9 @@ first export that isn't inside another one.
     Protected, Deprecated. Hidden: ZeroConstructor, IsPlainOldData, NoDestructor, …
 - **Hover text** (toolbar, 8 to 32): text size of the hover card, for all graphs until FModel closes; not saved. Mouse wheel over it changes it by 1. A card that wouldn't fit the viewer gets a smaller text, not below the normal 11.
 - **Verbose flags** toggle: every flag by engine name plus the hex value, also on pins. Off for each new viewer, not saved.
+- **Struct members** (the small node between a struct and one of its values, Break in the editor): the input is called like the struct, as in the editor. It said "(unnamed)" until 2026-12-29.
+- **Types** of C++ functions and variables name their struct, enum or class ("HitResult (Structure)"), and Vector, Rotator and Transform have the editor's colors. Outputs have the type the compiler gave them, where the function
+  only declares a general one: the class picked for Get Component by Class, a table's row, the element of an array. Until 2026-12-29 the decompiler left out struct and enum names from the jmap.
 - Editor metadata (Latent, Development Only, Call In Editor) isn't in cooked games, so it can't be shown.
 
 ### 5.5 Selecting and moving nodes
@@ -235,12 +239,12 @@ first export that isn't inside another one.
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
-- Skipped in The Isle: 28 casts whose class isn't loaded, 14 legacy Input Actions, 3 Switch on Enum.
+- Skipped in The Isle: 28 casts whose class isn't loaded, 14 legacy Input Actions.
 
 ### 5.8 Results (2026-12-28)
 - Editor samples v12: 320 of 336 nodes match in 4.27, 319 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle with the jmap of 2026-12-28: 717 graphs, 702 clean, 15 with warnings, 0 failed, all complete and rendered. 31,394 nodes and 34,005 links exported (28,876 and 31,064 while unknown variables still
-  stopped 5 different graphs).
+- The Isle with the jmap of 2026-12-28: 717 graphs, 702 clean, 15 with warnings, 0 failed, all complete and rendered. 31,397 nodes and 34,018 links exported.
+- Without a jmap: §5.12.
 
 ### 5.9 Known decompiler gaps
 10 different graphs in The Isle still have warnings (30 before the v7 samples). All of them are complete:
@@ -266,12 +270,14 @@ first export that isn't inside another one.
 
 ### 5.11 Member list
 What the Blueprint itself adds and changes, in the table viewer's popup (§9: same cells, copy, details, Go To). The list button in the graph's toolbar opens it over the graph, also when
-the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Blueprint without any graph shows the list over its JSON instead** (263 of 282 in Wild Omission, 418 of 736 in The Isle).
+the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Blueprint without any graph shows the list over its JSON instead**, with "has no graph" in its title and a line in the log (263 of 282 in Wild Omission, 418 of 736 in The Isle).
 
 - **Own Properties:** name, type, default, flags (short list, §5.4). In widget Blueprints that includes the widgets marked "Is Variable"; the whole tree is in the preview (§11).
 - **Own Components:** as a tree, with class, what they're attached to, and the values changed on them.
 - **Changed Inherited:** values that differ from the parent's, with the class that declares each one; for the parent's components what's changed inside. Many Blueprints have only these.
-  Compared with the direct parent, whose own value isn't shown.
+  - **Parent's Value** (user, 2026-12-29): from the nearest parent Blueprint that stores one, else the C++ default (only with a jmap, else "(C++ default)"). For a component: what the parents have for the members changed
+    here; those only C++ sets aren't listed.
+  - Known for 21,689 of 23,033 values in The Isle, and different from the own one in all but 33 (references that show as None on both sides). The rest are components whose changed members only C++ sets.
 - **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some.
 - **Show all** (off by default, not saved) adds what's inherited to the first two lists, fainter and after the own ones, with a *Declared In* column. The lists are then called All Properties / All Components.
   - Components made by C++ are named as in the editor: "HealthComponent (SCHealth)", variable and object. *Changed Values* is only what this Blueprint changes.
@@ -295,6 +301,31 @@ How it's told apart, checked in three games (1,172 Blueprints, `ENVIRONMENT.md` 
 
 Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The jmap is gone through once per session (0.1-0.3 s for 120 MB), in the background: the list shows first, the values follow. Only where each default object is stays in memory (1 MB). The rows only point at the parsed class. One unreadable object costs its own row and is logged.
 Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF), `BlueprintMembersViewModel`.
+
+### 5.12 Without a .jmap
+Any other mappings do: a `.usmap`, or the ones FModel downloads. They have the members of C++ classes and structs with their types, and enums, but **no functions, no flags, and no classes for objects in C++ variables**.
+The toolbar then says "no .jmap", with a tooltip on what that costs.
+
+| The Isle, 717 graphs | with jmap | with the user's usmap |
+|---|---|---|
+| Come through to the end | 717 | 717 (551 before) |
+| Nodes, macros | 31,376 | 31,374, all macros the same |
+| Different graphs with exactly the same nodes | | 527 of 598; the rest mostly differ in a missing class name in a title |
+
+Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usmap has: 271 of 283 and 30 of 30 graphs the same. Editor samples: 313, 314 and 258 nodes match (with jmap 320, 319, 263).
+
+- **Inputs of C++ functions** are "Param 1", "Param 2", with the type of what's connected. UE5 gives some names away: a float that's converted goes through `CallFunc_Delay_Duration_ImplicitCast`. Outputs always have their names.
+- **Pure or impure**, in this order:
+  1. The bytecode. Nobody reads the output: impure, as the compiler leaves out unused pure nodes. Written in several places, or the call is another one's argument: pure, as the compiler repeats those.
+  2. The engine's most used classes: a list of exceptions made from the jmaps' flags of 4.27, 5.3, 5.6 and 5.8 (`Engine/KnownFunctions.cs` in UEBlueprintGraphViewer).
+  3. The name: pure unless it starts with something to do ("Set", "Spawn", "Create", …). **The hover card then says "going by its name".**
+  - Right for 99% of 9,696 calls in three games. Wrong mostly for getters the game made callable, like `IsDevOrAdmin`.
+- **Macros and nodes made of several calls** need the parameter names of 19 engine functions; those are in the same file and were checked against the jmaps of all four versions.
+- **Struct constants** whose members can't be told apart (some are transient, which only a jmap says) show their values without names: 9 graphs in The Isle. They're left out when copying.
+- **Full paths of C++ types** (needed for copying) come from the game's own list of script objects in `global.utoc`. Games with `.pak` files only don't have one: there only the basic types (Vector, …) have a path.
+- **Copying to the editor** works, but wires to "Param 1" have to be connected again; the message says so.
+- The widget preview still needs a jmap: the default values it's made of are only there.
+- Code: `JmapData` has a second constructor for other mappings (`HasFunctions` is false then), chosen by `BlueprintDecompiler.GetClassData`.
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
@@ -330,6 +361,8 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
+- 2026-12-29: BP graph also without a jmap (user). Pure or impure may come from the function's name then, as long as the hover card says so.
+- 2026-12-29: "Native" and "Static" on the hover card stay as they are; "Open Copy From" for assets in several archives goes to the backburner (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -346,15 +379,9 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
+- **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
-- **BP graph without a jmap.** Take property layouts from a usmap and infer native calls' pins from the bytecode ("Param 1").
-  - Backburner (user, 2026-12-28). Tried with an empty jmap on The Isle after the unknown-variable change: 551 of 717 graphs come through to the end (14% before). All 166 others stop at a struct constant, whose
-    member names a usmap has.
-  - **Types do show without names:** constants, the Blueprint's own variables and all outputs have theirs; C++ variables have name and type in the usmap. Only inputs of C++ functions are "Param 1", "Param 2", with the type of what's connected.
-  - **Lost:** input names, function flags, pure or not for some calls, and most macros (For Each Loop, Flip Flop, `++`), which are recognized by parameter names. In the clipboard text such calls wouldn't paste with their inputs connected.
-  - **Size:** about 100-150 lines: struct members and C++ variables from the usmap, the check that asks for a jmap, a note in the banner. Getting the macros back would be extra.
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
-- **Member list: the parent's value** beside a changed one (C++ ones are at hand with a jmap, see `CppDefaults`).
 - **One jmap parse** shared by CUE4Parse and the decompiler.
 - **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - **Widget preview**: materials beyond their main texture and color, animations' first frame, more screen sizes, list entries (the entry class drawn a few times).
@@ -412,7 +439,7 @@ viewer's popup (§9) by itself: same cells, copy, menu, back arrow. × or Esc cl
 
 ## 11. Widget Blueprint preview
 "Show Widget Preview" (explorer, search, tab menu) shows a widget Blueprint under its JSON the way the game first lays it out, on a 1920 × 1080 screen. In the
-explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings file, like the BP graph.
+explorer only enabled for widget Blueprints. Needs a `.jmap` as the mappings file.
 
 ### What it does
 - **Properties:** cooked widgets store only what differs from the engine's defaults, and those are in the jmap (`UMG.Default__Button` …). Order: engine default,

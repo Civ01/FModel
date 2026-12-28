@@ -44,6 +44,7 @@ public partial class CUE4ParseViewModel
         // If this fails, the graph viewer says what's wrong.
         var withoutGraph = BlueprintDecompiler.Isolated(() => BlueprintMembers.ClassOf(Provider.LoadPackage(entry)) is { } type && !BlueprintMembers.HasGraphs(type) ? type : null,
             BlueprintDecompiler.DefaultTimeout, out _, out _);
+        if (withoutGraph != null) FLogger.Append(ELog.Information, () => FLogger.Text($"{entry.NameWithoutExtension} has no graph (no events, no functions): showing its members instead", Constants.WHITE, true));
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(withoutGraph == null ? new BlueprintGraphViewerViewModel(entry)
             : new BlueprintMembersViewModel(entry, withoutGraph, "This Blueprint has no graph: here is what it adds and changes.")));
     }

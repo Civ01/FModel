@@ -164,6 +164,7 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         var game = Enum.Parse<EGame>(Environment.GetEnvironmentVariable("BPGRAPH_GAME") ?? "GAME_UE5_6");
         var provider = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly, new VersionContainer(game))
             { MappingsContainer = new JmapTypeMappingsProvider(Environment.GetEnvironmentVariable("BPGRAPH_JMAP")) };
+        var parents = (Known: 0, Same: 0, Cpp: 0, Examples: new List<string>());
         provider.Initialize();
         if (Environment.GetEnvironmentVariable("BPGRAPH_AES") is { Length: > 0 } aes) provider.SubmitKey(new FGuid(), new FAesKey(aes));
         else provider.Mount();
@@ -186,6 +187,16 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
             var time = Stopwatch.StartNew();
             var members = BlueprintMembers.Read(type, game, provider.MappingsForGame, path => provider.TryGetGameFile(path, out _));
             times.Add((time.Elapsed.TotalMilliseconds, file.NameWithoutExtension));
+            if (members.NeedsCppDefaults) members.FillCppDefaults(CppDefaults.Load(Environment.GetEnvironmentVariable("BPGRAPH_JMAP")));
+            // The parent has to have something else, or the value wouldn't be stored.
+            foreach (var row in members.Lists[2].Table.Rows)
+            {
+                if (row[1].Text == "(C++ default)") { parents.Cpp++; continue; }
+                parents.Known++;
+                if (row[0].Text != row[1].Text) continue;
+                parents.Same++;
+                parents.Examples.Add($"{file.NameWithoutExtension}.{row.Name} = {(row[0].Text.Length > 60 ? row[0].Text[..60] + "…" : row[0].Text)}");
+            }
             time.Restart();
             var (all, inheritedProblems) = members.ReadInherited();
             allTimes.Add(time.Elapsed.TotalMilliseconds);
@@ -214,6 +225,7 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         output.WriteLine($"members: {classes} Blueprints, {withoutGraph} without graph; {string.Join(", ", counts.OrderBy(c => c.Key).Select(c => $"{c.Value:N0} {c.Key.ToString().ToLowerInvariant()}"))}; " +
                          $"{problems.Count} problems, {unreadable} unreadable cells; {times[times.Count / 2].Milliseconds:0.0} ms each, slowest {times[^1].Milliseconds:0} ms ({times[^1].Name})");
         output.WriteLine($"members: C++ defaults from the .jmap {filled.Values:N0}, not in it {filled.Left:N0}; {wrongRoots.Count} without exactly one root{(wrongRoots.Count > 0 ? ": " + string.Join(", ", wrongRoots.Take(12)) : "")}");
+        output.WriteLine($"members: parent's value known for {parents.Known:N0}, C++ default without a value {parents.Cpp:N0}, same as the own one {parents.Same}{(parents.Same > 0 ? ": " + string.Join(", ", parents.Examples.Take(12)) : "")}");
         foreach (var problem in problems.Take(10)) output.WriteLine($"  {problem}");
         Assert.Equal((0, 0, 0, 0), (problems.Count, unreadable, componentsWithoutVariable, structsWithoutDefault));
     }

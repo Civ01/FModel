@@ -5,7 +5,7 @@
 #   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of two games
 #   tools/dev-env/bp-tests.sh exports            # "Selected Only" against FModel's normal export, all mesh formats
 #   tools/dev-env/bp-tests.sh members            # member lists of all Blueprints of the same two games
-#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # ISLE_JMAP=….usmap: the graphs without a .jmap
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
@@ -61,9 +61,11 @@ run_members() {
 game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~2 min)"
-  BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run TableSampleTests |
-    sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^layouts:|^  [A-Z]|\[FAIL\]|Exception'
-  BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run_members
+  if [[ $ISLE_JMAP == *.jmap ]]; then # with a .usmap: only the graphs
+    BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run TableSampleTests |
+      sed 's/.*\[OUTPUT\] //' | grep -E '^tables:|^layouts:|^  [A-Z]|\[FAIL\]|Exception'
+    BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run_members
+  fi
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
     sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|locals:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }

@@ -84,7 +84,13 @@ public static class BlueprintGraphColors
         _ => DefaultPin,
     };
 
-    public static SKColor PinColor(GraphPinType type) => PinColor(type.PinCategory);
+    public static SKColor PinColor(GraphPinType type) => type.PinCategory != PinType.Struct ? PinColor(type.PinCategory) : type.PinSubCategoryObject switch
+    {
+        "/Script/CoreUObject.Vector" or "/Script/CoreUObject.Vector3f" => VectorPin,
+        "/Script/CoreUObject.Rotator" => RotatorPin,
+        "/Script/CoreUObject.Transform" => TransformPin,
+        _ => StructPin,
+    };
 
     /// <summary>
     /// Title color of a node, following the <c>GetNodeTitleColor</c> override of the matching <c>UK2Node_*</c> class.

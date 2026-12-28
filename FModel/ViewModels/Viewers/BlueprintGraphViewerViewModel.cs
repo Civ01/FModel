@@ -114,6 +114,14 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         private set => SetProperty(ref _canEnableScriptData, value);
     }
 
+    private bool _isWithoutJmap;
+    /// <summary>Other mappings are used, which know no functions: the toolbar says what that costs.</summary>
+    public bool IsWithoutJmap
+    {
+        get => _isWithoutJmap;
+        private set => SetProperty(ref _isWithoutJmap, value);
+    }
+
     private string _problemsMessage;
     /// <summary>Decompiler warnings for the current page, summarized; null hides the banner.</summary>
     public string ProblemsMessage
@@ -290,7 +298,8 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
 
             Clipboard.SetText(result.Text);
             var skipped = result.Skipped.Count == 0 ? "" : $", {result.Skipped.Count} skipped (no editor format yet)";
-            CopyMessage = $"Copied {result.NodeCount} node{(result.NodeCount == 1 ? "" : "s")} for {game}{skipped}. Paste into a Blueprint graph in the editor.";
+            CopyMessage = $"Copied {result.NodeCount} node{(result.NodeCount == 1 ? "" : "s")} for {game}{skipped}. Paste into a Blueprint graph in the editor." +
+                          (_jmap.HasFunctions ? "" : " Without a .jmap, wires to inputs called \"Param 1\" and so on have to be connected again.");
             Log.Information("Blueprint graph: copied {What} of {Package}.{Page}: {Nodes} nodes, {Links} links, format {Game}; skipped: {Skipped}",
                 what, _entry.Path, _selectedPage.Name, result.NodeCount, result.LinkCount, game, string.Join(", ", result.Skipped));
             FLogger.Append(ELog.Information, () => FLogger.Text(CopyMessage, Constants.WHITE, true));
@@ -348,8 +357,8 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             if (!provider.ReadScriptData)
                 throw new ScriptDataDisabledException();
 
-            var jmap = BlueprintDecompiler.GetJmap(mappingPath, out var jmapTime);
-            if (jmapTime > TimeSpan.Zero) Log.Information("Blueprint graph: loaded jmap {Path} in {Elapsed} ms", mappingPath, (long) jmapTime.TotalMilliseconds);
+            var jmap = BlueprintDecompiler.GetClassData(mappingPath, provider.MappingsForGame, provider.GlobalData, out var jmapTime);
+            if (jmapTime > TimeSpan.Zero) Log.Information("Blueprint graph: loaded C++ classes from {Path} in {Elapsed} ms", mappingPath ?? "the loaded mappings", (long) jmapTime.TotalMilliseconds);
 
             var package = BlueprintDecompiler.Isolated(() => provider.LoadPackage(entry), BlueprintDecompiler.DefaultTimeout, out var error, out var exception);
             if (package == null)
@@ -375,6 +384,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             }
 
             (_jmap, _document) = task.Result;
+            IsWithoutJmap = !_jmap.HasFunctions;
             _scene.Document = _document;
             Pages = _document.Pages;
             SelectedPage = _document.Pages[0];

@@ -31,8 +31,9 @@ public static class BlueprintGraphTooltips
         if (property != null) lines.Add(new TooltipLine($"Type: {VariableType(node, property)}"));
         AddOwner(lines, node, document);
 
-        if (node.Pure) lines.Add(new TooltipLine("Pure (no execution pins)"));
-        else if (node.ExecPin != null || node.ExecOutPin != null) lines.Add(new TooltipLine("Impure"));
+        var assumed = node.IsPurityAssumed ? ", going by its name (no .jmap)" : "";
+        if (node.Pure) lines.Add(new TooltipLine($"Pure (no execution pins){assumed}"));
+        else if (node.ExecPin != null || node.ExecOutPin != null) lines.Add(new TooltipLine($"Impure{assumed}"));
 
         if (node.FunctionFlags is { } functionFlags) AddFlags(lines, functionFlags, verboseFlags);
         else if (property != null) AddFlags(lines, property.Flags, verboseFlags);
@@ -173,9 +174,8 @@ public static class BlueprintGraphTooltips
     public static IReadOnlyList<TooltipLine> ForPin(GraphPin pin, bool verboseFlags = false, BlueprintDocument document = null)
     {
         var lines = new List<TooltipLine>();
-        var name = !string.IsNullOrEmpty(pin.PinFriendlyName) ? pin.PinFriendlyName : pin.PinName;
-        if (string.IsNullOrWhiteSpace(name)) name = pin.PinType.PinCategory == PinType.exec ? "Exec" : "(unnamed)";
-        lines.Add(new TooltipLine(name, TooltipLineKind.Title, BlueprintGraphColors.PinColor(pin.PinType)));
+        lines.Add(new TooltipLine(PinName(pin) is { Length: > 0 } name ? name : pin.PinType.PinCategory == PinType.exec ? "Exec" : "(unnamed)",
+            TooltipLineKind.Title, BlueprintGraphColors.PinColor(pin.PinType)));
 
         lines.Add(new TooltipLine($"{(pin.IsInput ? "Input" : "Output")}  ·  {TypeName(pin.PinType)}"));
         // The variable's own pin takes up most of its node.
@@ -201,7 +201,7 @@ public static class BlueprintGraphTooltips
             lines.Add(new TooltipLine(pin.IsInput ? "Connected from:" : "Connected to:", TooltipLineKind.Dim));
             foreach (var link in links.Take(MaxConnections))
             {
-                var linkName = !string.IsNullOrEmpty(link.PinFriendlyName) ? link.PinFriendlyName : link.PinName;
+                var linkName = PinName(link);
                 var nodeName = link.ParentNode is { } n ? (string.IsNullOrWhiteSpace(n.Name) ? BlueprintGraphColors.ClassName(n) : n.Name) : "?";
                 lines.Add(new TooltipLine(string.IsNullOrWhiteSpace(linkName) ? $"  {nodeName}" : $"  {nodeName}  ·  {linkName}"));
             }
@@ -210,6 +210,20 @@ public static class BlueprintGraphTooltips
 
         if (verboseFlags && pin.Property != null) AddFlags(lines, pin.Property.Flags, true);
         return lines;
+    }
+
+    /// <summary>What the editor calls the pin. Some are drawn without a name here: the struct a member is read from (Break's pin has the struct's name), and Get on an array.</summary>
+    private static string PinName(GraphPin pin)
+    {
+        var name = !string.IsNullOrEmpty(pin.PinFriendlyName) ? pin.PinFriendlyName : pin.PinName;
+        if (!string.IsNullOrWhiteSpace(name)) return name;
+        return pin.ParentNode switch
+        {
+            K2Node_GetArrayItem get => pin == get.ArrayPin ? "Array" : pin == get.IndexPin ? "Index" : "Element",
+            K2Node_VariableGet or K2Node_VariableSet when pin.PinType.PinCategory == PinType.Struct =>
+                ShortName(pin.PinType.PinSubCategoryObject) is { Length: > 0 } type ? type : ShortName(VariableOf(pin.ParentNode).Owner),
+            _ => "",
+        };
     }
 
     /// <summary>
@@ -255,7 +269,7 @@ public static class BlueprintGraphTooltips
             PinType.Class => Named("Class Reference"),
             PinType.SoftClass => Named("Soft Class Reference"),
             PinType.Delegate => "Delegate",
-            PinType.Struct => obj.Length > 0 ? $"{obj} (Structure)" : "Structure",
+            PinType.Struct => obj is "Vector" or "Rotator" or "Transform" ? obj : obj.Length > 0 ? $"{obj} (Structure)" : "Structure",
             PinType.Wildcard => "Wildcard",
             _ => "Unknown type",
         };

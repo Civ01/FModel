@@ -4,7 +4,10 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.IO;
+using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.Objects.UObject;
 using UEBlueprintGraphViewer;
 using UEBlueprintGraphViewer.Assets;
@@ -127,6 +130,7 @@ public static class BlueprintDecompiler
     private static readonly object Gate = new();
     private static bool _macrosLoaded;
     private static (string Path, DateTime Stamp, JmapData Data) _jmap;
+    private static (TypeMappings Mappings, IoGlobalData ScriptObjects, JmapData Data) _classData;
 
     /// <summary>True for a mappings file the decompiler can use (.jmap or .jmap.gz).</summary>
     public static bool IsJmapPath(string path) =>
@@ -157,6 +161,50 @@ public static class BlueprintDecompiler
 
         lock (Gate) _jmap = (path, stamp, data);
         return data;
+    }
+
+    /// <summary>
+    /// What's known about C++ classes: the .jmap if the mappings file is one, else what the loaded mappings have (members, but no functions).
+    /// </summary>
+    /// <param name="scriptObjects">The game's list of C++ objects, for their full paths; null if it has none (.pak only).</param>
+    public static JmapData GetClassData(string mappingPath, TypeMappings mappings, IoGlobalData scriptObjects, out TimeSpan loadTime)
+    {
+        if (IsJmapPath(mappingPath)) return GetJmap(mappingPath, out loadTime);
+
+        loadTime = TimeSpan.Zero;
+        lock (Gate)
+            if (_classData.Data != null && ReferenceEquals(_classData.Mappings, mappings) && ReferenceEquals(_classData.ScriptObjects, scriptObjects)) return _classData.Data;
+
+        var timer = Stopwatch.StartNew();
+        var data = Isolated(() => new JmapData(mappings, ScriptPaths(scriptObjects).GetValueOrDefault), DefaultTimeout, out var error, out var exception);
+        if (data == null) throw new BlueprintGraphException($"Couldn't use the mappings ({error})", exception);
+        loadTime = timer.Elapsed;
+        lock (Gate) _classData = (mappings, scriptObjects, data);
+        return data;
+    }
+
+    /// <summary>"Actor" → "/Script/Engine.Actor", for the names that only one module has.</summary>
+    private static Dictionary<string, string> ScriptPaths(IoGlobalData scriptObjects)
+    {
+        var paths = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // Every game has these, and pin colors depend on them.
+        foreach (var name in (string[]) ["Vector", "Vector2D", "Vector4", "Rotator", "Quat", "Transform", "LinearColor", "Color", "Guid", "DateTime", "Timespan"]) paths[name] = $"/Script/CoreUObject.{name}";
+        if (scriptObjects == null) return paths;
+
+        var entries = scriptObjects.ScriptObjectEntriesMap;
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries.Values)
+        {
+            // Objects right in a module: classes, structs and enums. Functions are in their class.
+            if (!entries.TryGetValue(entry.OuterIndex, out var module) || !module.OuterIndex.IsNull) continue;
+            var name = NameOf(entry);
+            found[name] = found.ContainsKey(name) ? null : $"{NameOf(module)}.{name}";
+        }
+        foreach (var (name, path) in found)
+            if (path != null) paths[name] = path;
+        return paths;
+
+        string NameOf(FScriptObjectEntry entry) => new FName(entry.ObjectName, scriptObjects.GlobalNameMap).Text;
     }
 
     /// <summary>Opens <paramref name="package"/> as a Blueprint. Throws <see cref="BlueprintGraphException"/> if it isn't one or fails.</summary>

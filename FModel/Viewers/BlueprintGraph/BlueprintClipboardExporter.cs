@@ -481,7 +481,8 @@ public static class BlueprintClipboardExporter
                 fields.ContainsKey("P") ? $"{F("P")},{F("Y")},{F("R")}" : $"{F("Pitch")},{F("Yaw")},{F("Roll")}",
             "LinearColor" when fields.ContainsKey("R") => $"(R={F("R")},G={F("G")},B={F("B")},A={F("A")})",
             "Key" when fields.TryGetValue("KeyName", out var key) => key,
-            _ => value,
+            // Members without names (no .jmap) can't be told apart.
+            _ => fields.Count == 0 && value.Length > 2 && value[0] == '(' ? "" : value,
         };
     }
 

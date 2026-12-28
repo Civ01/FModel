@@ -6,12 +6,15 @@ using System.Linq;
 using System.Threading;
 using CUE4Parse.Encryption.Aes;
 using CUE4Parse.FileProvider;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.MappingsProvider.Jmap;
+using CUE4Parse.MappingsProvider.Usmap;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
 using SkiaSharp;
+using UEBlueprintGraphViewer.Engine;
 using UEBlueprintGraphViewer.Nodes;
 using Xunit;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
@@ -642,6 +645,64 @@ public class BlueprintDecompilerIsolationTests
         Assert.Throws<BlueprintGraphException>(() => BlueprintDecompiler.GetJmap("/nope/missing.jmap", out _));
         Assert.True(BlueprintDecompiler.IsJmapPath("a/b/Game.JMAP.gz"));
     }
+
+    [Fact]
+    public void OtherMappings_GiveMembersAndEnums()
+    {
+        var mappings = new TypeMappings();
+        mappings.Types["Actor"] = new Struct(mappings, "Actor", null, new Dictionary<int, PropertyInfo> { [0] = new(0, "Tags", new PropertyType("ArrayProperty", innerType: new PropertyType("NameProperty"))) }, 1);
+        mappings.Types["Pawn"] = new Struct(mappings, "Pawn", "Actor", new Dictionary<int, PropertyInfo>
+        {
+            [2] = new(2, "Role", new PropertyType("ByteProperty", enumName: "ENetRole")),
+            [1] = new(1, "Slots", new PropertyType("IntProperty"), 2), [0] = new(0, "Slots", new PropertyType("IntProperty"), 2), // a fixed array
+            [3] = new(3, "Speed", new PropertyType("StructProperty", "Vector")),
+        }, 4);
+        mappings.Enums["ENetRole"] = new Dictionary<long, string> { [3] = "ROLE_Authority" };
+
+        var data = BlueprintDecompiler.GetClassData("C:/x/Game.usmap", mappings, null, out _);
+        Assert.False(data.HasFunctions);
+        Assert.Same(data, BlueprintDecompiler.GetClassData(null, mappings, null, out _));
+        var pawn = data.GetObjectData("/Script/Engine.Pawn");
+        Assert.Equal(["Slots : Integer", "Role : ENetRole (Enum, Byte)", "Speed : Vector", "Tags : Array of Name"], pawn.GetAllProperties().Select(p => $"{p.Name} : {BlueprintGraphTooltips.TypeName(p.PinType)}"));
+        Assert.Equal(BlueprintGraphColors.VectorPin, BlueprintGraphColors.PinColor(pawn.Properties["Speed"].PinType)); // also without the game's list of paths
+        Assert.Equal(3, data.TryFindEnum("/Script/Engine.ENetRole").Elements["ROLE_Authority"]);
+        Assert.Null(data.GetObjectData("/Script/Engine.Gun"));
+
+        Assert.False(BlueprintDecompiler.GetClassData(null, null, null, out _).HasFunctions); // no mappings at all
+    }
+
+    [Theory]
+    [InlineData("KismetMathLibrary", "FClamp", true, true, true)]
+    [InlineData("KismetArrayLibrary", "Array_Add", true, false, true)]
+    [InlineData("KismetArrayLibrary", "Array_Get", true, true, true)]
+    [InlineData("GameplayStatics", "GetAllActorsOfClass", true, false, true)] // named like a pure one
+    [InlineData("AITask_MoveTo", "AIMoveTo", true, false, false)]
+    [InlineData("GameHero", "GetHealth", false, true, false)]
+    [InlineData("GameHero", "bIsDead", false, true, false)]
+    [InlineData("GameHero", "K2_SpawnGun", false, false, false)]
+    [InlineData("GameHero", "GetOrCreateGun", false, false, false)]
+    [InlineData("ABP_Hero_C", "TryGetPawnOwner", false, true, false)] // AnimInstance's
+    public void Purity_WithoutFlags(string library, string function, bool isStatic, bool pure, bool certain)
+    {
+        Assert.Equal(pure, KnownFunctions.IsPure(library, function, isStatic, out var isCertain));
+        Assert.Equal(certain, isCertain);
+    }
+
+    [Fact]
+    public void Tooltip_NamesTheStructAMemberIsReadFrom()
+    {
+        var type = new GraphPinType { PinCategory = PinType.Struct, PinSubCategoryObject = "/Script/Paper2D.SpriteFrame" };
+        var target = new GraphPin("", EEdGraphPinDirection.EGPD_Input, type);
+        var get = new K2Node_VariableGet(new PropertyData("Flipbook", "/Script/Paper2D.SpriteFrame", "ObjectProperty", 0, "", "None", "None", "None", "", ""), "Flipbook", target, null);
+        Assert.Equal(["SpriteFrame", "Input  ·  SpriteFrame (Structure)"], BlueprintGraphTooltips.ForPin(get.TargetPin).Take(2).Select(l => l.Text));
+    }
+
+    [Fact]
+    public void Tooltip_SaysWhenPurityIsAssumed()
+    {
+        var call = new K2Node_CallFunction("GetHealth", "/Script/Game.Hero", [], null, true) { IsPurityAssumed = true };
+        Assert.Contains("Pure (no execution pins), going by its name (no .jmap)", BlueprintGraphTooltips.ForNode(call).Select(l => l.Text));
+    }
 }
 
 /// <summary>
@@ -666,13 +727,14 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var limit = int.TryParse(Environment.GetEnvironmentVariable("BPGRAPH_LIMIT"), out var l) ? l : int.MaxValue;
 
         var provider = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly, new VersionContainer(game));
-        provider.MappingsContainer = new JmapTypeMappingsProvider(jmapPath);
+        provider.MappingsContainer = BlueprintDecompiler.IsJmapPath(jmapPath) ? new JmapTypeMappingsProvider(jmapPath) : new FileUsmapTypeMappingsProvider(jmapPath);
         provider.Initialize();
         if (!string.IsNullOrEmpty(aes)) provider.SubmitKey(new FGuid(), new FAesKey(aes));
         provider.Mount();
+        provider.PostMount();
         provider.ReadScriptData = true;
 
-        var jmap = BlueprintDecompiler.GetJmap(jmapPath, out var jmapTime);
+        var jmap = BlueprintDecompiler.GetClassData(jmapPath, provider.MappingsForGame, provider.GlobalData, out var jmapTime);
         output.WriteLine($"jmap {jmapTime.TotalMilliseconds:0} ms");
 
         var candidates = provider.Files.Values

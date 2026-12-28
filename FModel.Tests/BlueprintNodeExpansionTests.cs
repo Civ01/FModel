@@ -1,3 +1,4 @@
+using CUE4Parse.UE4.Objects.UObject;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -118,9 +119,11 @@ public class BlueprintNodeExpansionTests
     [InlineData(false, true, true)]   // read by an ordinary input: someone placed it (editor sample 20)
     [InlineData(true, true, false)]   // by reference and set right before: the compiler's
     [InlineData(true, false, true)]   // by reference, but set earlier
-    public void PlacedLocalVariable_Stays(bool byRef, bool justBefore, bool stays)
+    [InlineData(false, true, false, false)] // what the function takes by reference isn't known
+    public void PlacedLocalVariable_Stays(bool byRef, bool justBefore, bool stays, bool isKnownFunction = true)
     {
         var (first, print, temp) = (Print(), Print(), Temp("Temp_int_Loop_Counter_Variable_3", PinType.String));
+        if (isKnownFunction) print.FunctionFlags = EFunctionFlags.FUNC_Native;
         print.Input[1].PinType.IsReference = byRef;
         var end = Assign(Event("Start").ExecOutPin, temp, "Value");
         if (!justBefore)

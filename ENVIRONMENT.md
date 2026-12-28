@@ -65,7 +65,7 @@ its own new, empty folder.
   - `GameFile.Path` is built on every call, `IoStoreReader.PackageIdIndex` is gone, `ExportOptions.Directories` (a folder per kind of export) is new.
 - Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: take upstream's; ours only gets the ID from the entry instead of loading the package. It has to list an asset once per archive (user).
 - Proof that "Find References" is unchanged: write its result for every package to a file before and after, and compare.
-- The curve fixes were offered upstream by the user on 2026-12-28 (from another account; the branch `curve-fixes` is deleted). If they're merged, take upstream's version at the next sync.
+- The curve fixes are in upstream's `master` since 2026-12-28 (`9963e389`, #517), line for line the same as ours: at the next sync they're no longer a difference.
 - `master` of our CUE4Parse fork is upstream's, only ever fast-forwarded.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
@@ -129,9 +129,9 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 54 | pin/node colors, hover text, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 67 | pin/node colors, hover text, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
-| `BlueprintNodeExpansionTests` | 20 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
+| `BlueprintNodeExpansionTests` | 21 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 29 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
@@ -173,11 +173,14 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   text, and checks that text (balanced blocks, unique names, every link on both pins).
 - Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 28 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 4, For Each Loop 109, with Break 7, For Loop 17, Is Valid 384,
-  While Loop 7; skipped 28 casts, 14 Input Actions, 3 Switch on Enum.
+  While Loop 7; skipped 28 casts, 14 Input Actions.
 - `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 15 graphs with warnings are 10 different ones.
 - `TestResults/bp-locals.txt` lists the graphs with Local variable or Assign nodes, with their event, values and readers. They're no problem by themselves, but **an engine macro or node we don't know yet would only
   show up there**: 2 graphs now, both a macro of the game. If the number grows, look.
   `BPGRAPH_LIMIT=N` caps the package count.
+- **Without a jmap:** `ISLE_JMAP=/home/claude/jmapz/usmap/TheIsle.usmap tools/dev-env/bp-tests.sh game` (the user's usmap, 2026-12-29; not in the repo). 708 clean, 9 with warnings, 0 failed, same macros.
+- **Comparing two versions of the decompiler:** `/home/claude/work/gdump` (not in the repo) writes every graph with nodes, pins, types and wires to a text file; `run.sh isle|sf|wo <out> [mappings]`, `NOJMAP=1` cuts a jmap
+  down to what a usmap has, `cmp.py` counts the graphs with the same nodes.
 - A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
 
 **Widgets** (`WidgetSampleTests`)
@@ -293,7 +296,7 @@ it). Kill it afterwards with `pkill -f notepad.exe`.
 - The server archives don't contain the client's UI widget Blueprints, so calls on widgets can't be resolved
   ("failed to find function … in object", e.g. `RemoveFromParent`). The graph still renders with a warnings banner.
 
-### jmap (engine reflection data, needed for the BP graph)
+### jmap (engine reflection data, for the BP graph and the widget preview)
 - Use `/home/claude/jmapz/server1228/IsleServer_28.12.2026.jmap` (the user's server dump, 2026-12-28, 115 MB, UE 5.6, includes `interfaces`). It fits the archives
   (Steam manifest of 2026-12-19). The client dump of Dec 17 is older than them: 3 graphs miss C++ members with it.
 - After downloading newer archives, ask for a jmap of the same build: `/Script/…` members "not found" mean it's outdated.

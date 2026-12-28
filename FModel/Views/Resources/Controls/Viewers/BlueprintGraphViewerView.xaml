@@ -80,6 +80,17 @@
                 TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}">
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" Foreground="#D9A13B" Text="no .jmap" ToolTipService.ShowDuration="60000"
+                               Visibility="{Binding IsWithoutJmap, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock.ToolTip>
+                            <TextBlock MaxWidth="460" TextWrapping="Wrap">
+                                The loaded mappings don't have the functions of C++ classes, only a .jmap does (Settings → mappings, local file). Without one:<LineBreak />
+                                • Inputs of C++ functions are called "Param 1", "Param 2".<LineBreak />
+                                • Whether a C++ function is pure can depend on its name; the hover card says so then.<LineBreak />
+                                • No function flags, and no class for objects in C++ variables.
+                            </TextBlock>
+                        </TextBlock.ToolTip>
+                    </TextBlock>
                     <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"
                                Text="{Binding SelectedCount, StringFormat={}{0} selected}"
                                Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}" />
