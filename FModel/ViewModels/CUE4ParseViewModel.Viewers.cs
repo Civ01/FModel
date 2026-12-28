@@ -1,0 +1,103 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using CUE4Parse.FileProvider.Objects;
+using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.Sound;
+using CUE4Parse_Conversion.Sounds;
+using FModel.Extensions;
+using FModel.Services;
+using FModel.Settings;
+using FModel.ViewModels.Viewers;
+using FModel.Viewers.BlueprintGraph;
+using FModel.Viewers.Tables;
+using FModel.Views;
+using FModel.Views.Resources.Controls;
+using Serilog;
+
+namespace FModel.ViewModels;
+
+/// <summary>What our viewers need from here. In a file of its own to keep upstream's as it is; it calls <see cref="ShowTable"/> from <see cref="CheckExport"/>.</summary>
+public partial class CUE4ParseViewModel
+{
+    /// <summary>Local mappings file (.usmap/.jmap) currently applied, or null when mappings came from an endpoint or none.</summary>
+    public string AppliedLocalMappingPath => _appliedLocalMappingPath;
+
+    /// <summary>Opens <paramref name="entry"/> in a new tab and shows its package reference graph under the JSON.</summary>
+    public void ShowRefGraph(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new RefGraphViewerViewModel(entry)));
+    }
+
+    /// <summary>
+    /// Opens <paramref name="entry"/> in a new tab and shows its Blueprint graph under the JSON. A Blueprint without any graph gets the list of its
+    /// own members instead.
+    /// </summary>
+    public void ShowBlueprintGraph(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        // If this fails, the graph viewer says what's wrong.
+        var withoutGraph = BlueprintDecompiler.Isolated(() => BlueprintMembers.ClassOf(Provider.LoadPackage(entry)) is { } type && !BlueprintMembers.HasGraphs(type) ? type : null,
+            BlueprintDecompiler.DefaultTimeout, out _, out _);
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(withoutGraph == null ? new BlueprintGraphViewerViewModel(entry)
+            : new BlueprintMembersViewModel(entry, withoutGraph, "This Blueprint has no graph: here is what it adds and changes.")));
+    }
+
+    /// <summary>Opens <paramref name="entry"/> in a new tab and shows a picture of its widgets under the JSON.</summary>
+    public void ShowWidgetPreview(CancellationToken cancellationToken, GameFile entry)
+    {
+        Extract(cancellationToken, entry, true);
+        var tab = TabControl.SelectedTab;
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new WidgetViewerViewModel(entry)));
+    }
+
+    /// <summary>Shows a string table or data table under the JSON, or the layout of a Blueprint struct or enum over it. A problem is logged and leaves the JSON as it is.</summary>
+    private void ShowTable(UObject table, IPackage pkg)
+    {
+        try
+        {
+            var packagePath = TableReference.Soft(pkg.Name).Path;
+            if (TableModel.TryCreate(table, Provider.Versions.Game, Exists) is { } model)
+                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(model, packagePath)));
+            else if (TypeLayout.TryCreate(table, Provider.Versions.Game, Exists) is { } layout)
+                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TypeLayoutViewModel(layout, packagePath)));
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Table: couldn't show {Table}", table.Name);
+        }
+
+        bool Exists(string path) => Provider.TryGetGameFile(path, out _);
+    }
+
+    /// <summary>Plays a sound in the audio player, adding it to the playlist unless it's already there.</summary>
+    public void PlaySound(CancellationToken cancellationToken, USoundWave sound)
+    {
+        sound.Decode(UserSettings.Default.CompressedAudioMode == ECompressedAudio.PlayDecompressed, out var format, out var data);
+        if (data == null || string.IsNullOrEmpty(format))
+        {
+            FLogger.Append(ELog.Warning, () => FLogger.Text($"{sound.Name} can't be played: no sound data in these archives or an unsupported format ({format})", Constants.WHITE, true));
+            return;
+        }
+
+        var player = ApplicationService.ApplicationView.AudioPlayer;
+        // By content: depending on the settings the playlist only knows file names, which don't have to be unique.
+        AudioFile Find() => player.AudioFilesView.Cast<AudioFile>().LastOrDefault(f => f.Data != null && f.Data.AsSpan().SequenceEqual(data));
+
+        if (Application.Current.Dispatcher.Invoke(Find) == null)
+            SaveAndPlaySound(cancellationToken, (sound.Owner?.Name ?? sound.Name).TrimStart('/'), format, data, false, true); // plays by itself only if the playlist was empty
+
+        Application.Current.Dispatcher.Invoke(() =>
+        {
+            Helper.GetWindow<AudioPlayer>("Audio Player", () => new AudioPlayer().Show());
+            if (Find() is not { } file) return;
+            player.SelectedAudioFile = file;
+            player.PlayPauseOnForce();
+        });
+    }
+}

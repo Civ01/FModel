@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-27. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-28. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -41,6 +41,13 @@ panel; saving anything back to assets.
 Upstream sync: 2026-12-26 to FModel `dev` `0c760dfd`, CUE4Parse `158f7469` (the version FModel `dev` uses). UEBlueprintGraphViewer
 has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 
+### Our changes in upstream's files
+Kept small, so that merges stay easy: our code goes into files of its own, upstream's only call it.
+- **FModel:** `CUE4ParseViewModel.Viewers.cs`, `TabControlViewModel.Viewers.cs`, `SearchView.Viewers.cs`, `MainWindow.SidePanel.cs` are the other halves of upstream's classes (`partial`);
+  `Views/Resources/Viewers.xaml` has our icons and the view of each viewer. Still in upstream's files: the menu items (3 XAML files) with their commands, and a few calls.
+- `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
+- **CUE4Parse:** the curve fixes (§3), `ScanForPackageRefs` on `PackageRefIndex` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
+
 ## 2. Shared foundation
 
 - **Drawing:** SkiaSharp through `SkiaSharp.Views.WPF`, pinned to `[2.88.9]` like FModel's other Skia packages. Nothing
@@ -51,8 +58,8 @@ has nothing newer than our base (`0f1966f`). Steps in `ENVIRONMENT.md` §3.
 - **`HoverCard`** draws the card next to the pointer for the ref-graph and BP graph. `IDelayedHoverScene`: the canvas opens the card once the pointer has rested for 500 ms.
 - **`SkiaCanvasView`** hosts a scene: wheel zooms, left/middle/right-drag pans, F or double-click on empty space fits,
   right-click without dragging opens the menu. A resized view fits again until the user pans or zooms. Redraws on demand only. Logs frames ≥100 ms (at most every 5 s).
-- **Split view:** a viewer opens under the asset's JSON in the same tab (`ViewerSplitPanel`); the splitter position is one
-  shared user setting (`ViewerPaneHeight`). "Open in Separate Tab" and close (×) in the toolbar.
+- **Split view:** a viewer opens under the asset's JSON in the same tab (`ViewerSplitPanel`); a dragged splitter
+  stays for all tabs until FModel closes, it isn't saved (user, 2026-12-28). "Open in Separate Tab" and close (×) in the toolbar.
 - **View models** (`FModel/ViewModels/Viewers`) own the camera, so it survives moving to another tab. Heavy work runs off
   the UI thread, which only swaps in the finished scene.
 - **`ViewerViewModel.Release`** is called when a tab closes or its viewer is replaced, for viewers that hold images. A closed viewer the tab can bring back keeps them.
@@ -293,6 +300,8 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
+- 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
+  mean rewriting (user). The splitter height isn't saved any more: no settings for now (user).
 - 2026-12-27: Side panel can be hidden with Ctrl+` (§13). Shortcut only, no button, so that upstream's files stay nearly as they are (user).
 - 2026-12-22: 5.8 samples kept as a regression check; new samples only for 4.27 and 5.6, since 5.8 adds nothing but `PureState`.
 - 2026-12-22: Nodes the compiler splits up are put back in code (not JSON patterns), from the engine source plus v7 samples.

@@ -16,6 +16,7 @@
 
                 <ResourceDictionary Source="Views/Resources/Colors.xaml" />
                 <ResourceDictionary Source="Views/Resources/Icons.xaml" />
+                <ResourceDictionary Source="Views/Resources/Viewers.xaml" />
                 <ResourceDictionary Source="Views/Resources/Controls/ContextMenus/FileContextMenu.xaml" />
                 <ResourceDictionary Source="Views/Resources/Controls/ContextMenus/FolderContextMenu.xaml" />
 

@@ -9,7 +9,7 @@ namespace FModel.Views.Resources.Controls.Viewers;
 /// <summary>
 /// Hosts the tab's document (its first child) and an optional viewer below it:
 /// no viewer = document only; overlay viewer = over the whole document, which stays full size; viewer = document on top, splitter, viewer below; viewer-only = viewer fills the panel.
-/// The viewer height is exposed for persisting in user settings.
+/// All tabs share one panel, so a dragged height stays until FModel closes. It isn't saved.
 /// </summary>
 public class ViewerSplitPanel : Grid
 {

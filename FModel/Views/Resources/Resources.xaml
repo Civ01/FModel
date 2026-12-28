@@ -4,7 +4,6 @@
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:controls="clr-namespace:FModel.Views.Resources.Controls"
                     xmlns:viewerControls="clr-namespace:FModel.Views.Resources.Controls.Viewers"
-                    xmlns:viewerModels="clr-namespace:FModel.ViewModels.Viewers"
                     xmlns:soundOut="clr-namespace:CSCore.SoundOut;assembly=CSCore"
                     xmlns:audioControls="clr-namespace:FModel.Views.Resources.Controls.Aup"
                     xmlns:converters="clr-namespace:FModel.Views.Resources.Converters"
@@ -488,34 +487,6 @@
         </Setter>
     </Style>
 
-    <DataTemplate DataType="{x:Type viewerModels:CurveViewerViewModel}">
-        <viewerControls:CurveViewerView />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:TableViewerViewModel}">
-        <viewerControls:TableViewerView />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:TypeLayoutViewModel}">
-        <viewerControls:TablePopup DataContext="{Binding Popup}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8 8 24 24" />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:BlueprintMembersViewModel}">
-        <viewerControls:TablePopup WidthShare="0.72" DataContext="{Binding Popup}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8 8 24 24" />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:RefGraphViewerViewModel}">
-        <viewerControls:RefGraphViewerView />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:BlueprintGraphViewerViewModel}">
-        <viewerControls:BlueprintGraphViewerView />
-    </DataTemplate>
-
-    <DataTemplate DataType="{x:Type viewerModels:WidgetViewerViewModel}">
-        <viewerControls:WidgetViewerView />
-    </DataTemplate>
-
     <Style x:Key="GameFilesTabControl" TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
         <Setter Property="ItemsSource" Value="{Binding CUE4Parse.TabControl.TabsItems, IsAsync=True}" />
         <Setter Property="SelectedItem" Value="{Binding CUE4Parse.TabControl.SelectedTab}" />
@@ -560,8 +531,7 @@
                         <viewerControls:ViewerSplitPanel x:Name="DynamicArea" Grid.Column="0" Grid.RowSpan="2"
                                                          DataContext="{Binding SelectedItem, ElementName=TabControlName}"
                                                          Viewer="{Binding Viewer}"
-                                                         IsViewerOnly="{Binding IsViewerOnly}"
-                                                         ViewerHeight="{Binding ViewerPaneHeight, Source={x:Static settings:UserSettings.Default}, Mode=TwoWay}">
+                                                         IsViewerOnly="{Binding IsViewerOnly}">
                             <controls:AvalonEditor DataContext="{Binding SelectedItem, ElementName=TabControlName}" />
                         </viewerControls:ViewerSplitPanel>
                         <GridSplitter Grid.Column="1" Grid.RowSpan="2" Width="4" VerticalAlignment="Stretch" ResizeDirection="Columns" KeyboardIncrement="0"
