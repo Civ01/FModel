@@ -170,10 +170,10 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - Opens every `BP_/WBP_/ABP_` package (433), decompiles, lays out and renders all graphs, builds every hover text and the clipboard
   text, and checks that text (balanced blocks, unique names, every link on both pins).
 - Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
-  export skipped. Dec 22 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 2, For Each Loop 73, with Break 7, For Loop 9, Is Valid 313,
-  While Loop 7; search index at most 97 ms; skipped 14 Assign, 8 temporaries, 3 Switch on Enum, 3 casts, 2 Input Actions.
+  export skipped. Dec 28 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 4, For Each Loop 109, with Break 7, For Loop 17, Is Valid 384,
+  While Loop 7; skipped 28 casts, 14 Input Actions, 8 Assign, 4 temporaries, 3 Switch on Enum.
 - `TestResults/bp-problems.txt` has the full detail of every warning (leftover `Temp_*` variables with their event, values and
-  readers): start there to find missing macros. The archives hold some packages twice, so 21 graphs with warnings are 15 different
+  readers): start there to find missing macros. The archives hold some packages twice, so 17 graphs with warnings are 12 different
   ones. `BPGRAPH_LIMIT=N` caps the package count.
 - A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
 
