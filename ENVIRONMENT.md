@@ -125,7 +125,7 @@ covered by any of them: check that in FModel itself (§5).
 | `ViewerCoreTests` | 8 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion |
 | `CurveEvaluationTests` | 56 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo. "Editor" tests: the user's 4.27 assets, cooked ones and editor pictures in `/home/claude/samples/curves427` (not in the repo) |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
-| `RefGraphTests` | 46 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter, selection, full dependency chain and its question, what the export queue logs |
+| `RefGraphTests` | 47 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter and Hide filtered, selection, full dependency chain and its question, what the export queue logs |
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
@@ -134,7 +134,7 @@ covered by any of them: check that in FModel itself (§5).
 | `BlueprintNodeExpansionTests` | 21 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
-| `WidgetTests` | 29 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale curve, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
+| `WidgetTests` | 40 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale rule and curve, values of an animation and taking them back, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
 | `TypeLayoutTests` | 5 | layout of Blueprint structs and enums: names, types, defaults, left-out `_MAX`, nested types loaded only when opened |
 
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
@@ -184,7 +184,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
 
 **Widgets** (`WidgetSampleTests`)
-- Draws every widget Blueprint of two games the user uploaded (2026-12-26), in `/home/claude/samples/widgets`: `Sandfox-WindowsNoEditor` (4.27; its jmap is the one in
+- Draws every widget Blueprint of three games the user uploaded; the first two (2026-12-26), in `/home/claude/samples/widgets`: `Sandfox-WindowsNoEditor` (4.27; its jmap is the one in
   `samples/v10/4.27`) and `WildOmission` (**5.3**, with `Wild.jmap`). Both unencrypted, with game screenshots at 1920 × 1080. Neither paks nor screenshots go into the repo.
 - Pictures: `TestResults/widgets/<project>/<name>.png`. It fails if one throws; whether it looks right needs eyes. Screenshots: Sandfox 1 `WGT_PressACanvas`,
   2 `MainMenuWidgetBP`, 3 `DisplayMenuWidgetBP` + `GlobalNavigationBP`, 5 `NavigationMapBP`, 6 `PauseMenuWidgetBP`; Wild Omission 1 `WBP_CraftingMenu`, 2 `WBP_PlayerHUD`.
