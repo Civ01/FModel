@@ -35,6 +35,7 @@ panel; saving anything back to assets.
 |---|---|---|
 | Civ01/FModel | `feature/bp-graph` | The only working branch; contains all viewers. `feature/curve-viewer` and `feature/ref-graph` were merged into it and deleted (2026-12-22). |
 | Civ01/CUE4Parse | `feature/fmodel-viewers` | Curve fixes (§3) + `PackageRefIndex` (§4). Submodule of FModel. |
+| Civ01/CUE4Parse | `curve-fixes` | Only the curve fixes, on upstream's latest `master`, to be offered upstream by the user. |
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
 
@@ -75,7 +76,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - Values come from CUE4Parse's own `Eval`, no second implementation.
 - Code: `FModel/Viewers/Curves` (`CurveAsset`, `CurveScene`). Hook: `CUE4ParseViewModel.CheckExport`.
 
-**CUE4Parse fixes** (8 lines, meant to be offered upstream). Checked 2026-12-28 against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
+**CUE4Parse fixes** (8 lines, on branch `curve-fixes` to be offered upstream). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
 - `FRealCurve.CycleTime` truncated instead of floor. Broke Cycle/CycleWithOffset/Oscillate next to the key range and threw `OverflowException` when the first and last key share a time.
   The engine has had floor in every version since 4.20.
 - `FRichCurve.WeightedEvalForTwoKeys`: the arrive tangent used `Cos` for the sine term.

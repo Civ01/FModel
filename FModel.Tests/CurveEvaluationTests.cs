@@ -150,6 +150,32 @@ public class CurveEvaluationTests
         Assert.Equal(expected, curve.Eval(time), Precision);
     }
 
+    /// <summary>
+    /// Assets the user made in 4.27, one per fix: the editor draws them like this. CUE4Parse without our fixes gives 8.172, 0.312, 0.242, 0, 0.25 and 0.25.
+    /// </summary>
+    [Theory]
+    [InlineData("CF_Tolerance", 0.565f, 2.858f)]
+    [InlineData("CF_EaseInOut", 0.5f, 0.5f)]
+    [InlineData("CF_ArriveOnly", 1f, 0.781f)]
+    [InlineData("CF_Cycle", -0.75f, 0.75f)]
+    [InlineData("CF_CycleOffset", 2.5f, 1.25f)]
+    [InlineData("CF_Oscillate", 2f, 1f)]
+    public void Editor_Samples(string asset, float time, float expected)
+    {
+        FRichCurveKey[] repeating = [Key(0, 0), Key(1, 1), Key(1.5f, 0.25f)];
+        var curve = asset switch
+        {
+            "CF_Tolerance" => Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic, 0, 0, Both, 1, 1), Key(1, 10, RCIM_Cubic, 1, 1, Both, 1, 1)),
+            "CF_EaseInOut" => Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic, 0, 0, Both, 0.5f, 0.5f), Key(1, 1, RCIM_Cubic, 0, 0, Both, 0.5f, 0.5f)),
+            "CF_ArriveOnly" => Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic),
+                Key(2, 1, RCIM_Cubic, -1, -1, ERichCurveTangentWeightMode.RCTWM_WeightedArrive, 1)),
+            "CF_Cycle" => Curve(RCCE_Cycle, RCCE_Cycle, repeating),
+            "CF_CycleOffset" => Curve(RCCE_CycleWithOffset, RCCE_CycleWithOffset, repeating),
+            _ => Curve(RCCE_Oscillate, RCCE_Oscillate, repeating)
+        };
+        Assert.Equal(expected, curve.Eval(time), 0.001f);
+    }
+
     [Theory]
     [InlineData(0.1f)]
     [InlineData(0.25f)]
