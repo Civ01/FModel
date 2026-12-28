@@ -73,6 +73,17 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         }
     }
 
+    /// <summary>Text size of the hover card, as typed. Anything that isn't a number is ignored.</summary>
+    public string HoverFontSize
+    {
+        get => BlueprintGraphScene.HoverFontSize.ToString();
+        set
+        {
+            if (int.TryParse(value, out var size)) BlueprintGraphScene.HoverFontSize = size;
+            RaisePropertyChanged(nameof(HoverFontSize));
+        }
+    }
+
     private string _status;
     public string Status
     {

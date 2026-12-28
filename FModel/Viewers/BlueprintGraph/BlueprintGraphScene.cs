@@ -125,6 +125,16 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
     public bool ShowTooltips { get; set; } = true;
     /// <summary>Hover text lists every function/property flag by its engine name (the toolbar's "Verbose flags").</summary>
     public bool VerboseFlags { get; set; }
+
+    public const int MinHoverFontSize = 8, MaxHoverFontSize = 32;
+    private static int _hoverFontSize = (int) ViewerTheme.Dark.FontSize;
+    /// <summary>Text size of the hover card, shared by all graphs. Not saved: stays until FModel closes.</summary>
+    public static int HoverFontSize
+    {
+        get => _hoverFontSize;
+        set => _hoverFontSize = Math.Clamp(value, MinHoverFontSize, MaxHoverFontSize);
+    }
+
     /// <summary>The Blueprint the graph belongs to: hover text tells its own members from inherited ones.</summary>
     public BlueprintDocument Document { get; set; }
     /// <summary>How much of the right side something else lies over (the member list). Hover cards and found nodes stay left of it.</summary>
@@ -408,7 +418,7 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         if (_pointer is not { } p || _hovered == null) return;
         var lines = _hoveredPin != null ? BlueprintGraphTooltips.ForPin(_hoveredPin, VerboseFlags, Document) : BlueprintGraphTooltips.ForNode(_hovered, VerboseFlags, Document);
         var visible = viewport.Width - CoveredWidth;
-        HoverCard.Draw(canvas, p.X < visible ? new SKSize(visible, viewport.Height) : viewport, theme, typeface, lines, p);
+        HoverCard.Draw(canvas, p.X < visible ? new SKSize(visible, viewport.Height) : viewport, theme, typeface, lines, p, HoverFontSize);
     }
 
     private void DrawGrid(SKCanvas canvas, ViewTransform view, float scale)

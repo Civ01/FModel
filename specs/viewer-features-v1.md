@@ -11,10 +11,10 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | Ref-graph: select and export | Done 2026-12-27: selection, raw, converted, full chain, selected only (§12) |
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
-| BP graph: owner on hover, member list | Done 2026-12-27, tried by user; "Show all" and resizing added after that (§5.4, §5.11) |
+| BP graph: owner on hover, member list | Done 2026-12-27, confirmed by user 2026-12-28 (§5.4, §5.11) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
-| Struct and enum layout | Done 2026-12-25, waiting for user feedback (§10) |
-| Widget Blueprint preview | First version 2026-12-26: layout, images, text; waiting for user feedback (§11) |
+| Struct and enum layout | Done 2026-12-25, confirmed by user 2026-12-28 (§10) |
+| Widget Blueprint preview | First version 2026-12-26: layout, images, text; in use, black `WBP_Title` confirmed fixed (§11) |
 
 ## 1. Scope
 
@@ -27,7 +27,7 @@ Six read-only viewers inside FModel:
 6. **Widget preview**: right-click "Show Widget Preview", a picture of a widget Blueprint (§11).
 
 Out of scope: `UCurveTable` and `FRichCurve` properties in other assets; ref-graph of native `/Script` imports, soft
-references and pak/loose packages (revisit once their cost is measured); macro drill-in and bytecode
+references (revisit once their cost is measured) and pak/loose packages (every asset would have to be read); macro drill-in and bytecode
 panel; saving anything back to assets.
 
 ### Repos and branches
@@ -35,7 +35,6 @@ panel; saving anything back to assets.
 |---|---|---|
 | Civ01/FModel | `feature/bp-graph` | The only working branch; contains all viewers. `feature/curve-viewer` and `feature/ref-graph` were merged into it and deleted (2026-12-22). |
 | Civ01/CUE4Parse | `feature/fmodel-viewers` | Curve fixes (§3) + `PackageRefIndex` (§4). Submodule of FModel. |
-| Civ01/CUE4Parse | `curve-fixes` | Only the curve fixes, on upstream's latest `master`, to be offered upstream by the user. |
 | Civ01/UEBlueprintGraphViewer | `feature/fmodel-core` | Decompiler core as a library + fixes. Submodule of FModel. |
 | Civ01/UnrealEngine | default (5.8) | Reference only |
 
@@ -76,7 +75,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - Values come from CUE4Parse's own `Eval`, no second implementation.
 - Code: `FModel/Viewers/Curves` (`CurveAsset`, `CurveScene`). Hook: `CUE4ParseViewModel.CheckExport`.
 
-**CUE4Parse fixes** (8 lines, on branch `curve-fixes` to be offered upstream). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
+**CUE4Parse fixes** (8 lines, offered upstream by the user on 2026-12-28, not decided yet). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
 - `FRealCurve.CycleTime` truncated instead of floor. Broke Cycle/CycleWithOffset/Oscillate next to the key range and threw `OverflowException` when the first and last key share a time.
   The engine has had floor in every version since 4.20.
 - `FRichCurve.WeightedEvalForTwoKeys`: the arrive tangent used `Cos` for the sine term.
@@ -180,7 +179,7 @@ first export that isn't inside another one.
     Protected, Native, Editor Only. Hidden: Public, BlueprintCallable, BlueprintEvent, Event, HasDefaults, HasOutParms, Final, …
   - variables, shown: Replicated/RepNotify, Transient, Save Game, Config, Instance Editable, Read Only, Expose on Spawn, Private,
     Protected, Deprecated. Hidden: ZeroConstructor, IsPlainOldData, NoDestructor, …
-  - Open: Native and Static are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle). User is testing whether to move them.
+- **Hover text** (toolbar, 8 to 32): text size of the hover card, for all graphs until FModel closes; not saved. Mouse wheel over it changes it by 1. A card that wouldn't fit the viewer gets a smaller text, not below the normal 11.
 - **Verbose flags** toggle: every flag by engine name plus the hex value, also on pins. Off for each new viewer, not saved.
 - Editor metadata (Latent, Development Only, Call In Editor) isn't in cooked games, so it can't be shown.
 
@@ -236,8 +235,13 @@ first export that isn't inside another one.
 
 | Cause | Graphs |
 |---|---|
-| Functions, variables or classes missing from the server archives or the jmap (mostly client-only widgets). Unknown functions get inferred pins; an unknown variable still stops the graph. | 13 |
-| Unknown: a bool set true on one path and false on another (`BP_HallucinationFog`, `BP_BurrowBase`). Probably a macro from a macro library. | 2 |
+| Client widgets, missing from the server archives: `BP_PlayerController` (Event Graph, SetupAdminPanelList, UpdateTeamJoinRequest, UpdateTeamMembers), `BP_TestHuman` (Create-, Kill-, ToggleLootingScreen), `BP_SpectatorName`, `BP_ReplayPlayerController`, `BP_ItemDragGeneric`. Should be fine with the client's archives. | 10 |
+| C++ members the jmap doesn't have either: `BP_Ptero_Harass_MeatChunk` (`HasSunkUnderWater`), `BP_TestHuman` Event Graph (`MakeCustomDataTargetHandle`) and GetItemClassFromID (`TIHumanBase.EquipmentComponent`). | 3 |
+| A macro of the game: `BP_HallucinationFog`, `BP_BurrowBase` (3 times). | 2 |
+
+- Unknown functions get inferred pins; an unknown variable still stops the graph.
+- **The macro** is the same in all 4 places: array length > 0 → Branch → a Local Boolean set to true or false → both paths go on together → `Random Integer in Range (0, Last Index)` as the array's index. So probably "random item of
+  an array, and whether there was one", made by the studio: no engine macro known with that shape, and macro names aren't in cooked games. Nothing is missing in the graph, only the warning is misleading. Ideas in `proposals.md`.
 
 ### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -311,6 +315,8 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
+- 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
+- 2026-12-28: Ref-graph for pak games is dropped, not deferred: it would have to read every asset (user).
 - 2026-12-28: CUE4Parse stays at the version FModel `dev` uses (user). Its newer `master` was merged and taken back.
 - 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
   mean rewriting (user). The splitter height isn't saved any more: no settings for now (user).
@@ -320,6 +326,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
+- **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
 - **Circular: Full chain.** Flag packages in a cycle with the root through any number of hops (same strongly connected component).
   - Where: `CircularReferences.Find` case `FullChain`, `IsSupported`, and the disabled dropdown item in `RefGraphViewerView.xaml`.
   - Measured: per root (forward ∩ backward closure) 0.1 ms median, 6.3 ms worst on ARK; one Tarjan pass over the index 45 ms on ARK, 6 ms on The Isle.

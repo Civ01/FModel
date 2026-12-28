@@ -83,8 +83,6 @@
                     <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold"
                                Text="{Binding SelectedCount, StringFormat={}{0} selected}"
                                Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibilityConverter}}" />
-                    <TextBlock Margin="0 0 10 0" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}"
-                               Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
                     <Button Style="{StaticResource ViewerToolButton}" Click="OnMembersClick"
                             ToolTip="Members: the Blueprint's own variables and components, and the inherited values it changes">
                         <Path Style="{StaticResource ViewerToolIcon}" Data="{StaticResource ListIcon}" />
@@ -109,7 +107,7 @@
                     </Button>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 4 0" Text="Blueprint:" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 14 0" Text="{Binding PackageName}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Graph"
@@ -135,7 +133,17 @@
                     <CheckBox VerticalAlignment="Center" FontSize="11" Content="Verbose flags" IsChecked="{Binding VerboseFlags}"
                               ToolTip="Hover text lists every function and property flag by its engine name (FUNC_…, CPF_…) instead of the short list of notable ones"
                               Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    <StackPanel Orientation="Horizontal" Margin="12 0 0 0" Background="Transparent" PreviewMouseWheel="OnHoverFontSizeWheel"
+                                ToolTip="Text size of the hover card, 8 to 32. Enter applies it, the mouse wheel changes it by 1. Kept until FModel closes."
+                                Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Hover text"
+                                   Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
+                        <TextBox Width="30" Height="22" Padding="4 1" FontSize="11" MaxLength="2" VerticalContentAlignment="Center"
+                                 Text="{Binding HoverFontSize, UpdateSourceTrigger=LostFocus}" KeyDown="OnHoverFontSizeKeyDown" />
+                    </StackPanel>
                 </StackPanel>
+                <TextBlock Margin="12 0 10 0" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11" Text="{Binding Status}" ToolTip="{Binding Status}"
+                           TextTrimming="CharacterEllipsis" Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}" />
             </DockPanel>
         </Border>
 

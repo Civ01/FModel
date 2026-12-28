@@ -20,13 +20,25 @@ public static class HoverCard
     public static float TextWidth(SKSize viewport) => Math.Max(120, viewport.Width - 8) - Pad * 2;
 
     /// <summary>Below right of the pointer, or on the other side where there's no room.</summary>
-    public static void Draw(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface, IReadOnlyList<TooltipLine> lines, SKPoint pointer)
+    /// <param name="fontSize">Instead of the theme's. If the card wouldn't fit the viewport it's smaller, but never below the theme's.</param>
+    public static void Draw(SKCanvas canvas, SKSize viewport, ViewerTheme theme, SKTypeface typeface, IReadOnlyList<TooltipLine> lines, SKPoint pointer, float? fontSize = null)
     {
         if (lines.Count == 0) return;
 
-        using var paint = new SKPaint { IsAntialias = true, TextSize = theme.FontSize, Typeface = typeface };
+        using var paint = new SKPaint { IsAntialias = true, TextSize = fontSize ?? theme.FontSize, Typeface = typeface };
+        if (paint.TextSize > theme.FontSize)
+        {
+            var (fullWidth, fullHeight) = Measure();
+            var fit = Math.Min((TextWidth(viewport) + Pad * 2) / fullWidth, (viewport.Height - 8) / fullHeight);
+            if (fit < 1) paint.TextSize = Math.Max(theme.FontSize, MathF.Floor(paint.TextSize * fit));
+        }
+
         var metrics = paint.FontMetrics;
-        var lineHeight = metrics.Descent - metrics.Ascent + 2;
+        var lineHeight = LineHeight();
+        var (width, height) = Measure();
+        width = Math.Min(width, TextWidth(viewport) + Pad * 2);
+
+        float LineHeight() => paint.FontMetrics.Descent - paint.FontMetrics.Ascent + 2;
 
         float LineWidth(TooltipLine line)
         {
@@ -34,8 +46,7 @@ public static class HoverCard
             return paint.MeasureText(line.Text) + (line.Swatch != null ? Swatch + 6 : 0);
         }
 
-        var width = Math.Min(lines.Max(LineWidth), TextWidth(viewport)) + Pad * 2;
-        var height = lineHeight * lines.Count + Pad * 2 - 2;
+        (float Width, float Height) Measure() => (lines.Max(LineWidth) + Pad * 2, LineHeight() * lines.Count + Pad * 2 - 2);
 
         var x = pointer.X + 16;
         var y = pointer.Y + 18;

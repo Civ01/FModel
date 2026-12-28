@@ -284,6 +284,23 @@ public class BlueprintGraphTooltipTests
         scene.ShowTooltips = true;
         Assert.NotEqual(hovered, noCard);
 
+        // A bigger font makes the card bigger, but never bigger than the viewport.
+        try
+        {
+            BlueprintGraphScene.HoverFontSize = 18;
+            var bigger = Render();
+            Assert.NotEqual(hovered, bigger);
+            File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-renders", "tooltip-pin-18.png"), bigger);
+            BlueprintGraphScene.HoverFontSize = 500;
+            Assert.Equal(BlueprintGraphScene.MaxHoverFontSize, BlueprintGraphScene.HoverFontSize);
+            BlueprintGraphScene.HoverFontSize = 11;
+            Assert.Equal(hovered, Render());
+        }
+        finally
+        {
+            BlueprintGraphScene.HoverFontSize = 11;
+        }
+
         // Exports never show the card.
         Assert.Equal(plainExport, SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f));
         Assert.Null(scene.HoveredNode);

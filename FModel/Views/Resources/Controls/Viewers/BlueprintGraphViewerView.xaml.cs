@@ -96,6 +96,21 @@ public partial class BlueprintGraphViewerView : UserControl
         e.Handled = true;
     }
 
+    private void OnHoverFontSizeKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Enter or Key.Escape)) return;
+        // Leaving the box applies what's in it.
+        if (e.Key == Key.Escape) ((TextBox) sender).GetBindingExpression(TextBox.TextProperty)?.UpdateTarget();
+        GraphCanvas.Focus();
+        e.Handled = true;
+    }
+
+    private void OnHoverFontSizeWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (ViewModel is { } viewer) viewer.HoverFontSize = (BlueprintGraphScene.HoverFontSize + (e.Delta > 0 ? 1 : -1)).ToString();
+        e.Handled = true;
+    }
+
     private void OpenFind()
     {
         if (ViewModel == null) return;

@@ -65,8 +65,8 @@ its own new, empty folder.
   - `GameFile.Path` is built on every call, `IoStoreReader.PackageIdIndex` is gone, `ExportOptions.Directories` (a folder per kind of export) is new.
 - Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: keep ours, which asks `PackageRefIndex`.
 - Proof that "Find References" is unchanged: write its result for every package to a file before and after, and compare.
-- **`curve-fixes`** in Civ01/CUE4Parse: upstream `master` `89305300` plus the curve fixes only, one commit each, for the user to offer upstream. Nothing of FModel uses it; keep it free of our other changes.
-  `master` of our fork is upstream's, only ever fast-forwarded.
+- The curve fixes were offered upstream by the user on 2026-12-28 (from another account; the branch `curve-fixes` is deleted). If they're merged, take upstream's version at the next sync.
+- `master` of our CUE4Parse fork is upstream's, only ever fast-forwarded.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
 ## 4. Building and tests
