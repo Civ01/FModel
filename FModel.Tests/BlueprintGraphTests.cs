@@ -284,7 +284,9 @@ public class BlueprintGraphTooltipTests
         scene.ShowTooltips = true;
         Assert.NotEqual(hovered, noCard);
 
-        // A bigger font makes the card bigger, but never bigger than the viewport.
+        // A bigger font makes the card bigger, but never bigger than the viewport. Room for any font: the build machines' differ.
+        viewport = new SKSize(4000, 1000);
+        hovered = Render();
         try
         {
             BlueprintGraphScene.HoverFontSize = 18;
@@ -302,6 +304,7 @@ public class BlueprintGraphTooltipTests
         }
 
         // Exports never show the card.
+        viewport = new SKSize(800, 500);
         Assert.Equal(plainExport, SceneImageExporter.RenderPng(scene, view, viewport, ViewerTheme.Dark, SceneImageExporter.Area.Viewport, 1f));
         Assert.Null(scene.HoveredNode);
         Assert.Null(scene.HoveredNode);
