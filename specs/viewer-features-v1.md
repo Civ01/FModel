@@ -75,14 +75,21 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - Values come from CUE4Parse's own `Eval`, no second implementation.
 - Code: `FModel/Viewers/Curves` (`CurveAsset`, `CurveScene`). Hook: `CUE4ParseViewModel.CheckExport`.
 
-**CUE4Parse fixes** (checked against UE 5.8.4 `RealCurve.cpp`, `RichCurve.cpp`, `CurveEvaluation.cpp`):
-- `FRealCurve.CycleTime` truncated instead of floor. Broke Cycle/CycleWithOffset/Oscillate next to the key range and threw
-  `OverflowException` when the first and last key share a time.
+**CUE4Parse fixes** (8 lines, meant to be offered upstream). Checked 2026-12-28 against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
+- `FRealCurve.CycleTime` truncated instead of floor. Broke Cycle/CycleWithOffset/Oscillate next to the key range and threw `OverflowException` when the first and last key share a time.
+  The engine has had floor in every version since 4.20.
 - `FRichCurve.WeightedEvalForTwoKeys`: the arrive tangent used `Cos` for the sine term.
-- `FRichCurve.Eval` boundaries match UE: pre-infinity is `InTime < first key`, in range is `InTime <= last key`, constant
-  keys return the next key's value at exactly its time.
-- `UCurveVector` / `UCurveLinearColor` map channels by `ArrayIndex`, not property order (default channels aren't
-  serialized, so later ones shifted). Missing channels become empty curves.
+- `CubicCurve2D.SolveCubic`: "nearly zero" is 1e-8 in the engine, CUE4Parse's helper has 1e-4 by default. Made some weighted curves wrong, by up to half their value.
+- `UCurveVector` / `UCurveLinearColor` take the channel from `ArrayIndex` instead of the property's position. No effect seen so far: all 2,708 channels in Sandfox and The Isle are stored, also empty ones.
+
+| 1.74 million samples of random curves | 4.23 | 4.27 | 5.6 / 5.8 |
+|---|---|---|---|
+| Differ from the engine | 0 (without weighted ones) | 157 | 967 |
+
+Known differences, all left as CUE4Parse has them because `Eval` doesn't know the game's version:
+- **Up to 4.25 the engine ignores tangent weights**, CUE4Parse always applies them.
+- **Two keys at the same time at the very start or end** (4 of 2,771 curves in three games, e.g. `ATT_Troodon_CloseRoarDistance`): exactly at that time 5.2+ takes the inner key, older versions and CUE4Parse the outer one.
+- An earlier fix that followed 5.8 there is gone: it was wrong for UE4, and weighted curves dropped to their first value on the last key.
 
 ## 4. Ref-graph
 
@@ -300,6 +307,7 @@ Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF
 - 2026-12-27: Member list and owner on hover (user). A popup reusing the table viewer's, not a sidebar; changed inherited values as a list of their own; module names without telling engine from game.
 - 2026-12-27: Member list after the user's test: "Own Properties" / "Own Components", a "Show all" checkbox with inherited ones faint, resizable popup that scrolls sideways.
 - 2026-12-27: Member list: root component in light orange, `RootComponent` names it instead of repeating its values, C++ defaults from the jmap (user).
+- 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Our code moved out of upstream's files where that changes nothing: the compiled code before and after is the same, member by member. Menus and commands stay, slimming them would
   mean rewriting (user). The splitter height isn't saved any more: no settings for now (user).
 - 2026-12-27: Side panel can be hidden with Ctrl+` (§13). Shortcut only, no button, so that upstream's files stay nearly as they are (user).

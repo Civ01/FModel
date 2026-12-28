@@ -125,7 +125,7 @@ public sealed class CurveAsset
 
     /// <summary>
     /// Reads a curve straight from the property tags by name and array index.
-    /// Channels left at their default value aren't serialized, so property order can't be trusted.
+    /// The engine stores the channel's number with each one, so their order doesn't matter. One that's missing would be empty.
     /// </summary>
     private static FRealCurve ReadCurve(UObject obj, string propertyName, int arrayIndex)
     {

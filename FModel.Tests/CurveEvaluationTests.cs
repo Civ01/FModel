@@ -7,7 +7,8 @@ using static FModel.Tests.CurveTestUtil;
 namespace FModel.Tests;
 
 /// <summary>
-/// FRichCurve.Eval must match UE 5.x (RealCurve.cpp, RichCurve.cpp, CurveEvaluation.cpp).
+/// FRichCurve.Eval must match the engine (RealCurve.cpp, RichCurve.cpp, CurveEvaluation.cpp). The expected values of the "Engine" tests come
+/// from the engine's own code, compiled for 4.23, 4.27, 5.1, 5.4, 5.6 and 5.8; they are the same in all of them unless noted.
 /// </summary>
 public class CurveEvaluationTests
 {
@@ -76,6 +77,76 @@ public class CurveEvaluationTests
     public void ConstantKeys_HoldUntilTheNextKeyTime(float time, float expected)
     {
         var curve = Curve(RCCE_Constant, RCCE_Constant, Key(0, 1, RCIM_Constant), Key(1, 2, RCIM_Constant), Key(2, 3, RCIM_Constant));
+        Assert.Equal(expected, curve.Eval(time), Precision);
+    }
+
+    [Theory]
+    [InlineData(-4f, 1.5f)]
+    [InlineData(-3f, 0f)]
+    [InlineData(-1.25f, 2.46094f)]
+    [InlineData(0f, 1f)]
+    [InlineData(3f, 0f)]
+    [InlineData(4.5f, 1.4375f)]
+    [InlineData(6f, -1f)]
+    [InlineData(7f, 0f)]
+    public void Engine_CubicWithExtrapolation(float time, float expected)
+    {
+        var curve = Curve(RCCE_Oscillate, RCCE_CycleWithOffset, Key(0, 1, RCIM_Cubic, 0, 2), Key(1, 2, RCIM_Cubic, -1, 3), Key(3, 0, RCIM_Cubic, 1));
+        Assert.Equal(expected, curve.Eval(time), Precision);
+    }
+
+    private const ERichCurveTangentWeightMode Both = ERichCurveTangentWeightMode.RCTWM_WeightedBoth;
+
+    /// <summary>From 4.26 on; older engines ignore the weights.</summary>
+    [Theory]
+    [InlineData(0f, 0f)]
+    [InlineData(0.1f, 0.20059f)]
+    [InlineData(0.25f, 0.488f)]
+    [InlineData(0.5f, 0.8745f)]
+    [InlineData(0.75f, 1.07468f)]
+    [InlineData(0.999f, 1.001f)]
+    [InlineData(1f, 1f)]
+    [InlineData(2f, 1f)]
+    public void Engine_WeightedTangents(float time, float expected)
+    {
+        var curve = Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic, 0, 2, Both, 0, 0.6f), Key(1, 1, RCIM_Cubic, -1, 0, Both, 0.5f));
+        Assert.Equal(expected, curve.Eval(time), Precision);
+    }
+
+    [Fact]
+    public void Engine_WeightedTangents_EndOnTheLastKey()
+    {
+        var curve = Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic, 0, 0, Both, 0, 0.2f), Key(1, 1, RCIM_Cubic, 0, 0, Both, 0.3f));
+        Assert.Equal(1f, curve.Eval(1f), Precision);
+    }
+
+    /// <summary>Close to where the cubic has a double root: the solver mustn't take it for one too early.</summary>
+    [Theory]
+    [InlineData(0.05f, 0.0127f)]
+    [InlineData(0.1f, 0.08938f)]
+    [InlineData(0.15f, 0.44278f)]
+    [InlineData(0.17f, 0.52803f)]
+    [InlineData(0.2f, 0.61337f)]
+    [InlineData(0.3f, 0.77169f)]
+    [InlineData(1f, 1f)]
+    public void Engine_WeightedTangents_NearADoubleRoot(float time, float expected)
+    {
+        var curve = Curve(RCCE_Constant, RCCE_Constant, Key(0, 0, RCIM_Cubic, 0, 0, Both, 0, 0.3f), Key(1, 1, RCIM_Cubic, 0, 0, Both, 1.2f));
+        Assert.Equal(expected, curve.Eval(time), Precision);
+    }
+
+    /// <summary>
+    /// Two keys at the same time at the very start or end: up to 5.1 the curve's first and last key win at exactly that time, from 5.2 on the inner ones (5 and 10).
+    /// Eval doesn't know the version and follows the older rule.
+    /// </summary>
+    [Theory]
+    [InlineData(-1f, 0f)]
+    [InlineData(0f, 0f)]
+    [InlineData(0.5f, 7.5f)]
+    [InlineData(1f, 20f)]
+    public void Engine_TwoEdgeKeysAtTheSameTime(float time, float expected)
+    {
+        var curve = Curve(RCCE_Constant, RCCE_Constant, Key(0, 0), Key(0, 5), Key(1, 10), Key(1, 20));
         Assert.Equal(expected, curve.Eval(time), Precision);
     }
 

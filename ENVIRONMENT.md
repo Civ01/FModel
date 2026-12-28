@@ -100,7 +100,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 258 passed, 11 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 286 passed, 11 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 298/310, 5.6 297/310, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 696 clean, 21 with warnings, **0 failed**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox) and 61 (Wild Omission) drawn, **0 failed**; then look at the pictures |
@@ -115,7 +115,7 @@ covered by any of them: check that in FModel itself (§5).
 | File | Tests | Covers |
 |---|---|---|
 | `ViewerCoreTests` | 8 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion |
-| `CurveEvaluationTests` | 22 | curve values before, between and after keys as in UE (linear, constant, cycle, oscillate) |
+| `CurveEvaluationTests` | 50 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
 | `RefGraphTests` | 45 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, type filter, selection, full dependency chain and its question, what the export queue logs |
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
