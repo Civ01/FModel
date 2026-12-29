@@ -51,6 +51,9 @@
                       Style="{StaticResource ViewerToolIcon}" Data="{StaticResource CurveIcon}" />
                 <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 12 0"
                            Text="{Binding Summary}" />
+                <ComboBox DockPanel.Dock="Left" MinWidth="140" MaxWidth="320" Height="22" Padding="6 2" FontSize="11" Margin="0 0 12 0" VerticalAlignment="Center"
+                          ItemsSource="{Binding Curves}" SelectedItem="{Binding Asset}" DisplayMemberPath="Name" ToolTip="Curves in this asset"
+                          Visibility="{Binding HasSeveral, Converter={StaticResource BoolToVisibilityConverter}}" />
 
                 <ItemsControl ItemsSource="{Binding Channels}" VerticalAlignment="Center"
                               Visibility="{Binding HasChannelToggles, Converter={StaticResource BoolToVisibilityConverter}}">

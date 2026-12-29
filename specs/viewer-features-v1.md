@@ -2,7 +2,7 @@
 
 Refreshed 2026-12-30. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
-Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
+What's open and ideas for later: `specs/TODO.md`. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
 | Feature | State |
 |---|---|
@@ -60,6 +60,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - **`HoverCard`** draws the card next to the pointer for the ref-graph and BP graph. `IDelayedHoverScene`: the canvas opens the card once the pointer has rested for 500 ms.
 - **`SkiaCanvasView`** hosts a scene: wheel zooms, left/middle/right-drag pans, F or double-click on empty space fits,
   right-click without dragging opens the menu. A resized view fits again until the user pans or zooms. Redraws on demand only. Logs frames ≥100 ms (at most every 5 s).
+  If drawing fails, the canvas shows the reason and logs it once, for every viewer (2026-12-30); before, it would have been FModel's "Fatal Error" box.
 - **Split view:** a viewer opens under the asset's JSON in the same tab (`ViewerSplitPanel`); a dragged splitter
   stays for all tabs until FModel closes, it isn't saved (user, 2026-12-28). "Open in Separate Tab" and close (×) in the toolbar.
 - **View models** (`FModel/ViewModels/Viewers`) own the camera, so it survives moving to another tab. Heavy work runs off
@@ -74,7 +75,14 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - Channels: Float 1, Vector X/Y/Z, LinearColor R/G/B/A, with a checkbox each. LinearColor also gets a gradient strip.
 - Axes with ticks and grid, key dots, dashed extrapolation before the first and after the last key. Hovering a key shows
   channel, time, value, interpolation and tangent mode. Ctrl+wheel zooms time only, Shift+wheel value only.
+  Keys of several channels at the same place are all on the card. Weights and the arriving tangent after a cubic key are there too.
 - Values come from CUE4Parse's own `Eval`, no second implementation.
+- **Several curves in one asset** (a Blueprint has one for each timeline track): a list in the toolbar, since 2026-12-30; before, only the first one showed. A link to one of them opens that one. If FModel's "Preview Worlds" is on, its 3D view of
+  the Blueprint comes first and the curves don't show.
+- **A channel that can't be read** isn't drawn; the plot, the checkbox and FModel's log say so. Until 2026-12-30 it looked like a curve without keys, a flat line at 0. The engine stores channels without keys as well, so a missing one is always a problem.
+- **Alpha without keys is 1**, as in the engine (all 7 color curves in the small games; it said 0 until 2026-12-30). Fit leaves channels without keys out if others have some.
+- **The strip has the asset's color adjustments** (`AdjustHue`, `AdjustSaturation`, …), as in the editor and the game; the lines are the channels themselves. No curve in our games uses them; the formula is the engine's, not tried on a real one.
+- Fit only adds room to constant curves; before, changes much smaller than the values looked flat.
 - Code: `FModel/Viewers/Curves` (`CurveAsset`, `CurveScene`). Hook: `CUE4ParseViewModel.CheckExport`.
 
 **CUE4Parse fixes** (8 lines; upstream has exactly the same since 2026-12-28, `9963e389` (#517), so they stop being ours with the next sync). Confirmed by the user with six assets made in 4.27 (2026-12-28), and checked against the engine's own code, compiled for 14 versions from 4.20 to 5.8:
@@ -94,6 +102,8 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
 - **Two keys at the same time at the very start or end** (4 of 2,771 curves in three games, e.g. `ATT_Troodon_CloseRoarDistance`): exactly at that time 5.2+ takes the inner key, older versions and CUE4Parse the outer one.
 - An earlier fix that followed 5.8 there is gone: it was wrong for UE4, and weighted curves dropped to their first value on the last key.
 
+Tested on all 828 curve assets of six sources (`ENVIRONMENT.md` §4).
+
 ## 4. Ref-graph
 
 ### What it shows
@@ -102,7 +112,7 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
 - Traversal is directional per side, like UE's Reference Viewer: Both = dependency chain + referencer chain from the root.
 - Imports that no mounted file provides aren't drawn; the node shows an unresolved badge.
 - **Every reference of a drawn node is either an edge or in one of its badges.** Until 2026-12-30 only imports leading away from the root were drawn: 41 of `WBP_MainMenu`'s (Wild Omission) between two drawn nodes were missing, some without
-  any badge. UE's Reference Viewer leaves those out too.
+  any badge. UE's Reference Viewer leaves those out too; an option for that is in `TODO.md`.
 - **What can't be shown is said** (2026-12-30), in the status line and with reasons in FModel's log:
   - "3 of unknown type": assets whose class can't be read; the Type filter doesn't find them. They're tried again once other mappings are loaded, before not until a restart.
   - "1 archive can't be read": damaged, or without the header that lists the imports. One of those used to stop the graph for the whole game. Find References (upstream's) still fails then.
@@ -238,7 +248,7 @@ first export that isn't inside another one.
 - Case, spaces and underscores are ignored and `ReceiveX` is also "Event X", so the editor's wording finds the internal names. Function owners,
   pin names and pin values aren't searched: too many hits.
 - A term in quotes has to be the whole name: `"Health"` doesn't find MaxHealth. "Find in Graph" in the member list (§5.11) uses that.
-- Searches the opened graph only; it's repeated when another graph is picked. Searching all functions: §8.
+- Searches the opened graph only; it's repeated when another graph is picked. Searching all functions: `TODO.md`.
 - FModel's window uses F3 for the JSON finder; it leaves the key to the viewer only while the viewer has focus.
 - Code: `BlueprintGraphSearch` (index of names per graph, made on the first search; 97 ms for The Isle's largest graph, 13.7k nodes).
 
@@ -435,7 +445,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
 - 2026-12-29: Go to Definition for interfaces: straight to the only Blueprint, a list if there are several (user).
 - 2026-12-29: The decompiler's tests fail on lost content, not only on exceptions, and run on all five games (user, after `SFPlayerControllerBP`). A list of simple rules (`BlueprintGraphChecks`), no stored graphs to compare with.
-- 2026-12-30: The ref-graph's tests were reviewed for blind spots like the decompiler's (user). Same approach: a few general rules and a check of whole games.
+- 2026-12-30: The tests of the ref-graph and the curve viewer were reviewed for blind spots like the decompiler's (user). Same approach: a few general rules and a check of whole games.
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -452,21 +462,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
-- **BP graph: Add Component by Class** as one node (§5.9). Needs an editor sample.
-- **Go to Definition: RepNotify variables** to their OnRep function, as the editor does.
-- **Plugin that pastes our copied graphs into the editor, compiles them and lists what broke:** only if testing by hand keeps finding problems (2026-12-29; the user pasted several in 4.27 without any).
-- **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
-- **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
-- **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.
-- **One jmap parse** shared by CUE4Parse and the decompiler.
-- **BP graph search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
-- **Widget preview**: materials beyond their main texture and color, list entries (the entry class drawn a few times).
-- **Widget preview: curtain rule.** "No texts or controls above" doesn't count lists, combo boxes and widgets drawn by C++ yet, so a page with a plain background and only
-  a list on it, lying over another page, would lose its background. Not seen in a game so far: wait for a real case (user). Fix: count those kinds in `WidgetPainter.IsContent`.
-- **Wider layout for big event graphs** (user, 2026-12-29). Events are laid out one below the other, so an event graph with many of them is a thin column: `BP_PlayerController` in The Isle has 116 events and is
-  7,391 wide and 62,117 high, which fit-to-view shrinks to a line. Instead: several columns of events side by side, filled in order from top to bottom, as many as make the whole about as wide as the canvas.
-  Fit-to-view would then show it up to about 5 times larger. Events stay in one piece, and wires between events (few) get longer. No setting: it would simply be how big event graphs look; small ones and functions stay as they are.
-- Macro drill-in.
+Moved to `specs/TODO.md` (2026-12-30), with everything else that's open.
 
 ## 9. String table and data table viewer
 Opens by itself under the JSON of a `UStringTable` or `UDataTable` (composite tables included), like the curve viewer. A string table is Key +

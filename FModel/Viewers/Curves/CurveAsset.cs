@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Objects;
+using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Engine.Curves;
+using CUE4Parse.UE4.Objects.UObject;
 using SkiaSharp;
 
 namespace FModel.Viewers.Curves;
@@ -15,7 +18,10 @@ public enum CurveAssetKind
     LinearColor
 }
 
-/// <summary>Read-only snapshot of one key, independent of the curve flavour.</summary>
+/// <summary>
+/// Read-only snapshot of one key, independent of the curve flavour. Only has the tangents that shape the line: arriving if the key before is cubic,
+/// leaving if this one is.
+/// </summary>
 public readonly record struct CurveKeyInfo(
     int Index,
     float Time,
@@ -23,7 +29,9 @@ public readonly record struct CurveKeyInfo(
     ERichCurveInterpMode InterpMode,
     ERichCurveTangentMode? TangentMode,
     float? ArriveTangent,
-    float? LeaveTangent);
+    float? LeaveTangent,
+    float? ArriveWeight = null,
+    float? LeaveWeight = null);
 
 public sealed class CurveChannel
 {
@@ -37,8 +45,11 @@ public sealed class CurveChannel
     public float FirstKeyTime => HasKeys ? Keys[0].Time : 0f;
     public float LastKeyTime => HasKeys ? Keys[^1].Time : 0f;
 
-    /// <summary>True when the curve evaluates to its default value everywhere (no keys and a set default).</summary>
-    public bool HasDefaultValueOnly => !HasKeys && Curve.DefaultValue != float.MaxValue;
+    /// <summary>Why the curve couldn't be read; null if it was. Without this it would look like one without keys.</summary>
+    public string Problem { get; init; }
+
+    /// <summary>What the engine takes for a channel without keys, if that isn't the curve's own default value.</summary>
+    public float? ValueWithoutKeys { get; init; }
 
     public CurveChannel(string name, FRealCurve curve, SKColor color)
     {
@@ -49,17 +60,21 @@ public sealed class CurveChannel
     }
 
     /// <summary>Evaluates the channel the way UE does, including pre/post infinity extrapolation.</summary>
-    public float Eval(double time) => Curve.Eval((float) time);
+    public float Eval(double time) => !HasKeys && ValueWithoutKeys is { } value ? value : Curve.Eval((float) time);
 
     private static IReadOnlyList<CurveKeyInfo> ExtractKeys(FRealCurve curve)
     {
         switch (curve)
         {
             case FRichCurve rich when rich.Keys is { Length: > 0 }:
-                return rich.Keys.Select((k, i) => new CurveKeyInfo(i, k.Time, k.Value, k.InterpMode,
-                    k.InterpMode == ERichCurveInterpMode.RCIM_Cubic ? k.TangentMode : null,
-                    k.InterpMode == ERichCurveInterpMode.RCIM_Cubic ? k.ArriveTangent : null,
-                    k.InterpMode == ERichCurveInterpMode.RCIM_Cubic ? k.LeaveTangent : null)).ToArray();
+                return rich.Keys.Select((k, i) =>
+                {
+                    var leaves = k.InterpMode == ERichCurveInterpMode.RCIM_Cubic;
+                    var arrives = i > 0 ? rich.Keys[i - 1].InterpMode == ERichCurveInterpMode.RCIM_Cubic : leaves;
+                    return new CurveKeyInfo(i, k.Time, k.Value, k.InterpMode, leaves ? k.TangentMode : null, arrives ? k.ArriveTangent : null, leaves ? k.LeaveTangent : null,
+                        arrives && k.TangentWeightMode is ERichCurveTangentWeightMode.RCTWM_WeightedArrive or ERichCurveTangentWeightMode.RCTWM_WeightedBoth ? k.ArriveTangentWeight : null,
+                        leaves && k.TangentWeightMode is ERichCurveTangentWeightMode.RCTWM_WeightedLeave or ERichCurveTangentWeightMode.RCTWM_WeightedBoth ? k.LeaveTangentWeight : null);
+                }).ToArray();
             case FSimpleCurve simple when simple.Keys is { Length: > 0 }:
                 return simple.Keys.Select((k, i) => new CurveKeyInfo(i, k.Time, k.Value, simple.InterpMode, null, null, null)).ToArray();
             default:
@@ -85,6 +100,22 @@ public sealed class CurveAsset
     public CurveAssetKind Kind { get; }
     public IReadOnlyList<CurveChannel> Channels { get; }
 
+    /// <summary>Its place in the package, which a link may have instead of the name.</summary>
+    public int ExportIndex { get; private set; }
+
+    /// <summary>The asset's Adjust… settings, which the game applies to the color; null if they change nothing.</summary>
+    public ColorAdjustments Adjustments { get; private init; }
+
+    /// <summary>Channels that couldn't be read, with the reason; null if all were.</summary>
+    public string Problem
+    {
+        get
+        {
+            var unread = Channels.Where(c => c.Problem != null).ToList();
+            return unread.Count == 0 ? null : string.Join(", ", unread.GroupBy(c => c.Problem).Select(g => $"{string.Join(", ", g.Select(c => c.Name))}: {g.Key}"));
+        }
+    }
+
     private CurveAsset(string name, CurveAssetKind kind, IReadOnlyList<CurveChannel> channels)
     {
         Name = name;
@@ -95,7 +126,23 @@ public sealed class CurveAsset
     /// <summary>Builds an asset from already-made channels (tests, embedded curves).</summary>
     public static CurveAsset FromChannels(string name, CurveAssetKind kind, IReadOnlyList<CurveChannel> channels) => new(name, kind, channels);
 
-    public static bool IsSupported(UObject obj) => obj is UCurveFloat or UCurveVector or UCurveLinearColor;
+    /// <summary>
+    /// All curves of a package, in its order: a Blueprint has one for each track of its timelines. <paramref name="known"/> is one of them, maybe of a class of the game's own.
+    /// </summary>
+    public static IReadOnlyList<CurveAsset> AllOf(IPackage package, UObject known)
+    {
+        var curves = new List<CurveAsset>();
+        for (var i = 0; i < package.ExportMapLength; i++)
+        {
+            var export = new FPackageIndex(package, i + 1).ResolvedObject;
+            var type = export?.Class?.Name.Text;
+            if (type is not ("CurveFloat" or "CurveVector" or "CurveLinearColor") && type != known.ExportType) continue;
+            if (export.Object?.Value is not { } loaded || !TryCreate(loaded, out var curve)) continue;
+            curve.ExportIndex = i;
+            curves.Add(curve);
+        }
+        return curves;
+    }
 
     public static bool TryCreate(UObject obj, out CurveAsset asset)
     {
@@ -103,21 +150,21 @@ public sealed class CurveAsset
         {
             UCurveFloat => new CurveAsset(obj.Name, CurveAssetKind.Float,
             [
-                new CurveChannel("Value", ReadCurve(obj, "FloatCurve", 0), FloatColor)
+                ReadChannel(obj, "Value", "FloatCurve", 0, FloatColor)
             ]),
             UCurveVector => new CurveAsset(obj.Name, CurveAssetKind.Vector,
             [
-                new CurveChannel("X", ReadCurve(obj, "FloatCurves", 0), RedColor),
-                new CurveChannel("Y", ReadCurve(obj, "FloatCurves", 1), GreenColor),
-                new CurveChannel("Z", ReadCurve(obj, "FloatCurves", 2), BlueColor)
+                ReadChannel(obj, "X", "FloatCurves", 0, RedColor),
+                ReadChannel(obj, "Y", "FloatCurves", 1, GreenColor),
+                ReadChannel(obj, "Z", "FloatCurves", 2, BlueColor)
             ]),
             UCurveLinearColor => new CurveAsset(obj.Name, CurveAssetKind.LinearColor,
             [
-                new CurveChannel("R", ReadCurve(obj, "FloatCurves", 0), RedColor),
-                new CurveChannel("G", ReadCurve(obj, "FloatCurves", 1), GreenColor),
-                new CurveChannel("B", ReadCurve(obj, "FloatCurves", 2), BlueColor),
-                new CurveChannel("A", ReadCurve(obj, "FloatCurves", 3), AlphaColor)
-            ]),
+                ReadChannel(obj, "R", "FloatCurves", 0, RedColor),
+                ReadChannel(obj, "G", "FloatCurves", 1, GreenColor),
+                ReadChannel(obj, "B", "FloatCurves", 2, BlueColor),
+                ReadChannel(obj, "A", "FloatCurves", 3, AlphaColor, 1f)
+            ]) { Adjustments = ColorAdjustments.Read(obj) },
             _ => null
         };
         return asset != null;
@@ -125,34 +172,66 @@ public sealed class CurveAsset
 
     /// <summary>
     /// Reads a curve straight from the property tags by name and array index.
-    /// The engine stores the channel's number with each one, so their order doesn't matter. One that's missing would be empty.
+    /// The engine stores the channel's number with each one, so their order doesn't matter. It also stores curves without keys, so one that's
+    /// missing is a problem: CUE4Parse stops at the first thing it can't read and keeps what it has.
     /// </summary>
-    private static FRealCurve ReadCurve(UObject obj, string propertyName, int arrayIndex)
+    private static CurveChannel ReadChannel(UObject obj, string name, string propertyName, int arrayIndex, SKColor color, float? withoutKeys = null)
     {
-        foreach (var property in obj.Properties)
+        string problem;
+        try
         {
-            if (property.Name.Text != propertyName || property.ArrayIndex != arrayIndex)
-                continue;
-
-            switch (property.Tag?.GenericValue)
+            var property = obj.Properties.FirstOrDefault(p => p.Name.Text == propertyName && p.ArrayIndex == arrayIndex);
+            switch (property?.Tag?.GenericValue)
             {
                 case FScriptStruct { StructType: FRealCurve curve }:
-                    return curve;
+                    return new CurveChannel(name, curve, color) { ValueWithoutKeys = withoutKeys };
                 case FScriptStruct { StructType: FStructFallback fallback }:
-                    return new FRichCurve(fallback);
+                    return new CurveChannel(name, new FRichCurve(fallback), color) { ValueWithoutKeys = withoutKeys };
             }
+            problem = property == null ? "not found in the asset" : "its data isn't a curve";
         }
-
-        return new FRichCurve(); // not serialized = default (empty) curve
+        catch (Exception e)
+        {
+            problem = e.GetBaseException().Message.Split('\n')[0].Trim();
+        }
+        return new CurveChannel(name, new FRichCurve(), color) { Problem = problem };
     }
 
-    /// <summary>
-    /// Unadjusted linear color at <paramref name="time"/> (alpha defaults to 1 when the A curve has no keys, like UE).
-    /// </summary>
+    /// <summary>Linear color at <paramref name="time"/> as the game gets it (<c>UCurveLinearColor::GetLinearColorValue</c>).</summary>
     public (float R, float G, float B, float A) EvalColor(double time)
     {
         if (Kind != CurveAssetKind.LinearColor) return (0, 0, 0, 1);
-        var a = Channels[3].HasKeys ? Channels[3].Eval(time) : 1f;
-        return (Channels[0].Eval(time), Channels[1].Eval(time), Channels[2].Eval(time), a);
+        var color = (Channels[0].Eval(time), Channels[1].Eval(time), Channels[2].Eval(time), Channels[3].Eval(time));
+        return Adjustments?.Apply(color) ?? color;
+    }
+}
+
+/// <summary>Settings of a color curve that change its color after the channels (<c>UCurveLinearColor::GetAdjustedColorValue</c>, the same in 4.27 and 5.8).</summary>
+public sealed record ColorAdjustments(float Hue, float Saturation, float Brightness, float BrightnessCurve, float Vibrance, float MinAlpha, float MaxAlpha)
+{
+    private static readonly ColorAdjustments None = new(0, 1, 1, 1, 0, 0, 1);
+
+    public static ColorAdjustments Read(UObject obj)
+    {
+        var read = new ColorAdjustments(Get("AdjustHue", None.Hue), Get("AdjustSaturation", None.Saturation), Get("AdjustBrightness", None.Brightness),
+            Get("AdjustBrightnessCurve", None.BrightnessCurve), Get("AdjustVibrance", None.Vibrance), Get("AdjustMinAlpha", None.MinAlpha), Get("AdjustMaxAlpha", None.MaxAlpha));
+        return read == None ? null : read;
+
+        float Get(string name, float ifNotStored) => obj.GetOrDefault(name, ifNotStored);
+    }
+
+    public (float R, float G, float B, float A) Apply((float R, float G, float B, float A) color)
+    {
+        var max = Math.Max(color.R, Math.Max(color.G, color.B));
+        var hsv = max <= 0 ? new FLinearColor(0, 0, 0, color.A) : new FLinearColor(color.R, color.G, color.B, color.A).LinearRGBToHsv();
+        var (hue, saturation, value) = (hsv.R + Hue, hsv.G, hsv.B * Brightness);
+        if (Math.Abs(BrightnessCurve - 1) > 1e-4f && BrightnessCurve != 0) value = MathF.Pow(value, BrightnessCurve);
+        if (Math.Abs(Vibrance) > 1e-4f) saturation += Math.Clamp(Vibrance, 0, 1) * 0.5f * MathF.Pow(1 - saturation, 5);
+        saturation = Math.Clamp(saturation * Saturation, 0, 1);
+        hue %= 360;
+        if (hue < 0) hue += 360;
+        if (max < 1 + 1e-4f) value = Math.Clamp(value, 0, 1); // colors above 1 stay above
+        var rgb = new FLinearColor(hue, saturation, value, 1).HSVToLinearRGB();
+        return (rgb.R, rgb.G, rgb.B, MinAlpha + (MaxAlpha - MinAlpha) * color.A);
     }
 }

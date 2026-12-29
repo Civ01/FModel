@@ -119,9 +119,31 @@ public class SkiaCanvasView : SKElement
         }
 
         // Draw in DIPs; the surface is in device pixels.
-        var dpiScale = (float) (e.Info.Width / ActualWidth);
-        canvas.Scale(dpiScale);
+        canvas.Scale((float) (e.Info.Width / ActualWidth));
+        var saved = canvas.Save();
+        try
+        {
+            Paint(canvas, theme, e.Info);
+        }
+        catch (Exception exception)
+        {
+            // Left alone, this would end up in FModel's Fatal Error box with every repaint.
+            canvas.RestoreToCount(saved);
+            canvas.Clear(theme.Background);
+            using var paint = new SKPaint { IsAntialias = true, Color = theme.Text, TextSize = theme.FontSize + 2, Typeface = Typefaces.Get(theme.FontFamily) };
+            var message = exception.GetBaseException().Message.Split('\n')[0];
+            canvas.DrawText($"This can't be drawn: {message}", 12, 24, paint);
+            if (_failedScene == Scene) return;
+            _failedScene = Scene;
+            Serilog.Log.Error(exception, "Viewer: {Scene} can't be drawn", Scene.GetType().Name);
+            FLogger.Append(ELog.Error, () => FLogger.Text($"The viewer can't draw this: {message}", Constants.WHITE, true));
+        }
+    }
 
+    private IViewerScene _failedScene;
+
+    private void Paint(SKCanvas canvas, ViewerTheme theme, SKImageInfo info)
+    {
         var size = ViewportSize;
         var view = View;
         view.FlipY = Scene.FlipY;
@@ -144,7 +166,7 @@ public class SkiaCanvasView : SKElement
         {
             _lastSlowFrameLog = Environment.TickCount64;
             Serilog.Log.Information("Viewer: slow frame {Elapsed} ms ({Scene}, {Width}x{Height} px, scale {Scale:F3})",
-                frame.ElapsedMilliseconds, Scene.GetType().Name, e.Info.Width, e.Info.Height, view.ScaleX);
+                frame.ElapsedMilliseconds, Scene.GetType().Name, info.Width, info.Height, view.ScaleX);
         }
     }
 

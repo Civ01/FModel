@@ -12,6 +12,7 @@ using FModel.Services;
 using FModel.Settings;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.BlueprintGraph;
+using FModel.Viewers.Curves;
 using FModel.Viewers.Tables;
 using FModel.Views;
 using FModel.Views.Resources.Controls;
@@ -19,7 +20,7 @@ using Serilog;
 
 namespace FModel.ViewModels;
 
-/// <summary>What our viewers need from here. In a file of its own to keep upstream's as it is; it calls <see cref="ShowTable"/> from <see cref="CheckExport"/>.</summary>
+/// <summary>What our viewers need from here. In a file of its own to keep upstream's as it is; it calls <see cref="ShowCurves"/> and <see cref="ShowTable"/> from <see cref="CheckExport"/>.</summary>
 public partial class CUE4ParseViewModel
 {
     /// <summary>Local mappings file (.usmap/.jmap) currently applied, or null when mappings came from an endpoint or none.</summary>
@@ -67,6 +68,29 @@ public partial class CUE4ParseViewModel
         Extract(cancellationToken, entry, true);
         var tab = TabControl.SelectedTab;
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new WidgetViewerViewModel(entry)));
+    }
+
+    /// <summary>
+    /// Shows a curve under the JSON, with a list if the package has several (timelines of a Blueprint). A link to one of them opens that one.
+    /// What can't be read is logged.
+    /// </summary>
+    private void ShowCurves(UObject curve, IPackage pkg)
+    {
+        var tab = TabControl.SelectedTab;
+        try
+        {
+            var curves = CurveAsset.AllOf(pkg, curve);
+            var shown = curves.FirstOrDefault(c => c.Name == tab.ScrollTrigger || c.ExportIndex.ToString() == tab.ScrollTrigger) ?? curves.FirstOrDefault(c => c.Name == curve.Name) ?? curves.FirstOrDefault();
+            if (shown == null) throw new NotSupportedException($"unknown kind of curve ({curve.ExportType})");
+            Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new CurveViewerViewModel(curves, shown)));
+            foreach (var unread in curves.Where(c => c.Problem != null))
+                FLogger.Append(ELog.Warning, () => FLogger.Text($"Curve {unread.Name} couldn't be read completely: {unread.Problem}. The log file may say more", Constants.WHITE, true));
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Curve: couldn't show {Curve}", curve.Name);
+            FLogger.Append(ELog.Error, () => FLogger.Text($"Curve {curve.Name} can't be shown: {e.GetBaseException().Message.Split('\n')[0]}", Constants.WHITE, true));
+        }
     }
 
     /// <summary>Shows a string table or data table under the JSON, or the layout of a Blueprint struct or enum over it. A problem is logged and leaves the JSON as it is.</summary>

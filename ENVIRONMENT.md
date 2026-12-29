@@ -36,7 +36,7 @@ its own new, empty folder.
 | `/home/claude/jmapz/` | jmaps: `server1228/IsleServer_28.12.2026.jmap` (**use this one**, same build as the archives), older: `client/TheIsle_Client.jmap` (2026-12-17), `TheIsle.jmap` (2026-10-30) |
 | `/tmp/paks/Content/Paks` | user's small IoStore test paks ("Moadra" mod). **In /tmp.** Re-extract from the upload `/mnt/user-data/uploads/*-Content.7z` with `py7zr` into `/tmp/paks`. |
 | `/tmp/wp12` | Wine prefix. **In /tmp: lost on purge**; `setup.sh prefix` recreates it. |
-| `/home/claude/fmodel/specs/` | viewer spec and proposals. The claude.ai project has copies at the same paths: edit here first, then update the copy. |
+| `/home/claude/fmodel/specs/` | viewer spec, TODO and proposals. The claude.ai project has copies at the same paths: edit here first, then update the copy. |
 | `/home/claude/docs/` | `ENVIRONMENT.md` as uploaded to the claude.ai project (repo file + §10) |
 
 ## 3. Repos, branches, pushing
@@ -104,17 +104,18 @@ its own new, empty folder.
 
 ### Tests
 
-All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Eight kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Nine kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 398 passed, 13 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 448 passed, 14 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 556/574, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations; the test insists on both, and on 25 assets per kind), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 | **References** | `tools/dev-env/bp-tests.sh refs` (~10 s; The Isle runs with `game`, 25 s) | ref-graph data, class reading or CUE4Parse's reader changed, and after an upstream sync | Wild Omission 4,812 packages with 3,240 imports, sample 5.6 18 and 31, 5.8 5 and 5, The Isle 55,435 and 269,664; **0 problems** |
+| **Curves** | `tools/dev-env/bp-tests.sh curves` (~20 s; The Isle runs with `game`, 1 min) | curve viewer changed, and after an upstream sync | curves: Wild Omission 5, Sandfox 35, Road Nations 4, Lotto 4, 4.27 samples 6, The Isle 774; **0 problems** |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~1 min; The Isle runs with `game`) | member list changed, and after an upstream sync | 293 (Wild Omission), 485 (Sandfox) and 1,299 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 2,087, 2,342; C++ defaults 17,770, 31,328, 107,506 |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -126,6 +127,7 @@ covered by any of them: check that in FModel itself (§5).
 |---|---|---|
 | `ViewerCoreTests` | 9 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion, a kept place |
 | `CurveEvaluationTests` | 56 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo. "Editor" tests: the user's 4.27 assets, cooked ones and editor pictures in `/home/claude/samples/curves427` (not in the repo) |
+| `CurveRulesTests` | 50 | from asset to picture, on 41 made-up curves: the line is where the curve is and nowhere else, a dot on every key, the card has the asset's numbers, Fit uses the space; channels read by their number, unreadable ones named, color adjustments, the strip's color |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
 | `RefGraphTests` | 47 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter and Hide filtered, selection, full dependency chain and its question, what the export queue logs |
 | `RefGraphRulesTests` | 41 | rules for any ref-graph, on random ones: every node within the depth is there, every reference is an edge or in a badge, nothing overlaps, Hide filtered stays connected to the root, everything counted is drawn; assets that can't be read say why and are tried again with other mappings |
@@ -223,6 +225,9 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   Names that aren't in the archives are only listed. Packages have that list of names since UE 5.3, so older games can't be checked this way.
 - With the small samples also: the same archive twice plus one whose data is all zeros. The damaged one has to be named and may not hide the others.
 - Not covered by any test: the views and view models (WPF), such as what a failure looks like in FModel. That "Show Ref-Graph" didn't open without mappings was only seen by trying it.
+
+**Curves** (`CurveGameTests`, 2026-12-30, after a review as for the ref-graph): every curve asset of a game, also those inside Blueprints: all are offered in the viewer, no channel is missing, the keys are the asset's, and the rules
+of `CurveChecks` hold for each (drawn pixel by pixel at three zooms, hovered key by key).
 
 **Finding out why a graph is wrong**
 1. `bp-problems.txt` or `bp-locals.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).

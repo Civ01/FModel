@@ -23,6 +23,6 @@ public partial class CurveViewerView : UserControl
         if (DataContext is not ViewerViewModel viewer || viewer.Owner is null) return;
         var png = CurveCanvas.ExportPng(area);
         if (png is null) return;
-        viewer.Owner.SaveViewerImage(png, viewer.Title, true);
+        viewer.Owner.SaveViewerImage(png, viewer is CurveViewerViewModel { HasSeveral: true } curves ? curves.Asset.Name : viewer.Title, true);
     }
 }

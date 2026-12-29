@@ -91,7 +91,6 @@ using FModel.Integrations;
 using FModel.Services;
 using FModel.Settings;
 using FModel.ViewModels.Viewers;
-using FModel.Viewers.Curves;
 using FModel.Views;
 using FModel.Views.Resources.Controls;
 using Newtonsoft.Json;
@@ -1313,9 +1312,9 @@ public partial class CUE4ParseViewModel : ViewModel
                 TabControl.SelectedTab.SetDocumentText(luaScript.Code, false, false);
                 return true;
             }
-            case UCurveBase when isNone && updateUi && pointer.Object.Value is { } curveObject && CurveAsset.TryCreate(curveObject, out var curveAsset):
+            case UCurveBase when isNone && updateUi && pointer.Object.Value is { } curveObject:
             {
-                TabControl.SelectedTab.SetViewer(new CurveViewerViewModel(curveAsset));
+                ShowCurves(curveObject, pkg);
                 return true;
             }
             case UDataTable or UStringTable when isNone && updateUi && pointer.Object.Value is { } tableObject:

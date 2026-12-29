@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds FModel.Tests and runs the Blueprint, table, widget and reference checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
+# Builds FModel.Tests and runs the Blueprint, table, widget, reference and curve checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
 # Ends with "all passed", or with the list of what failed and exit code 1.
 #   tools/dev-env/bp-tests.sh                    # everything below
 #   tools/dev-env/bp-tests.sh samples            # editor samples (4.27, 5.6, 5.8)
@@ -7,13 +7,15 @@
 #   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of three games
 #   tools/dev-env/bp-tests.sh exports            # "Selected Only" against FModel's normal export, all mesh formats
 #   tools/dev-env/bp-tests.sh refs               # the ref-graph's data against the packages, in one game and two samples
+#   tools/dev-env/bp-tests.sh curves             # every curve asset of the four small games and the 4.27 samples
 #   tools/dev-env/bp-tests.sh members            # member lists of all Blueprints of two games
-#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # references, tables, member lists and graphs of The Isle. ISLE_JMAP=….usmap: the graphs without a .jmap
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # references, curves, tables, member lists and graphs of The Isle. ISLE_JMAP=….usmap: the graphs without a .jmap
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
 SAMPLES=${SAMPLES:-/home/claude/samples/v17}
 WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
+CURVES=${CURVES:-/home/claude/samples/curves427}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/server1228/IsleServer_28.12.2026.jmap}
 export PATH=/opt/dotnet:$PATH DOTNET_ROOT=/opt/dotnet CUE4PARSE_SKIP_NATIVE=1
@@ -87,6 +89,18 @@ refs() {
 }
 REF_LINES='references:|Assert'
 
+curves() {
+  local games=("Wild Omission|$WIDGETS/WildOmission/Paks|$WIDGETS/WildOmission/Wild.jmap|GAME_UE5_3" "Sandfox|$WIDGETS/Sandfox-WindowsNoEditor/Paks|$(sample_jmap 4.27)|GAME_UE4_27"
+    "Road Nations|$(paks_of RoadNations)|none|GAME_UE4_26" "Lotto|$(paks_of Lotto)|none|GAME_UE4_26" "samples 4.27|$CURVES|$(sample_jmap 4.27)|GAME_UE4_27")
+  local entry name paks jmap game
+  for entry in "${games[@]}"; do
+    IFS='|' read -r name paks jmap game <<< "$entry"
+    echo "== curves: $name"
+    CURVES_PAKS=$paks CURVES_JMAP=$jmap CURVES_GAME=$game check "curves: $name" CurveGameTests "$CURVE_LINES"
+  done
+}
+CURVE_LINES='curves:|Assert'
+
 members() {
   echo "== members: Wild Omission, Sandfox"
   BPGRAPH_PAKS=$WIDGETS/WildOmission/Paks BPGRAPH_JMAP=$WIDGETS/WildOmission/Wild.jmap BPGRAPH_GAME=GAME_UE5_3 check "members: Wild Omission" BlueprintMembersGameTests "$MEMBER_LINES"
@@ -100,6 +114,7 @@ game() {
   export BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY
   if [[ $ISLE_JMAP == *.jmap ]]; then # with a .usmap: only the graphs
     REFS_PAKS=$ISLE_PAKS REFS_JMAP=$ISLE_JMAP REFS_GAME=GAME_UE5_6 REFS_AES=$ISLE_AES_KEY check "The Isle: references" RefIndexGameTests.Index_IsWhatThePackagesImport "$REF_LINES"
+    CURVES_PAKS=$ISLE_PAKS CURVES_JMAP=$ISLE_JMAP CURVES_GAME=GAME_UE5_6 CURVES_AES=$ISLE_AES_KEY check "The Isle: curves" CurveGameTests "$CURVE_LINES"
     check "The Isle: tables" TableSampleTests.Tables_OfAGame_Read '^   tables:|^   layouts:|^     [A-Z]'
     check "The Isle: members" BlueprintMembersGameTests "$MEMBER_LINES"
   fi
@@ -129,8 +144,9 @@ case ${1:-all} in
   widgets) widgets ;;
   exports) exports ;;
   refs) refs ;;
+  curves) curves ;;
   members) members ;;
-  all) samples; graphs; widgets; exports; refs; members; game ;;
-  *) echo "unknown: $1 (samples, graphs, widgets, exports, refs, members, game or dump)" >&2; exit 1 ;;
+  all) samples; graphs; widgets; exports; refs; curves; members; game ;;
+  *) echo "unknown: $1 (samples, graphs, widgets, exports, refs, curves, members, game or dump)" >&2; exit 1 ;;
 esac
 if [[ ${#FAILED[@]} == 0 ]]; then echo "== all passed"; else printf '== FAILED: %s\n' "${FAILED[@]}"; exit 1; fi

@@ -1,6 +1,6 @@
 # Viewer proposals (not scheduled)
 
-Ideas put forward but not approved for work yet. Older ones are in `specs/viewer-features-v1.md` §8 (Backburner).
+Ideas put forward but not approved for work yet. The list of everything that's open is `specs/TODO.md`.
 This file lives in Civ01/FModel (`specs/`); the claude.ai project holds a copy.
 
 ## BP graph: Shift-drag moves a node with everything wired to it

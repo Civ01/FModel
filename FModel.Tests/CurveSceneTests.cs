@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using CUE4Parse.UE4.Objects.Engine.Curves;
 using FModel.Viewers.Core;
 using FModel.Viewers.Curves;
@@ -82,6 +83,7 @@ public class CurveSceneTests
 
         var keyOnScreen = view.ToScreen(0.6, 1.2);
         Assert.True(scene.UpdateHover(new SKPoint(keyOnScreen.X + 3, keyOnScreen.Y - 2), view));
+        Assert.Equal(["Value  ·  key 2/5", "Time   0.6", "Value  1.2", "Interp Cubic (Auto)", "Tangents  in 0  out 0"], scene.HoverLines(view, ViewerTheme.Dark).Select(l => l.Text));
     }
 
     [Fact]

@@ -45,6 +45,7 @@ public sealed class CurveScene : IViewerScene
     }
 
     public IEnumerable<CurveChannel> VisibleChannels => Asset.Channels.Where(c => c.IsVisible);
+    private IEnumerable<CurveChannel> DrawnChannels => VisibleChannels.Where(c => c.Problem == null);
 
     /// <summary>Call after toggling channel visibility.</summary>
     public void NotifyChannelsChanged()
@@ -66,7 +67,9 @@ public sealed class CurveScene : IViewerScene
         if (channels.Count == 0) channels = Asset.Channels.ToList();
         if (channels.Count == 0) return null;
 
+        // Channels without keys are left out if there are others: alpha is 1 then, which would squeeze a dark color.
         var keyed = channels.Where(c => c.HasKeys).ToList();
+        if (keyed.Count > 0) channels = keyed;
         double minT, maxT;
         if (keyed.Count > 0)
         {
@@ -93,6 +96,7 @@ public sealed class CurveScene : IViewerScene
         {
             foreach (var key in channel.Keys)
             {
+                if (!float.IsFinite(key.Value)) continue;
                 minV = Math.Min(minV, key.Value);
                 maxV = Math.Max(maxV, key.Value);
             }
@@ -112,10 +116,10 @@ public sealed class CurveScene : IViewerScene
             maxV = 1;
         }
 
-        var bounds = new WorldBounds(minT, minV, maxT, maxV)
-            .EnsureSize(1e-6, Math.Max(Math.Abs(maxV) * 0.2, 0.2))
-            .Inflate(0.04, 0.08);
-        return bounds;
+        // Only a constant curve gets room added; small changes are to be seen.
+        var size = Math.Max(Math.Abs(minV), Math.Abs(maxV));
+        var room = maxV - minV > size * 1e-5 ? 0 : size > 0 ? size * 0.2 : 0.2;
+        return new WorldBounds(minT, minV, maxT, maxV).EnsureSize(1e-6, room).Inflate(0.04, 0.08);
     }
 
     public bool UpdateHover(SKPoint? pointer, ViewTransform view)
@@ -128,13 +132,13 @@ public sealed class CurveScene : IViewerScene
         if (pointer is { } p)
         {
             var best = KeyHitRadius * KeyHitRadius;
-            foreach (var channel in VisibleChannels)
+            foreach (var channel in DrawnChannels)
             {
                 foreach (var key in channel.Keys)
                 {
                     var s = view.ToScreen(key.Time, key.Value);
                     var d = (s.X - p.X) * (s.X - p.X) + (s.Y - p.Y) * (s.Y - p.Y);
-                    if (d > best) continue;
+                    if (!(d <= best)) continue; // also if it isn't a number
                     best = d;
                     _hoveredKey = (channel, key);
                 }
@@ -162,7 +166,7 @@ public sealed class CurveScene : IViewerScene
         canvas.ClipRect(plot);
         DrawGrid(canvas, view, theme, xTicks, yTicks);
 
-        var channels = VisibleChannels.ToList();
+        var channels = DrawnChannels.ToList();
         foreach (var channel in channels)
             DrawChannel(canvas, view, channel);
         foreach (var channel in channels)
@@ -178,7 +182,12 @@ public sealed class CurveScene : IViewerScene
         if (Asset.Kind == CurveAssetKind.LinearColor)
             DrawGradientStrip(canvas, view, theme);
 
-        if (channels.Count == 0)
+        if (Asset.Problem != null)
+        {
+            using var hint = new SKPaint { IsAntialias = true, Color = theme.Text, TextSize = theme.FontSize, Typeface = typeface };
+            canvas.DrawText($"Couldn't be read: {string.Join(", ", Asset.Channels.Where(c => c.Problem != null).Select(ChannelLabel))} (see the log)", plot.Left + 8, plot.Top + 16, hint);
+        }
+        else if (channels.Count == 0)
         {
             using var hint = new SKPaint { IsAntialias = true, Color = theme.TextDim, TextSize = theme.FontSize + 2, Typeface = typeface, TextAlign = SKTextAlign.Center };
             canvas.DrawText("No channels visible", plot.MidX, plot.MidY, hint);
@@ -226,13 +235,16 @@ public sealed class CurveScene : IViewerScene
         }
 
         text.TextAlign = SKTextAlign.Right;
+        // Long numbers get smaller instead of losing their first digits.
+        var (fontSize, widest) = (text.TextSize, yTicks.Values().Select(v => text.MeasureText(yTicks.Format(v))).DefaultIfEmpty().Max());
+        text.TextSize *= Math.Min(1f, (plot.Left - 8) / Math.Max(1f, widest));
         foreach (var v in yTicks.Values())
         {
             var y = view.ToScreenY(v);
             if (y < plot.Top - 0.5f || y > plot.Bottom + 0.5f) continue;
             canvas.DrawText(yTicks.Format(v), plot.Left - 6, y + textHeight * 0.5f - metrics.Descent, text);
         }
-        text.TextAlign = SKTextAlign.Left;
+        (text.TextSize, text.TextAlign) = (fontSize, SKTextAlign.Left);
     }
 
     private static void DrawChannel(SKCanvas canvas, ViewTransform view, CurveChannel channel)
@@ -366,7 +378,7 @@ public sealed class CurveScene : IViewerScene
         canvas.DrawLine(x, view.Plot.Top, x, view.Plot.Bottom, line);
 
         var t = view.ToWorldX(p.X);
-        foreach (var channel in VisibleChannels)
+        foreach (var channel in DrawnChannels)
         {
             var v = channel.Eval(t);
             if (!float.IsFinite(v)) continue;
@@ -408,30 +420,62 @@ public sealed class CurveScene : IViewerScene
         canvas.DrawRect(strip, border);
     }
 
-    private void DrawHoverCard(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme, SKTypeface typeface)
+    /// <summary>
+    /// What the card at the pointer says: the hovered key, with those of other channels it covers, or the values at that time.
+    /// </summary>
+    public IReadOnlyList<(string Text, SKColor Color)> HoverLines(ViewTransform view, ViewerTheme theme)
     {
-        if (_pointer is not { } p) return;
-
         var lines = new List<(string Text, SKColor Color)>();
-        if (_hoveredKey is { } hk)
+        if (_pointer is not { } p) return lines;
+        if (_hoveredKey is { } hovered)
         {
-            var key = hk.Key;
-            lines.Add(($"{ChannelLabel(hk.Channel)}  ·  key {key.Index + 1}/{hk.Channel.Keys.Count}", hk.Channel.Color));
-            lines.Add(($"Time   {FormatNumber(key.Time)}", theme.Text));
-            lines.Add(($"Value  {FormatNumber(key.Value)}", theme.Text));
-            lines.Add(($"Interp {InterpName(key.InterpMode)}{(key.TangentMode is { } tm ? $" ({TangentName(tm)})" : "")}", theme.TextDim));
-            if (key.ArriveTangent is { } arrive && key.LeaveTangent is { } leave)
-                lines.Add(($"Tangents  in {FormatNumber(arrive)}  out {FormatNumber(leave)}", theme.TextDim));
+            var at = view.ToScreen(hovered.Key.Time, hovered.Key.Value);
+            var here = new List<(CurveChannel Channel, CurveKeyInfo Key)>();
+            foreach (var channel in DrawnChannels)
+            {
+                if (channel == hovered.Channel) here.Add(hovered);
+                else if (channel.Keys.Select(k => (Key: k, Distance: SKPoint.Distance(view.ToScreen(k.Time, k.Value), at))).Where(k => k.Distance < KeyRadius).OrderBy(k => k.Distance).ToList() is [var nearest, ..])
+                    here.Add((channel, nearest.Key));
+            }
+            foreach (var same in here.GroupBy(k => (k.Key.Time, k.Key.Value)))
+            {
+                foreach (var (channel, key) in same)
+                    lines.Add(($"{ChannelLabel(channel)}  ·  key {key.Index + 1}/{channel.Keys.Count}", channel.Color));
+                lines.Add(($"Time   {FormatNumber(same.Key.Time)}", theme.Text));
+                lines.Add(($"Value  {FormatNumber(same.Key.Value)}", theme.Text));
+                foreach (var details in same.GroupBy(k => Describe(k.Key)))
+                {
+                    var whose = details.Count() == same.Count() ? "" : $"{string.Join(", ", details.Select(k => ChannelLabel(k.Channel)))}: ";
+                    lines.AddRange(details.Key.Split('\n').Select(line => (whose + line, theme.TextDim)));
+                }
+            }
         }
         else if (view.Plot.Contains(p))
         {
             var t = view.ToWorldX(p.X);
             lines.Add(($"Time  {FormatNumber(t)}", theme.Text));
-            foreach (var channel in VisibleChannels)
+            foreach (var channel in DrawnChannels)
                 lines.Add(($"{ChannelLabel(channel)}  {FormatNumber(channel.Eval(t))}", channel.Color));
         }
+        return lines;
+    }
 
-        if (lines.Count == 0) return;
+    private static string Describe(CurveKeyInfo key)
+    {
+        var text = $"Interp {InterpName(key.InterpMode)}{(key.TangentMode is { } mode ? $" ({TangentName(mode)})" : "")}";
+        if (key.ArriveTangent == null && key.LeaveTangent == null) return text;
+        text += "\nTangents";
+        if (key.ArriveTangent is { } arrive) text += $"  in {FormatNumber(arrive)}{Weight(key.ArriveWeight)}";
+        if (key.LeaveTangent is { } leave) text += $"  out {FormatNumber(leave)}{Weight(key.LeaveWeight)}";
+        return text;
+
+        static string Weight(float? weight) => weight is { } w ? $" (weight {FormatNumber(w)})" : "";
+    }
+
+    private void DrawHoverCard(SKCanvas canvas, SKSize viewport, ViewTransform view, ViewerTheme theme, SKTypeface typeface)
+    {
+        var lines = HoverLines(view, theme);
+        if (_pointer is not { } p || lines.Count == 0) return;
 
         using var paint = new SKPaint { IsAntialias = true, TextSize = theme.FontSize, Typeface = typeface };
         var metrics = paint.FontMetrics;
@@ -470,7 +514,7 @@ public sealed class CurveScene : IViewerScene
         var abs = Math.Abs(value);
         if (abs != 0 && (abs < 1e-4 || abs >= 1e7))
             return value.ToString("0.###E+0", CultureInfo.InvariantCulture);
-        return value.ToString("0.####", CultureInfo.InvariantCulture);
+        return value.ToString(abs < 1 ? "G4" : "0.####", CultureInfo.InvariantCulture);
     }
 
     public static string InterpName(ERichCurveInterpMode mode) => mode switch
@@ -488,6 +532,7 @@ public sealed class CurveScene : IViewerScene
         ERichCurveTangentMode.RCTM_User => "User",
         ERichCurveTangentMode.RCTM_Break => "Break",
         ERichCurveTangentMode.RCTM_None => "None",
+        (ERichCurveTangentMode) 4 => "Smart Auto", // since 5.3, CUE4Parse doesn't have it
         _ => mode.ToString()
     };
 
