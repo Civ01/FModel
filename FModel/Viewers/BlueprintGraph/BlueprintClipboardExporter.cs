@@ -60,10 +60,13 @@ public sealed record BlueprintClipboardContext
     public BlueprintClipboardFormat Format { get; init; } = BlueprintClipboardFormat.Default;
 
     /// <summary>
-    /// For an event's function name, the function it overrides (<c>/Script/Engine.Actor:ReceiveBeginPlay</c>), or null
-    /// for a custom event. Cooked Blueprints keep this as the function's super struct.
+    /// For an event's or function's name, the one it overrides (<c>/Script/Engine.Actor:ReceiveBeginPlay</c>) or implements (an interface's), or null
+    /// for the Blueprint's own. Cooked Blueprints keep what's overridden as the function's super struct.
     /// </summary>
     public Func<string, string> OverriddenFunction { get; init; } = _ => null;
+
+    /// <summary>Whether a class is a gameplay ability's task, which has a node class of its own.</summary>
+    public Func<string, bool> IsAbilityTask { get; init; } = _ => false;
 
     /// <summary>This Blueprint's class and its ancestors: a function or variable owned by one of them, used without a target, is "self".</summary>
     public IReadOnlySet<string> SelfClasses { get; init; } = new HashSet<string>();
@@ -640,6 +643,8 @@ public static class BlueprintClipboardExporter
         public static NodeWriter For(BPNode node, BlueprintClipboardContext context)
         {
             var format = context.Format;
+            // Without a jmap only the engine's own are known.
+            bool AbilityTask(K2Node_AsyncTask t) => context.IsAbilityTask(t.FactoryClass) || t.FactoryClass.StartsWith("/Script/GameplayAbilities.AbilityTask_", StringComparison.Ordinal);
             switch (node)
             {
                 case K2Node_PromotableOperator op:
@@ -676,6 +681,34 @@ public static class BlueprintClipboardExporter
                         Properties = () => ["bReturnByRefDesired=False"],
                         IncludePin = pin => pin.PinName is not ("Target" or "self"),
                         PinName = pin => pin.PinName switch { "TargetArray" => "Array", "Index" => "Dimension 1", "Item" => "Output", _ => pin.PinName },
+                    };
+
+                case K2Node_Message message:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_Message",
+                        Properties = () => [$"FunctionReference={MemberReference(message.OuterName, message.FunctionName, context)}"],
+                        SelfClass = "/Script/CoreUObject.Object", // anything can get a message
+                    };
+
+                // The editor has nodes for these two; the function's Enum input follows from the value's type.
+                case K2Node_CallFunction { FunctionName: "GetEnumeratorUserFriendlyName" or "GetEnumeratorName", OuterName: "/Script/Engine.KismetNodeHelperLibrary" } enumName:
+                    return new NodeWriter
+                    {
+                        ClassName = enumName.FunctionName == "GetEnumeratorName" ? "K2Node_GetEnumeratorName" : "K2Node_GetEnumeratorNameAsString",
+                        IncludePin = pin => pin.PinName is "EnumeratorValue" or "ReturnValue",
+                        PinName = pin => pin.PinName == "EnumeratorValue" ? "Enumerator" : pin.PinName,
+                    };
+
+                case K2Node_CreateDelegate create:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_CreateDelegate",
+                        Properties = () => [$"SelectedFunctionName={Quote(create.FunctionName)}"],
+                        SelfClass = "/Script/CoreUObject.Object",
+                        SelfFriendlyName = "NSLOCTEXT(\"K2Node\", \"CreateDelegate_ObjectInputName\", \"Object\")",
+                        PinName = pin => pin == create.ObjectPin ? "self" : "OutputDelegate",
+                        PinExtras = pin => pin == create.EventPin ? ("NSLOCTEXT(\"K2Node\", \"CreateDelegate_DelegateOutName\", \"Event\")", null, false) : null,
                     };
 
                 case K2Node_CallFunction call:
@@ -846,6 +879,15 @@ public static class BlueprintClipboardExporter
                         },
                     };
 
+                case K2Node_CreateDragDropOperation:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_CreateDragDropOperation",
+                        Module = "UMGEditor",
+                        IncludePin = pin => !pin.IsHidden, // the library it compiles to
+                        PinName = pin => pin.PinName == "OperationClass" ? "Class" : DefaultPinName(pin),
+                    };
+
                 case K2Node_SetFieldsInStruct setFields when !string.IsNullOrEmpty(setFields.StructPath) && setFields.StructPath != None && setFields.StructPath.Contains('.'):
                     var setStructType = setFields.StructPath;
                     var memberStart = setFields.Input.IndexOf(setFields.StructRefPin) + 1;
@@ -933,10 +975,16 @@ public static class BlueprintClipboardExporter
                     };
 
                 case K2Node_FunctionResult:
+                    var resultOf = context.OverriddenFunction(context.GraphName);
                     return new NodeWriter
                     {
                         ClassName = "K2Node_FunctionResult",
-                        Properties = () => [$"FunctionReference=(MemberName={Quote(context.GraphName)})"],
+                        Properties = () =>
+                        [
+                            resultOf == null
+                                ? $"FunctionReference=(MemberName={Quote(context.GraphName)})"
+                                : $"FunctionReference=(MemberParent={ObjectRef(ClassOfClass(OwnerOf(resultOf)), OwnerOf(resultOf), format)},MemberName={Quote(context.GraphName)})",
+                        ],
                     };
 
                 case K2Node_IfThenElse:
@@ -1058,14 +1106,14 @@ public static class BlueprintClipboardExporter
                 case K2Node_AsyncTask { FactoryFunction: "CreateMoveToProxyObject", FactoryClass: "/Script/AIModule.AIBlueprintHelperLibrary" }:
                     return new NodeWriter { ClassName = "K2Node_AIMoveTo", Module = "AIGraph" };
 
-                // Nodes for UBlueprintAsyncActionBase factories (Download Image, …), and AI tasks (those written from the engine
-                // source, no editor sample yet). Others (ability tasks, online calls) have node classes of their own that the call doesn't tell.
+                // Nodes for UBlueprintAsyncActionBase factories (Download Image, …), AI tasks and gameplay abilities' tasks.
+                // Others (online calls) have node classes of their own that the call doesn't tell.
                 case K2Node_AsyncTask task when !string.IsNullOrEmpty(task.ProxyClass) && task.ProxyClass != None &&
-                                                (task.ActivateFunction == "Activate" || task.ActivateFunction == "ReadyForActivation" && task.FactoryClass.StartsWith("/Script/AIModule.", StringComparison.Ordinal)):
+                                                (task.ActivateFunction == "Activate" || task.ActivateFunction == "ReadyForActivation" && (task.FactoryClass.StartsWith("/Script/AIModule.", StringComparison.Ordinal) || AbilityTask(task))):
                     return new NodeWriter
                     {
-                        ClassName = task.ActivateFunction == "Activate" ? "K2Node_AsyncAction" : "K2Node_LatentGameplayTaskCall",
-                        Module = task.ActivateFunction == "Activate" ? "BlueprintGraph" : "GameplayTasksEditor",
+                        ClassName = task.ActivateFunction == "Activate" ? "K2Node_AsyncAction" : AbilityTask(task) ? "K2Node_LatentAbilityCall" : "K2Node_LatentGameplayTaskCall",
+                        Module = task.ActivateFunction == "Activate" ? "BlueprintGraph" : AbilityTask(task) ? "GameplayAbilitiesEditor" : "GameplayTasksEditor",
                         Properties = () =>
                         [
                             $"ProxyFactoryFunctionName={Quote(task.FactoryFunction)}",

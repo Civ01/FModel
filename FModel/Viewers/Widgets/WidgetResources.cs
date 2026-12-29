@@ -325,6 +325,7 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
             string path => path,
             _ => null,
         } + "|" + name;
+        if (key[0] == '|') return Typefaces.Get("Segoe UI"); // no font asset: Slate's own default, nothing is missing
         if (_typefaces.TryGetValue(key, out var typeface))
         {
             if (_missing.ContainsKey(MissingName())) Miss(MissingName(), null);
@@ -340,7 +341,7 @@ public sealed partial class WidgetResources(IFileProvider provider, Func<UTextur
                 var entry = fonts.FirstOrDefault(f => f.Enum("Name").Equals(name, StringComparison.OrdinalIgnoreCase)) ?? fonts.FirstOrDefault();
                 typeface = FromEntry(entry?.Struct("Font"));
             }
-            if (typeface == null && key != "|None") Miss(MissingName(), loaded == null ? WhyNot(key[..key.LastIndexOf('|')]) : "its font file wasn't found or can't be read");
+            if (typeface == null) Miss(MissingName(), loaded == null ? WhyNot(key[..key.LastIndexOf('|')]) : "its font file wasn't found or can't be read");
         }
         catch (Exception e)
         {

@@ -149,7 +149,7 @@ internal static class ClipText
 /// <summary>
 /// Compares our export of a cooked test Blueprint with the editor's own Ctrl+C text of the same graphs.
 /// Opt-in: BPSAMPLES = folder with &lt;version&gt;/Paks and &lt;version&gt;/NN_name.txt, BPSAMPLES_VERSION (default 5.6),
-/// BPSAMPLES_JMAP = a jmap of the same engine version, BPSAMPLES_PACKAGE (default /Game/Mods/UEGraphExport/Actor).
+/// BPSAMPLES_JMAP = a jmap of the same engine version, the folder in BPSAMPLES_FOLDER (default /Game/Mods/UEGraphExport).
 /// Writes a report to TestResults/bp-samples/report-&lt;version&gt;.txt; it doesn't fail on differences (it measures them).
 /// </summary>
 public class BlueprintClipboardSampleTests(ITestOutputHelper output)
@@ -164,7 +164,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         var jmapPath = Environment.GetEnvironmentVariable("BPSAMPLES_JMAP");
         if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(jmapPath)) Assert.Skip("Set BPSAMPLES and BPSAMPLES_JMAP.");
         var version = Environment.GetEnvironmentVariable("BPSAMPLES_VERSION") ?? "5.6";
-        var packagePath = Environment.GetEnvironmentVariable("BPSAMPLES_PACKAGE") ?? "/Game/Mods/UEGraphExport/Actor";
+        var folder = Environment.GetEnvironmentVariable("BPSAMPLES_FOLDER") ?? "/Game/Mods/UEGraphExport";
         var game = Enum.Parse<EGame>("GAME_UE" + version.Replace('.', '_'));
         var dir = Path.Combine(root, version);
 
@@ -175,33 +175,35 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         provider.Mount();
         provider.ReadScriptData = true;
 
-        var file = provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith(packagePath["/Game".Length..], StringComparison.OrdinalIgnoreCase))
-                   ?? throw new InvalidOperationException($"{packagePath} not found; files: {string.Join(", ", provider.Files.Keys.Take(20))}");
         var jmap = BlueprintDecompiler.GetJmap(jmapPath, out _);
-        var document = BlueprintDecompiler.Open(provider.LoadPackage(file), file.NameWithoutExtension);
+        var documents = new[] { "Actor", "Widget", "GA_Test" }.Where(name => version != "5.8" || name == "Actor").Select(name => (Name: name, File: provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith($"{folder["/Game".Length..]}/{name}", StringComparison.OrdinalIgnoreCase))))
+            .Where(d => d.File != null).Select(d => (d.Name, Document: BlueprintDecompiler.Open(provider.LoadPackage(d.File), d.Name))).ToList(); // 5.8 only has the first
+        Assert.NotEmpty(documents);
 
         var report = new StringBuilder();
         var outDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-samples", version);
         Directory.CreateDirectory(outDir);
         var ours = new List<ClipNode>();
+        foreach (var (asset, document) in documents)
         foreach (var page in document.Pages)
         {
+            var graph = asset == "Actor" ? page.Name : $"{asset}.{page.Name}";
             var result = BlueprintDecompiler.Decompile(document, page, jmap);
-            if (result.Error != null) { report.AppendLine($"page {page}: ERROR {result.Error}"); continue; }
+            if (result.Error != null) { report.AppendLine($"page {graph}: ERROR {result.Error}"); continue; }
             var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
-            File.WriteAllText(Path.Combine(outDir, $"ours.{page.Name}.txt"), clip.Text);
+            File.WriteAllText(Path.Combine(outDir, $"ours.{graph}.txt"), clip.Text);
             if (Environment.GetEnvironmentVariable("BPSAMPLES_DUMPGRAPH") == "1")
-                File.WriteAllText(Path.Combine(outDir, $"graph.{page.Name}.txt"), ClipText.DumpGraph(result.Graph.Nodes));
+                File.WriteAllText(Path.Combine(outDir, $"graph.{graph}.txt"), ClipText.DumpGraph(result.Graph.Nodes));
             foreach (var bound in result.Graph.Nodes.OfType<UEBlueprintGraphViewer.Nodes.K2Node_ComponentBoundEvent>())
                 report.AppendLine($"bound event {bound.Name}: component {bound.ComponentName} ({bound.ComponentClass ?? "class unknown"}), delegate {bound.DelegateName} on {bound.DelegateOwnerClass ?? "?"}, signature {bound.SignatureOuter}:{bound.SignatureFunction}");
-            report.AppendLine($"page {page}: {result.Graph.Nodes.Count} nodes, exported {clip.NodeCount}, skipped [{string.Join(", ", clip.Skipped)}]; problems: {string.Join(" | ", result.Problems.Select(p => p.Message))}");
+            report.AppendLine($"page {graph}: {result.Graph.Nodes.Count} nodes, exported {clip.NodeCount}, skipped [{string.Join(", ", clip.Skipped)}]; problems: {string.Join(" | ", result.Problems.Select(p => p.Message))}");
             var parsed = ClipText.Parse(clip.Text);
-            foreach (var n in parsed) n.Name = $"{page.Name}/{n.Name}";
+            foreach (var n in parsed) n.Name = $"{asset}:{page.Name}/{n.Name}";
             // links were written with page-local names
             foreach (var n in parsed)
             foreach (var pin in n.Pins)
                 if (pin.TryGetValue("LinkedTo", out var l))
-                    pin["LinkedTo"] = "(" + string.Join(",", l.Trim('(', ')').Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => $"{page.Name}/{x}")) + ",)";
+                    pin["LinkedTo"] = "(" + string.Join(",", l.Trim('(', ')').Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => $"{asset}:{page.Name}/{x}")) + ",)";
             ours.AddRange(parsed);
         }
 
@@ -212,7 +214,9 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         {
             var sample = ClipText.Parse(File.ReadAllText(sampleFile));
             if (sample.Count == 0) continue;
-            var pairs = Pair(sample, ours);
+            var number = Path.GetFileName(sampleFile)[..2];
+            var from = number == "14" || sampleFile.EndsWith("24_interface_calls.txt", StringComparison.Ordinal) ? "Widget:" : number == "22" ? "GA_Test:" : "Actor:"; // which Blueprint the graph is of
+            var pairs = Pair(sample, ours.Where(n => n.Name.StartsWith(from, StringComparison.Ordinal)).ToList());
             sampleNodes += sample.Count;
             matched += pairs.Count;
             report.AppendLine();

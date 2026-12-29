@@ -344,6 +344,56 @@ public class BlueprintNodeExpansionTests
         Assert.Equal(4, _graph.Nodes.Count);
     }
 
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)] // an output keeps its value if the cast fails
+    [InlineData(false, true, false)] // nothing happens if the cast fails: someone placed the cast
+    public void Message_TakesInItsCastAndDefaults(bool samePlace, bool allReset, bool folds)
+    {
+        const string type = "/Game/BPI_Test.BPI_Test_C";
+        var (start, next) = (Event("Start"), Print());
+        var cast = Add(new K2Node_DynamicCast(In("Object", PinType.Object), Out("As", PinType.Interface), "BPI_Test_C", null, true) { ClassPath = type });
+        var call = Add(new K2Node_CallFunction("Get Speed", type, [In("Target", PinType.Interface), In("Mode", PinType.Int), Out("Speed (No Wind)", PinType.Float), Out("List", PinType.Int)], null, false));
+        Connect(start.ExecOutPin, cast.ExecPin);
+        Connect(Get("Other", PinType.Object), cast.ObjectPin);
+        Connect(cast.ExecOutPin, call.ExecPin);
+        Connect(cast.AsObjectPin, call.Input[1]);
+        call.Input[2].Value = "3";
+        Connect(call.ExecOutPin, next.ExecPin);
+
+        var speed = Add(new K2Node_VariableSet(Property("CallFunc_Get_Speed_Speed__No_Wind__1", PinType.Float), In("CallFunc_Get_Speed_Speed__No_Wind__1", PinType.Float), null, null));
+        var clear = Add(new K2Node_CallArrayFunction("Array_Clear", "/Script/Engine.KismetArrayLibrary", [In("TargetArray", PinType.Int)], null, false));
+        Connect(Get("CallFunc_Get_Speed_List_1", PinType.Int), clear.Input[1]);
+        Connect(cast.ExecFailedPin, speed.ExecPin);
+        var end = speed.ExecOutPin;
+        if (allReset)
+        {
+            Connect(end, clear.ExecPin);
+            end = clear.ExecOutPin;
+        }
+        if (samePlace) Connect(end, next.ExecPin);
+
+        Collapse();
+
+        AssertClean();
+        if (!folds)
+        {
+            Assert.Empty(_graph.Nodes.OfType<K2Node_Message>());
+            Assert.Contains(cast, _graph.Nodes);
+            return;
+        }
+        var message = Assert.Single(_graph.Nodes.OfType<K2Node_Message>());
+        Assert.Equal(("Get Speed", type), (message.FunctionName, message.OuterName));
+        Assert.Equal(["execute", "Target", "Mode"], message.Input.Select(p => p.PinName));
+        Assert.Equal(["then", "Speed (No Wind)", "List"], message.Output.Select(p => p.PinName));
+        Assert.Equal("Other", ((K2Node_VariableGet) message.Input[1].LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal(PinType.Object, message.Input[1].PinType.PinCategory);
+        Assert.Equal("3", message.Input[2].Value);
+        Assert.Equal(start.ExecOutPin, message.ExecPin!.LinkedTo.Single());
+        Assert.Equal(next.ExecPin, message.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(4, _graph.Nodes.Count); // start, Other, message, next
+    }
+
     private void Collapse()
     {
         NodeExpansions.Collapse(_graph, message => Assert.Fail(message));

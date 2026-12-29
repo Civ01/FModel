@@ -61,6 +61,7 @@ public static class BlueprintGraphTooltips
                 if (call.OuterName is { Length: > 1 } && call.OuterName != call.DeclaringClass) Add("Target", call.OuterName);
                 if (call.DeclaringClass != null) Add("Declared in", call.DeclaringClass);
                 else lines.Add(new TooltipLine(UnknownOwner, TooltipLineKind.Dim));
+                if (call is K2Node_Message) lines.Add(new TooltipLine("Does nothing if the target doesn't implement the interface", TooltipLineKind.Dim));
                 break;
             case K2Node_PromotableOperator op:
                 lines.Add(new TooltipLine($"Function: {op.FunctionName}"));

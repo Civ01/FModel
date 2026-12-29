@@ -9,7 +9,7 @@
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
-SAMPLES=${SAMPLES:-/home/claude/samples/v12}
+SAMPLES=${SAMPLES:-/home/claude/samples/v13}
 WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}
 ISLE_JMAP=${ISLE_JMAP:-/home/claude/jmapz/server1228/IsleServer_28.12.2026.jmap}

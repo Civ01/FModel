@@ -76,9 +76,20 @@ public sealed class BlueprintDocument
             PackagePath = PackagePath ?? $"/Game/{ClassName}",
             GraphName = page.Kind == BlueprintPageKind.EventGraph ? "EventGraph" : page.Name,
             Format = format,
-            OverriddenFunction = name => OverriddenFunctions.GetValueOrDefault(name),
+            OverriddenFunction = name => OverriddenFunctions.GetValueOrDefault(name) ?? (ImplementedFunctions.TryGetValue(name, out var ofInterface) ? $"{ofInterface}:{name}" : null),
+            IsAbilityTask = path => IsA(path, "/Script/GameplayAbilities.AbilityTask"),
             SelfClasses = selfClasses,
         };
+
+        bool IsA(string path, string type)
+        {
+            for (var guard = 0; !string.IsNullOrEmpty(path) && path != "None" && guard < 64; guard++)
+            {
+                if (path == type) return true;
+                path = jmap?.GetObjectData(path)?.SuperStruct?.Name;
+            }
+            return false;
+        }
     }
 }
 

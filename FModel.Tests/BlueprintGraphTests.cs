@@ -511,6 +511,33 @@ public class BlueprintClipboardTests
         Assert.DoesNotContain("ProxyFactory", clip.Text);
     }
 
+    [Fact]
+    public void AbilityTask_HasItsOwnNodeClass()
+    {
+        var context = Context(EGame.GAME_UE5_6) with { IsAbilityTask = path => path == "/Script/Game.MyAbilityTask" };
+        string Copy(string type, BlueprintClipboardContext from) => BlueprintClipboardExporter.Export([new K2Node_AsyncTask("Wait", "Wait", type, [], null) { ProxyClass = type, ActivateFunction = "ReadyForActivation" }], from).Text;
+
+        Assert.Contains("Class=/Script/GameplayAbilitiesEditor.K2Node_LatentAbilityCall ", Copy("/Script/Game.MyAbilityTask", context));
+        Assert.Contains("Class=/Script/GameplayAbilitiesEditor.K2Node_LatentAbilityCall ", Copy("/Script/GameplayAbilities.AbilityTask_WaitDelay", Context(EGame.GAME_UE5_6))); // the engine's, without a jmap
+        Assert.Contains("Class=/Script/GameplayTasksEditor.K2Node_LatentGameplayTaskCall ", Copy("/Script/AIModule.AITask_MoveTo", context));
+        Assert.Equal("", Copy("/Script/Game.SomethingElse", context)); // unknown: left out
+    }
+
+    [Fact]
+    public void CreateEvent_AndInterfaceEvent_AreCopiedAsSuch()
+    {
+        var create = new K2Node_CreateDelegate("Refresh", new GraphPin("Object", "", EEdGraphPinDirection.EGPD_Input, Utils.MakePinType(PinType.Object)), null);
+        var copied = BlueprintClipboardExporter.Export([create], Context(EGame.GAME_UE5_6)).Text;
+        Assert.Contains("SelectedFunctionName=\"Refresh\"", copied);
+        Assert.Contains("PinName=\"self\"", copied);
+        Assert.Contains("PinName=\"OutputDelegate\"", copied);
+
+        var context = Context(EGame.GAME_UE5_6) with { OverriddenFunction = name => name == "Open" ? "/Game/BPI_Door.BPI_Door_C:Open" : null };
+        var text = BlueprintClipboardExporter.Export([new K2Node_Event("Open", [], null)], context).Text;
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_Event ", text);
+        Assert.Contains("EventReference=(MemberParent=\"/Script/Engine.BlueprintGeneratedClass'/Game/BPI_Door.BPI_Door_C'\",MemberName=\"Open\")", text);
+    }
+
     [Theory]
     [InlineData(EGame.GAME_UE4_27, true, "bIsPureCast=True")]
     [InlineData(EGame.GAME_UE5_7, false, null)]

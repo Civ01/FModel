@@ -167,8 +167,12 @@ first export that isn't inside another one.
 - Macro patterns (`Macros/*.json`) are tried largest first. Matching uses a node index, which took `ABP_Dinosaur`'s event
   graph (27k nodes) from 52 s to 3.4 s. How to build new patterns: `ENVIRONMENT.md` §4.
 - **Nodes the compiler splits up** (`Decompiler/NodeExpansions.cs`, after the macro patterns): Play Montage and other async nodes, AI
-  Move To, Async Load Asset, Format Text, Get Data Table Row, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
-  places (its copies are merged only if their inputs are equal). Each acts only on the complete shape from the engine source.
+  Move To, ability tasks, Async Load Asset, Format Text, Get Data Table Row, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
+  places (its copies are merged only if their inputs are equal), interface messages, Create Drag & Drop Operation. Each acts only on the complete shape from the engine source.
+  - **Message** (a call on any object, which does nothing if that doesn't implement the interface) compiles to a cast, the call, and a reset of every output if the cast fails, all going on at the same place. Only that whole
+    shape becomes one node. A cast that leads elsewhere when it fails was placed by hand and stays.
+  - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
+    and lost its Self when copied (about 260 calls in The Isle).
 - **Problems** carry details: unconnected `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
   line to the log pane, and the banner's Copy button copies the same report.
@@ -240,15 +244,17 @@ first export that isn't inside another one.
   events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, AI task nodes, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
+  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Enum to String/Name, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
-- Skipped in The Isle: ability task nodes (141: Wait Delay 94, Wait Gameplay Event 12, …), 29 casts whose class isn't loaded, 14 legacy Input Actions, 7 Create Event. The first and the last have no editor sample yet.
+- Events and functions that implement an interface's name the interface as their parent; until 2026-12-29 they were copied as custom events.
+- Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
+- Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay. Animation Started/Finished event nodes are skipped too: no editor sample yet.
 
 ### 5.8 Results (2026-12-29)
-- Editor samples v12: 320 of 336 nodes match in 4.27, 319 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,952 nodes and 75,358 links exported. Sandfox: 1,506 graphs, all clean.
+- Editor samples v13: 419 of 438 nodes match in 4.27, 414 of 431 in 5.6; everything new in v13 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 70,091 nodes and 75,530 links exported. Sandfox: 1,506 graphs, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
   - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).
@@ -324,7 +330,7 @@ The toolbar then says "no .jmap", with a tooltip on what that costs.
 | Nodes, macros | 31,376 | 31,374, all macros the same |
 | Different graphs with exactly the same nodes | | 527 of 598; the rest mostly differ in a missing class name in a title |
 
-Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usmap has: 271 of 283 and 30 of 30 graphs the same. Editor samples: 313, 314 and 258 nodes match (with jmap 320, 319, 263).
+Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usmap has: 271 of 283 and 30 of 30 graphs the same. Editor samples v12: 313, 314 and 258 nodes match (with jmap 320, 319, 263).
 
 **Without any mappings** too, for UE4 games that work without: Road Nations and Lotto 6/49 (4.26), 42 graphs, all through to the end, 38 with the same nodes as with a jmap (that of another game, 4.27). Before 2026-12-29
 15 of them stopped halfway at a constant of a C++ struct ("Value cannot be null"); now its values show without names. The toolbar's warning is the same.
@@ -368,7 +374,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 320/336, 5.6 319/336, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 419/438, 5.6 414/431, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -423,10 +429,9 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
-- **BP graph: ability tasks and Create Event in the clipboard text.** Need an editor sample first (asked for 2026-12-29). Ability tasks are all `K2Node_LatentAbilityCall`, which adds no properties to the AI task node we write already.
 - **BP graph: call on an array of targets, Add Component by Class** as one node (§5.9).
 - **Go to Definition: RepNotify variables** to their OnRep function, as the editor does.
-- **Copying widget nodes:** Animation Started/Finished events are skipped, Play Animation with Finished event isn't recognised, Create Drag & Drop Operation and Message (interface) nodes were never compared. Editor samples asked for on 2026-12-29.
+- **Copying widget nodes:** Animation Started/Finished event nodes are skipped, Play Animation with Finished event isn't recognised. Not in the v13 samples; wait for an editor sample.
 - **Plugin that pastes our copied graphs into the editor, compiles them and lists what broke:** only if testing by hand keeps finding problems (2026-12-29; the user pasted several in 4.27 without any).
 - **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)

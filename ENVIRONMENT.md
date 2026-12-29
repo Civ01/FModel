@@ -108,8 +108,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 331 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 320/336, 5.6 319/336, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 336 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 419/438, 5.6 414/431, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 incomplete, 0 failed**, no `INCOMPLETE` line; definitions: 0 "not found"; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
@@ -140,9 +140,9 @@ covered by any of them: check that in FModel itself (§5).
 Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
-- Decompiles the user's cooked sample Blueprint, exports it, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v12, upload `*-BP_tests_v12.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v12/{4.27,5.6,5.8}`: `NN_name.txt`, the
-  cooked `Paks/` (`/Game/Mods/UEGraphExport/Actor`) and `jmap/`. Not in the repo.
+- Decompiles the user's cooked sample Blueprints (`Actor`, `Widget`, `GA_Test`), exports them, and compares it node by node with what the editor's own Ctrl+C
+  gave for the same graphs. Data: v13, upload `*-BP_tests_v13.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v13/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  cooked `Paks/` (`/Game/Mods/UEGraphExport`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
   those at random and we don't.)
@@ -152,9 +152,13 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   17 increment, Compare Int, loops with unwired pins, Play Montage, Async Load Asset, shared and nested Select, Format Text,
   18 AI Move To, Format Text with arguments, Async Load Class Asset, Download Image, 19 Get Data Table Row, AI task node, string table,
   20 nodes from macros placed in the graph: Local variable, Assign, SET by-ref, 21 the same with the variable read twice.
+  From v13 (4.27 and 5.6): 14 widget: bound text, mouse and drag overrides, Create Drag & Drop, animation calls; 22 ability tasks, 23 Create Event, 24 interface calls, messages, event and function, 25 construction script.
+  `14_*` and `24_interface_calls` belong to `Widget`, `22_*` to `GA_Test`, the rest to `Actor`. In 4.27 `14_widget_anim.txt` also has the interface calls, which were moved to a function afterwards.
+- **Not in the samples:** Animation Started/Finished *event nodes* and Play Animation with Finished event. `Widget` has no animation in it, only the calls, so it's no test for the preview's animations.
+- **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v12/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v13/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -173,7 +177,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   clipboard text, and checks that text (balanced blocks, unique names, every link on both pins). Looks for the definition behind every node, for interfaces in every Blueprint that implements them (`interfaces:` line); "not found" in our own output means that the node says something wrong.
 - Prints `FAILED <package> / <graph>` per failure, `INCOMPLETE …` for a graph that broke off partway or whose copied text is broken (both must be 0), macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 29 2026: `++` 24, `--` 9, Compare Int 2, Do Once 15, Flip Flop 5, For Each Loop 250, with Break 13, Reverse 1,
-  For Loop 71, with Break 4, Foreach Enum 2, Is Valid 742, While Loop 13; skipped 141 ability tasks, 29 casts, 14 Input Actions, 7 Create Event.
+  For Loop 71, with Break 4, Foreach Enum 2, Is Valid 742, While Loop 13; skipped 29 casts, 14 Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
 - `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 18 graphs with warnings are fewer different ones.
 - `TestResults/bp-locals.txt` lists the graphs with Local variable or Assign nodes, with their event, values and readers. They're no problem by themselves, but **an engine macro or node we don't know yet would only
   show up there**: 23 graphs now: 2 with a macro of the game, the rest is explained in the spec, §5.9. If the number grows, look.
