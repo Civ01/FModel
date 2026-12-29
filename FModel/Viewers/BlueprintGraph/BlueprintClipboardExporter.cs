@@ -448,7 +448,7 @@ public static class BlueprintClipboardExporter
         if (linkList.Count > 0) Prop("LinkedTo", "(" + string.Concat(linkList.Select(l => l + ",")) + ")");
 
         Prop("PersistentGuid", "00000000000000000000000000000000");
-        Prop("bHidden", Bool(pin.IsHidden));
+        Prop("bHidden", Bool(pin.IsHidden && writer.ClassName != "K2Node_ForEachElementInEnum")); // its Skip Hidden is only hidden here
         Prop("bNotConnectable", "False");
         Prop("bDefaultValueIsReadOnly", "False");
         Prop("bDefaultValueIsIgnored", "False");
@@ -647,6 +647,10 @@ public static class BlueprintClipboardExporter
             bool AbilityTask(K2Node_AsyncTask t) => context.IsAbilityTask(t.FactoryClass) || t.FactoryClass.StartsWith("/Script/GameplayAbilities.AbilityTask_", StringComparison.Ordinal);
             switch (node)
             {
+                // "Equal (Enum)": takes the entry's name, where the comparison of bytes it compiles to takes a number.
+                case K2Node_PromotableOperator { FunctionName: "EqualEqual_ByteByte" or "NotEqual_ByteByte" } compare when compare.Input.All(p => p.PinType.PinSubCategoryObject is { Length: > 0 } o && o != None):
+                    return new NodeWriter { ClassName = compare.FunctionName == "EqualEqual_ByteByte" ? "K2Node_EnumEquality" : "K2Node_EnumInequality" };
+
                 case K2Node_PromotableOperator op:
                     // The node title is the operator symbol; the math function (e.g. Add_VectorVector) is kept separately.
                     if (string.IsNullOrEmpty(op.FunctionName)) return null;
@@ -700,6 +704,23 @@ public static class BlueprintClipboardExporter
                         PinName = pin => pin.PinName == "EnumeratorValue" ? "Enumerator" : pin.PinName,
                     };
 
+                case K2Node_CallFunction { FunctionName: "GetValidValue", OuterName: "/Script/Engine.KismetNodeHelperLibrary" } toEnum
+                    when toEnum.Output.FirstOrDefault()?.PinType.PinSubCategoryObject is { Length: > 0 } castEnum && castEnum != None:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_CastByteToEnum",
+                        Properties = () => [$"Enum={ObjectRef(TypeClassOf("byte", castEnum), castEnum, format)}", "bSafe=True"],
+                        IncludePin = pin => pin.PinName is "EnumeratorValue" or "ReturnValue",
+                        PinName = pin => pin.PinName == "EnumeratorValue" ? "Byte" : pin.PinName,
+                    };
+
+                case K2Node_ForEachElementInEnum loop:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_ForEachElementInEnum",
+                        Properties = () => [$"Enum={ObjectRef(TypeClassOf("byte", loop.EnumPath), loop.EnumPath, format)}"],
+                    };
+
                 case K2Node_CreateDelegate create:
                     return new NodeWriter
                     {
@@ -718,15 +739,25 @@ public static class BlueprintClipboardExporter
                     var onSelf = (context.SelfClasses.Contains(call.OuterName ?? "") || string.IsNullOrEmpty(call.OuterName))
                                  && (targetPin == null || targetPin.LinkedTo.Count == 0 && targetPin.Value is null or "" or "self");
                     var commutative = CommutativeOperators.Contains(call.FunctionName);
+                    // "Get InputAxis X" has nodes of its own, which also register the axis.
+                    var axisProperty = call.OuterName != "/Script/Engine.Actor" ? null : call.FunctionName switch
+                    {
+                        "GetInputAxisValue" => "InputAxisName",
+                        "GetInputAxisKeyValue" or "GetInputVectorAxisValue" => "InputAxisKey",
+                        _ => null,
+                    };
                     return new NodeWriter
                     {
                         ClassName = commutative ? "K2Node_CommutativeAssociativeBinaryOperator"
+                            : axisProperty != null ? $"K2Node_{call.FunctionName}"
                             : node is K2Node_CallArrayFunction ? "K2Node_CallArrayFunction" : "K2Node_CallFunction",
                         Properties = () =>
                         {
                             var props = new List<string>();
                             var extra = call.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
                             if (commutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
+                            if (axisProperty != null && call.Input.FirstOrDefault(p => p.PinName == axisProperty)?.Value is { } axisValue)
+                                props.Add($"{axisProperty}={(axisProperty == "InputAxisName" ? Quote(axisValue) : StructDefault("/Script/InputCore.Key", axisValue))}");
                             if (call.Pure) props.Add($"{format.PureFuncFlag}=True");
                             props.Add($"FunctionReference={(onSelf ? $"(MemberName={Quote(call.FunctionName)},bSelfContext=True)" : MemberReference(call.OuterName, call.FunctionName, context))}");
                             return props;
@@ -799,11 +830,32 @@ public static class BlueprintClipboardExporter
                 case K2Node_AssignmentStatement:
                     return new NodeWriter { ClassName = "K2Node_AssignmentStatement" };
 
-                case K2Node_InputKey key when !string.IsNullOrEmpty(key.InputEventName):
+                case K2Node_InputKey or K2Node_InputDebugKey when ((K2Node_Event) node).InputProperties.Count > 0:
                     return new NodeWriter
                     {
-                        ClassName = "K2Node_InputKey",
-                        Properties = () => [$"InputKey={key.InputEventName}"],
+                        ClassName = node.GetType().Name,
+                        Module = node is K2Node_InputDebugKey ? "InputBlueprintNodes" : "BlueprintGraph",
+                        Properties = () => ((K2Node_Event) node).InputProperties,
+                    };
+
+                case K2Node_InputAction action when action is not (K2Node_InputKey or K2Node_InputDebugKey):
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_InputAction",
+                        Properties = () => [$"InputActionName={Quote(action.InputEventName.Replace("InputAction ", ""))}", .. action.InputProperties],
+                    };
+
+                case K2Node_InputAxisKey axisKey when axisKey.InputProperties.Count > 0:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_InputAxisKeyEvent",
+                        Properties = () =>
+                        [
+                            .. axisKey.InputProperties,
+                            $"EventReference=(MemberParent={ObjectRef("/Script/CoreUObject.Package", "/Script/Engine", format)})",
+                            $"CustomFunctionName={Quote(axisKey.FunctionName)}",
+                        ],
+                        PinName = EventPinName,
                     };
 
                 case K2Node_InputAxisEvent axis when !string.IsNullOrEmpty(axis.InputAxisName):
@@ -813,6 +865,7 @@ public static class BlueprintClipboardExporter
                         Properties = () =>
                         [
                             $"InputAxisName={Quote(AxisName(axis.InputAxisName))}",
+                            .. axis.InputProperties,
                             $"EventReference=(MemberParent={ObjectRef("/Script/CoreUObject.Package", "/Script/Engine", format)})",
                             $"CustomFunctionName={Quote(axis.FunctionName)}",
                         ],
@@ -949,9 +1002,8 @@ public static class BlueprintClipboardExporter
                         PinName = EventPinName,
                     };
 
-                case K2Node_ComponentBoundEvent or K2Node_InputAction or K2Node_EnhancedInputAction or K2Node_InputAxisEvent
-                    or K2Node_InputAxisKey:
-                    return null; // binding not resolved (component or delegate not in the mappings, no input asset), or not supported yet
+                case K2Node_ComponentBoundEvent or K2Node_InputAction or K2Node_EnhancedInputAction or K2Node_InputAxisEvent or K2Node_InputAxisKey:
+                    return null; // binding not resolved: component or delegate not in the mappings, no input asset
 
                 case K2Node_Event evt:
                     var overridden = context.OverriddenFunction(evt.FunctionName);
@@ -1034,6 +1086,7 @@ public static class BlueprintClipboardExporter
 
                 case K2Node_Select select:
                     var indexType = Category(select.IndexPin.PinType.PinCategory, select.IndexPin.PinType.PinSubCategoryObject, format);
+                    var overEnum = indexType is { Category: "byte", SubObject: not null } && select.Cases.All(c => !int.TryParse(c.PinName, out _));
                     return new NodeWriter
                     {
                         ClassName = "K2Node_Select",
@@ -1043,9 +1096,15 @@ public static class BlueprintClipboardExporter
                             if (select.Cases.Count != 2) props.Add($"NumOptionPins={select.Cases.Count}");
                             props.Add($"IndexPinType=(PinCategory={Quote(indexType.Category)},PinSubCategory={Quote(indexType.SubCategory)}" +
                                       (indexType.SubObject == null ? ")" : $",PinSubCategoryObject={ObjectRef(TypeClassOf(indexType.Category, indexType.SubObject), indexType.SubObject, format)})"));
+                            if (overEnum)
+                            {
+                                props.Add($"Enum={ObjectRef(TypeClassOf("byte", indexType.SubObject), indexType.SubObject, format)}");
+                                props.AddRange(select.Cases.Select((c, i) => $"EnumEntries({i})={Quote(CaseName(c.PinName))}"));
+                            }
                             return props;
                         },
                         PinName = pin => pin == select.IndexPin ? "Index"
+                            : overEnum && select.Cases.Contains(pin) ? CaseName(pin.PinName)
                             : select.Cases.IndexOf(pin) is >= 0 and var i ? $"Option {i}"
                             : pin.IsOutput ? "ReturnValue" : DefaultPinName(pin),
                     };
@@ -1169,6 +1228,9 @@ public static class BlueprintClipboardExporter
 
                 case K2Node_DynamicCast cast:
                     return Cast("K2Node_DynamicCast", cast, cast.ExecPin == null);
+
+                case K2Node_MacroInstance { Name: "DoOnce MultiInput" }:
+                    return new NodeWriter { ClassName = "K2Node_DoOnceMultiInput" };
 
                 case K2Node_MacroInstance macro:
                     var graph = StandardMacroGraph(macro.Name);
@@ -1303,6 +1365,9 @@ public static class BlueprintClipboardExporter
         ["ForEachLoop"] = ("99DBFD5540A796041F72A5A9DA655026", ["Exec", "Array"], ["LoopBody", "Array Element", "Array Index", "Completed"]),
         ["ForEachLoopWithBreak"] = ("F07560274C5742E391E84B8F394CFB36", ["Exec", "Array", "Break"], ["LoopBody", "Array Element", "Array Index", "Completed"]),
         ["ForLoop"] = ("55C904AF4B45FE1761FB55A8DB9FB801", ["execute", "FirstIndex", "LastIndex"], ["LoopBody", "Index", "Completed"]),
+        ["ForLoopWithBreak"] = ("1FCFFE2843C702031581E5A273BD4C6B", ["Execute", "FirstIndex", "LastIndex", "Break"], ["LoopBody", "Index", "Completed"]),
+        ["ReverseForEachLoop"] = ("6DB5FE084A27CDF3569C7980D75D7E14", ["Exec", "Array"], ["LoopBody", "ArrayElement", "ArrayIndex", "Completed"]),
+        ["Do N"] = ("E8C56B2F4535DC8B7DB8469140DCA455", ["Enter", "n", "Reset"], ["Exit", "Counter"]),
         ["WhileLoop"] = ("FA93B260444755CD702C21A123E9A987", ["execute", "Condition"], ["LoopBody", "Completed"]),
         ["DoOnce"] = ("1281F54248A2ECB5B8B2C5B24AE6FDF4", ["execute", "Reset", "Start Closed"], ["Completed"]),
         ["FlipFlop"] = ("BFFFAAE4434E166F549665AD1AA89B60", [""], ["A", "B", "IsA"]),
@@ -1335,8 +1400,7 @@ public static class BlueprintClipboardExporter
         "For Loop with Break" => "ForLoopWithBreak",
         "While Loop" => "WhileLoop",
         "Do Once" => "DoOnce",
-        "DoOnce MultiInput" => "DoOnce MultiInput",
-        "Do N" => "DoN",
+        "Do N" => "Do N",
         "Flip Flop" => "FlipFlop",
         "Gate" => "Gate",
         "Is Valid" => "IsValid",

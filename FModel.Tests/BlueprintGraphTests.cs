@@ -612,18 +612,48 @@ public class BlueprintClipboardTests
         var source = new GraphPin("Mode", EEdGraphPinDirection.EGPD_Output, T(PinType.Byte, path));
         Utils.Connect(source, a);
         var call = new K2Node_CallFunction("Play", "/Script/Game.Player", [typed, unknown, plain], null, false);
-        var equal = new K2Node_CallFunction("EqualEqual_ByteByte", "/Script/Engine.KismetMathLibrary", [a, b], null, true);
+        var equal = new K2Node_PromotableOperator("EqualEqual_ByteByte", [a, b, new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, T(PinType.Bool))], null);
         values.Apply([call, equal]);
 
         Assert.Equal(["Reverse", "7", "1"], new[] { typed, unknown, plain }.Select(p => p.Value));
         Assert.Contains("DefaultValue=\"Reverse\"", BlueprintClipboardExporter.Export([call], Context(EGame.GAME_UE5_6)).Text);
-        Assert.Equal(("Reverse", "1"), (b.Value, b.StoredValue)); // the pin is a plain byte, which only takes a number
-        Assert.Equal("", b.PinType.PinSubCategoryObject);
+        Assert.Equal(("Reverse", path), (b.Value, b.PinType.PinSubCategoryObject));
+        var copied = BlueprintClipboardExporter.Export([equal], Context(EGame.GAME_UE4_27)).Text;
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_EnumEquality ", copied);
+        Assert.Contains("DefaultValue=\"Reverse\"", copied);
+
+        // A Select over an enum has a pin per entry.
+        var index = Pin("Index", "");
+        Utils.Connect(source, index);
+        var select = new K2Node_Select(index, [Pin("0", "5"), Pin("1", "6")], null);
+        values.Apply([select]);
+        Assert.Equal(["EMode::Forward", "EMode::Reverse"], select.Cases.Select(c => c.PinName.Contains("::") ? c.PinName : $"EMode::{c.PinName}"));
+        copied = BlueprintClipboardExporter.Export([select], Context(EGame.GAME_UE4_27)).Text;
+        Assert.Contains("EnumEntries(1)=\"Reverse\"", copied);
+        Assert.Contains("PinName=\"Reverse\"", copied);
 
         // A Blueprint's enum: what's shown isn't what's copied.
         var own = new EnumData("/Game/E_Mode.E_Mode") { Elements = { ["E_Mode::NewEnumerator1"] = 1 }, DisplayNames = { ["NewEnumerator1"] = "Very Fast" } };
         Assert.Equal("Very Fast", own.DisplayName(own.EntryOf(1)!));
         Assert.Null(own.EntryOf(2));
+    }
+
+    [Fact]
+    public void InputEvents_AreCopiedWithKeyAndFlags()
+    {
+        var text = BlueprintClipboardExporter.Export(
+        [
+            new K2Node_InputKey("InpActEvt_Ctrl_E_K2Node_InputKeyEvent_0", "Ctrl E", [], null) { InputProperties = ["InputKey=E", "bConsumeInput=False", "bControl=True"] },
+            new K2Node_InputDebugKey("InpActEvt_E_K2Node_InputDebugKeyEvent_1", "Debug Key E", [], null) { InputProperties = ["InputKey=E"] },
+            new K2Node_InputAction("InpActEvt_Jump_K2Node_InputActionEvent_2", "InputAction Jump", [], null),
+            new K2Node_InputAxisKey("InpAxisKeyEvt_MouseX_K2Node_InputAxisKeyEvent_3", "MouseX", [], null) { InputProperties = ["AxisKey=MouseX"] },
+        ], Context(EGame.GAME_UE4_27)).Text.ReplaceLineEndings("\n");
+
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_InputKey Name=\"K2Node_InputKey_0\"\n   InputKey=E\n   bConsumeInput=False\n   bControl=True\n", text);
+        Assert.Contains("Class=/Script/InputBlueprintNodes.K2Node_InputDebugKey Name=\"K2Node_InputDebugKey_0\"\n   InputKey=E\n", text);
+        Assert.Contains("   InputActionName=\"Jump\"\n", text);
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_InputAxisKeyEvent Name=\"K2Node_InputAxisKeyEvent_0\"\n   AxisKey=MouseX\n", text);
+        Assert.Contains("CustomFunctionName=\"InpAxisKeyEvt_MouseX_K2Node_InputAxisKeyEvent_3\"", text);
     }
 
     [Fact]

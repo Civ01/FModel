@@ -168,18 +168,20 @@ first export that isn't inside another one.
   graph (27k nodes) from 52 s to 3.4 s. How to build new patterns: `ENVIRONMENT.md` §4.
 - **Nodes the compiler splits up** (`Decompiler/NodeExpansions.cs`, after the macro patterns): Play Montage and other async nodes, AI
   Move To, ability tasks, Async Load Asset, Format Text, Get Data Table Row, `++`/`--`, Compare Int, a Do Once with only Reset wired, and a Select used in several
-  places (its copies are merged only if their inputs are equal), interface messages, Create Drag & Drop Operation. Each acts only on the complete shape from the engine source.
+  places (its copies are merged only if their inputs are equal), interface messages, Create Drag & Drop Operation, Do N, ForEach over an enum, a call on an array of targets. Each acts only on the complete shape from the engine source.
   - **Message** (a call on any object, which does nothing if that doesn't implement the interface) compiles to a cast, the call, and a reset of every output if the cast fails, all going on at the same place. Only that whole
     shape becomes one node. A cast that leads elsewhere when it fails was placed by hand and stays.
+  - **A call on an array of targets** compiles to a loop over it. That exact loop, counted by a temporary of the compiler, becomes one call again, since 2026-12-29: 17 graphs of Ultra Dynamic Sky and Weather (one went from 23 nodes to 7), also in Sandfox and Lotto.
   - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
     and lost its Self when copied (about 260 calls in The Isle).
-- **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum. C++ enums are in the mappings; a Blueprint
+- **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum and the inputs of a Select. C++ enums are in the mappings; a Blueprint
   enum is loaded for it and shows the names given in the editor. A number without a name stays one. Until 2026-12-29 nearly all were numbers (1,863 inputs in The Isle, now 46).
 - **Ways that join**: when a second path runs into code that already has its node, it's wired to exactly the pin that led there first (`GlobalDecompilerContext.ExecBefore`), after all nodes exist. Until 2026-12-29 it took the nearest
   node, which lost or misplaced wires in 41 graphs of The Isle and 9 of Sandfox (a Branch leading to itself, for example).
 - **Nothing is dropped silently**: a Timeline that's never played, or nodes behind an output that doesn't exist, are drawn on their own. The layout used to delete them. Only pure nodes that nobody reads are left out.
 - **Make Struct in UE5**: conversions between float and double come between the members' values; the node ended at the first one and lost the rest (106 members in 32 graphs of The Isle, Make LinearColor among them).
-- **Input events**: Debug Key is known since 2026-12-29. A kind of binding we don't know becomes an ordinary event with a warning; before, the whole Blueprint couldn't be opened (`SFPlayerControllerBP`).
+- **Input events**: values such as Key go through temporaries, which are tied to their event before anything is decompiled, as several events can run into the same code. An axis key (Mouse X) has one output, not Pressed and Released (until 2026-12-29).
+  Debug Key is known since 2026-12-29. A kind of binding we don't know becomes an ordinary event with a warning; before, the whole Blueprint couldn't be opened (`SFPlayerControllerBP`).
 - Numbers are written with a decimal point whatever Windows uses. On a PC set to a decimal comma they had one, in the copied text too.
 - **Problems** carry details: unconnected `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
@@ -249,24 +251,24 @@ first export that isn't inside another one.
 - Links are written on both pins and only between copied nodes. GUIDs are deterministic; the editor replaces them on paste.
 - Nodes without a known format are skipped and counted, **never guessed**.
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
-  events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
-  name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
+  events, component-bound, key, Debug Key, axis, axis key, legacy Input Action and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
+  name, enum), Select (also over an enum), Equal (Enum), Byte to Enum, ForEach over an enum, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
+  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples", above all **UE5's operator node**.
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
 - Events and functions that implement an interface's name the interface as their parent; until 2026-12-29 they were copied as custom events.
-- **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). In a comparison of bytes, which is what
-  Equal (Enum) compiles to, the number is right and stays.
+- **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). A comparison of bytes is copied as Equal (Enum) if everything
+  wired to it is of the same enum, else with its number.
+- **Input events keep their settings**: key and modifiers, Consume Input, Execute when Paused, Override Parent Binding. Until 2026-12-29 "Ctrl E" was copied as a key of that name.
 - Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. All but the first are from the engine source.
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
-- Skipped in Sandfox: 28 of the game's own async montage node, 2 legacy Input Actions, 2 events of a component, 1 Debug Key.
-- Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
+- Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 29 casts whose class isn't loaded, 1 Task Wait Delay.
 
 ### 5.8 Results (2026-12-29)
-- Editor samples v14: 433 of 452 nodes match in 4.27, 428 of 445 in 5.6; everything new in v13 and v14 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,886 nodes and 75,392 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
+- Editor samples v16: 560 of 581 nodes match in 4.27, 532 of 559 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and 7 operators in 5.6 that were made in 4.27. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,654 nodes and 75,019 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
   - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).
@@ -290,8 +292,8 @@ The graphs in The Isle that still have warnings are all complete. Among BP_, WBP
   - **Placed or the compiler's?** The compiler makes such variables too, and those are folded away: read by a Select, or passed by reference right after being set (or never set). That covers all 304 in The Isle; every
     other reader means a real node. Variables that aren't connected to anything still give a warning, as something wasn't understood then.
   - A by-ref SET on a plain variable, and an Assign to one, compile to the same as SET and are shown as that.
-- **Shown as what the compiler makes of them**, complete but longer than in the editor: a call whose Target is an array (the compiler's loop over it; about 18 graphs of Ultra Dynamic Sky) and Add Component by Class (Add Component plus
-  Finish Add Component). Both have Local and Assign nodes left over, which is how the test finds them (`bp-locals.txt`, 23 graphs).
+- **Shown as what the compiler makes of them**, complete but longer than in the editor: Add Component by Class (Add Component plus
+  Finish Add Component). It has Local and Assign nodes left over, which is how the test finds it (`bp-locals.txt`, 5 graphs in The Isle with everything above).
 
 ### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -386,7 +388,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 433/452, 5.6 428/445, 5.8 263/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 560/581, 5.6 532/559, 5.8 263/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -442,10 +444,8 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
-- **BP graph: call on an array of targets, Add Component by Class** as one node (§5.9).
+- **BP graph: Add Component by Class** as one node (§5.9). Needs an editor sample.
 - **Go to Definition: RepNotify variables** to their OnRep function, as the editor does.
-- **Equal (Enum) and Not Equal (Enum)** are copied as the comparison of bytes they compile to: works, but has no dropdown for the value. **Select over an enum** is copied with "Option 0, 1, …" instead of the enum's entries, so its
-  values are probably lost when pasted. Both need an editor sample.
 - **Plugin that pastes our copied graphs into the editor, compiles them and lists what broke:** only if testing by hand keeps finding problems (2026-12-29; the user pasted several in 4.27 without any).
 - **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)

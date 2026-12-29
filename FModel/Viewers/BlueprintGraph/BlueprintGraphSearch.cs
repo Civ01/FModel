@@ -88,7 +88,7 @@ public sealed partial class BlueprintGraphSearch
                 return [(functions, op.FunctionName), (functions, op.Name)];
             case K2Node_AsyncTask task:
                 return [(functions, task.Name), (functions, task.FactoryFunction)];
-            case K2Node_MacroInstance or K2Node_LoadAsset or K2Node_FormatText or K2Node_GetDataTableRow or K2Node_Timeline or
+            case K2Node_MacroInstance or K2Node_ForEachElementInEnum or K2Node_LoadAsset or K2Node_FormatText or K2Node_GetDataTableRow or K2Node_Timeline or
                 K2Node_SpawnActorFromClass or K2Node_CreateWidget or K2Node_CreateDragDropOperation or K2Node_GenericCreateObject:
                 return [(functions, node.Name)];
 

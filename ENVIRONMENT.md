@@ -108,8 +108,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Seven kinds. `bp-tests.s
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 345 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 433/452, 5.6 428/445, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 349 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 532/559, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
@@ -130,9 +130,9 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 80 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, names of enum values, a decimal point on any Windows, nothing dropped by the layout, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 81 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, names of enum values, a decimal point on any Windows, nothing dropped by the layout, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
-| `BlueprintNodeExpansionTests` | 24 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
+| `BlueprintNodeExpansionTests` | 27 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Do N, a call on an array of targets, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 40 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale rule and curve, values of an animation and taking them back, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
@@ -142,7 +142,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprints (`Actor`, `Widget`, `GA_Test`), exports them, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v14, upload `*-BP_tests_v14.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v14/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v16, upload `*-BP_tests_v16.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v16/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -157,13 +157,16 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   `14_*` and `24_interface_calls` belong to `Widget`, `22_*` to `GA_Test`, the rest to `Actor`. In 4.27 `14_widget_anim.txt` also has the interface calls, which were moved to a function afterwards.
   From v14: `14_widget_anim_events`: Animation Started/Finished event nodes, Play Animation with Finished event ("(legacy)" since 5.6), an event called by the animation itself. The number in such an event's function name can
   differ from the editor's text: it's renamed when cooked.
-- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v14/5.6/Paks`). The button is plain white there
+  From v16: 26 Equal (Enum), Select, Switch and ForEach over an enum, Byte to Enum; 27 math and comparisons; 28 For Loop with Break, Reverse for Each, DoOnce MultiInput; 30 a call on an array of targets. 10 now has Debug Key (also with Ctrl),
+  legacy Input Action, an axis key and its getter, 17 has Do N.
+  **Two 5.6 files aren't from 5.6:** its 26 was the 4.27 file (moved to `v16/unused`; the cooked Blueprint is right), and 27 was carried over from 4.27, so its operators are plain calls (7 of the misses).
+- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v16/5.6/Paks`). The button is plain white there
   because the jmap is a dedicated server's, which leaves the engine's default widget styles empty.
-- **Not in the samples:** a Select over an enum, Equal (Enum), the Play Animation nodes new in 5.6 and those with a time range (written from the engine source).
+- **Not in the samples** (written from the engine source): **UE5's own operator node** (`K2Node_PromotableOperator`, about 6,200 in The Isle), Not Equal (Enum), the Play Animation nodes new in 5.6 and those with a time range, a key event with modifiers, Get Input Axis Value.
 - **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v14/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v16/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -189,10 +192,10 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   clipboard text, and checks that text (balanced blocks, unique names, every link on both pins). Looks for the definition behind every node, for interfaces in every Blueprint that implements them (`interfaces:` line); "not found" in our own output means that the node says something wrong.
 - Prints `UNOPENED`, `UNREADABLE`, `FAILED`, `INCOMPLETE` or `WRONG` with package and graph per failure, macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 29 2026: `++` 24, `--` 9, Compare Int 2, Do Once 15, Flip Flop 5, For Each Loop 250, with Break 13, Reverse 1,
-  For Loop 71, with Break 4, Foreach Enum 2, Is Valid 742, While Loop 13; skipped 29 casts, 14 Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
+  For Loop 71, with Break 4, Is Valid 742, While Loop 13; skipped 29 casts, 1 Task Wait Delay.
 - `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 18 graphs with warnings are fewer different ones.
 - `TestResults/bp-locals.txt` lists the graphs with Local variable or Assign nodes, with their event, values and readers. They're no problem by themselves, but **an engine macro or node we don't know yet would only
-  show up there**: 23 graphs now: 2 with a macro of the game, the rest is explained in the spec, §5.9. If the number grows, look.
+  show up there**: 5 graphs now: 2 with a macro of the game, the rest is explained in the spec, §5.9. If the number grows, look.
   `BPGRAPH_LIMIT=N` caps the package count.
 - **Without a jmap:** `ISLE_JMAP=….usmap tools/dev-env/bp-tests.sh game` (the user's usmap, 2026-12-29; not in the repo). 2,269 clean, 11 with warnings, 0 incomplete, 0 failed.
 - **Comparing two versions of the decompiler:** `/home/claude/work/gdump` (not in the repo) writes every graph with nodes, pins, types and wires to a text file; `run.sh isle|sf|wo <out> [mappings]`, `NOJMAP=1` cuts a jmap

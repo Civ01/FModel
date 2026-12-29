@@ -99,7 +99,7 @@ public static class BlueprintGraphColors
     public static SKColor TitleColor(BPNode node) => ClassName(node) switch
     {
         "Event" or "CustomEvent" or "ComponentBoundEvent" or "InputAction" or "InputKey" or "InputAxisEvent"
-            or "InputAxisKey" or "InputTouch" or "EnhancedInputAction" or "WidgetAnimationEvent" => EventTitle,
+            or "InputAxisKey" or "InputDebugKey" or "InputTouch" or "EnhancedInputAction" or "WidgetAnimationEvent" => EventTitle,
         "FunctionEntry" or "FunctionResult" => FunctionTerminatorTitle,
         "IfThenElse" => ExecBranchTitle,
         "ExecutionSequence" or "MultiGate" => SequenceTitle,

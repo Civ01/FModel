@@ -209,6 +209,74 @@ public class BlueprintNodeExpansionTests
         AssertClean();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // something else in the loop: not the compiler's
+    public void ArrayAsTarget_IsOneCall(bool more)
+    {
+        var (start, after, index) = (Event("Start"), Print(), Temp("Temp_int_Variable", PinType.Int));
+        K2Node_CallFunction Array(string function, params GraphPin[] pins)
+        {
+            var node = Add(new K2Node_CallFunction(function, "/Script/Engine.KismetArrayLibrary", [In("TargetArray", PinType.Object), .. pins], null, true));
+            Connect(Get("Doors", PinType.Object), node.Input[0]);
+            return node;
+        }
+        var branch = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        Connect(Assign(start.ExecOutPin, index, "0"), branch.ExecPin);
+        Connect(Operator("Less_IntInt", index.VarPin, Array("Array_Length", Out("ReturnValue", PinType.Int)).Output[0]).Output[0], branch.Input.First(p => p.PinName == "Condition"));
+        var get = Array("Array_Get", In("Index", PinType.Int), Out("Item", PinType.Object));
+        Connect(index.VarPin, get.Input[1]);
+        var open = Add(new K2Node_CallFunction("Open", "/Game/BP_Door.BP_Door_C", [In("Target", PinType.Object)], null, false));
+        Connect(get.Output[0], open.Input.First(p => p.PinName == "Target"));
+        Connect(branch.Output.First(p => p.PinName == "then"), open.ExecPin);
+        var end = open.ExecOutPin;
+        if (more)
+        {
+            var print = Print();
+            Connect(end, print.ExecPin);
+            end = print.ExecOutPin;
+        }
+        Connect(Assign(end, index, Operator("Add_IntInt", index.VarPin, "1").Output[0]), branch.ExecPin);
+        Connect(branch.Output.First(p => p.PinName == "else"), after.ExecPin);
+
+        Collapse();
+
+        Assert.Equal(more, _graph.Nodes.Contains(branch));
+        if (more) return;
+        Assert.Equal((start.ExecOutPin, after.ExecPin), (open.ExecPin!.LinkedTo.Single(), open.ExecOutPin!.LinkedTo.Single()));
+        Assert.Equal("Doors", ((K2Node_VariableGet) open.Input.First(p => p.PinName == "Target").LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal(4, _graph.Nodes.Count); // with one getter
+        AssertClean();
+    }
+
+    [Fact]
+    public void DoN_AroundADoOnce()
+    {
+        var (start, reset, print, counter) = (Event("Start"), Event("Reset"), Print(), Temp("Temp_int_Variable", PinType.Int));
+        var sequence = Add(new K2Node_ExecutionSequence(2, null));
+        Connect(start.ExecOutPin, sequence.ExecPin);
+        var closed = In("Start Closed", PinType.Bool);
+        closed.Value = "false";
+        var once = Add(new K2Node_MacroInstance([In("execute", PinType.exec), closed], [Out("Completed", PinType.exec)], "Do Once", null));
+        Connect(sequence.Output[0], once.Input[0]);
+        var zero = Assign(once.Output[0], counter, "0").ParentNode;
+        Connect(reset.ExecOutPin, zero.ExecPin);
+        var branch = Add(new K2Node_IfThenElse(In("Condition", PinType.Bool), null));
+        Connect(sequence.Output[1], branch.ExecPin);
+        Connect(Operator("Less_IntInt", counter.VarPin, Get("Limit", PinType.Int)).Output[0], branch.Input.First(p => p.PinName == "Condition"));
+        Connect(Assign(branch.Output.First(p => p.PinName == "then"), counter, Operator("Add_IntInt", counter.VarPin, "1").Output[0]), print.ExecPin);
+        Connect(counter.VarPin, print.Input[1]);
+
+        Collapse();
+
+        var macro = Assert.Single(_graph.Nodes.OfType<K2Node_MacroInstance>());
+        Assert.Equal("Do N", macro.Name);
+        Assert.Equal([start.ExecOutPin, reset.ExecOutPin], new[] { "Enter", "Reset" }.Select(name => macro.Input.Single(p => p.PinName == name).LinkedTo.Single()));
+        Assert.Equal("Limit", ((K2Node_VariableGet) macro.Input[1].LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal([print.ExecPin, print.Input[1]], macro.Output.Select(p => p.LinkedTo.Single()));
+        AssertClean();
+    }
+
     [Fact]
     public void AsyncLoadAsset_TakesInItsSequenceAndEvent()
     {
