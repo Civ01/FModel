@@ -25,7 +25,8 @@ public sealed class RefGraphTypeFilter
         {
             var edge = graph.Edges[i];
             if (!edge.IsPrimary) continue;
-            var (parent, child) = edge.From.Depth < edge.To.Depth ? (edge.From, edge.To) : (edge.To, edge.From);
+            // In the order they were discovered, so the parent is there already. Its depth doesn't tell: an expanded node can be at any.
+            var (parent, child) = edge.From.IsRoot || found.ContainsKey(edge.From) ? (edge.From, edge.To) : (edge.To, edge.From);
             found.TryAdd(child, (parent, i));
         }
 

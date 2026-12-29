@@ -16,6 +16,8 @@ public sealed class QueueSummary(int total)
     public int AlreadyQueued { get; set; }
     /// <summary>The user pressed Stop before every asset had its turn.</summary>
     public bool Stopped { get; set; }
+    /// <summary>Dependencies of a full chain that aren't in a loaded archive; not part of the total.</summary>
+    public int NotLoaded { get; init; }
     public List<(string Path, string Reason)> Failures { get; } = [];
 
     public bool HasProblems => Queued == 0 || Failures.Count > 0 || Stopped;
@@ -28,7 +30,9 @@ public sealed class QueueSummary(int total)
         if (Failures.Count > 0) parts.Add($"{DependencyChain.Number(Failures.Count)} failed");
         if (Stopped) parts.Add("stopped");
         var text = $"Queued {DependencyChain.Number(Queued)} of {DependencyChain.Number(Total)} asset{(Total == 1 ? "" : "s")} for export";
-        return parts.Count == 0 ? text : $"{text}: {string.Join(", ", parts)}";
+        if (parts.Count > 0) text += $": {string.Join(", ", parts)}";
+        if (NotLoaded > 0) text += $". {DependencyChain.Number(NotLoaded)} more that they depend on {(NotLoaded == 1 ? "isn't" : "aren't")} in the loaded archives";
+        return text;
     }
 
     public IEnumerable<string> FailureLines()

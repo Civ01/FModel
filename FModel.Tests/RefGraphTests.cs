@@ -574,6 +574,7 @@ public class RefGraphTests
     public void QueueSummary_SaysWhatHappened()
     {
         Assert.Equal("Queued 3 of 3 assets for export", new QueueSummary(3) { Queued = 3 }.ToString());
+        Assert.Equal("Queued 3 of 3 assets for export. 2 more that they depend on aren't in the loaded archives", new QueueSummary(3) { Queued = 3, NotLoaded = 2 }.ToString());
         Assert.Equal("Queued 0 of 1 asset for export: 1 has nothing to convert", new QueueSummary(1) { NothingToConvert = 1 }.ToString());
         Assert.Equal("Queued 1,234 of 8,279 assets for export: 7,045 have nothing to convert", new QueueSummary(8279) { Queued = 1234, NothingToConvert = 7045 }.ToString());
         var summary = new QueueSummary(60) { Queued = 30, NothingToConvert = 15, AlreadyQueued = 1, Stopped = true };
@@ -600,6 +601,7 @@ public class RefGraphTests
         var chain = DependencyChain.Build(Chained, [FakeRefSource.Id("BP_A")]);
         // BP_B imports BP_A again; nothing that uses BP_A; nothing that isn't loaded.
         Assert.Equal(["BP_A", "SM_1", "BP_B", "M_1", "T_2", "T_1"], Names(chain.Packages));
+        Assert.Equal(1, chain.Missing);
         Assert.Equal(3, chain.Depth);
         Assert.Equal([1, 2, 2, 1, 0], Enumerable.Range(0, 5).Select(chain.CountAt));
         Assert.Equal(["BP_A", "SM_1", "BP_B"], Names(chain.DownTo(1)));
@@ -653,7 +655,7 @@ public class RefGraphTests
         Assert.Equal("1,012 assets: 1 selected, the rest is everything it depends on.\n\nLevel 1: 2  ·  Level 2: 1,001  ·  Level 3: 1  ·  Level 4: 2  ·  Level 5: 3  ·  deeper: 2",
             Levels(2, 1001, 1, 2, 3, 1, 1).Describe("ignored", 5));
         var two = DependencyChain.Build(Chained, new[] { "SM_1", "BP_B" }.Select(FakeRefSource.Id));
-        Assert.StartsWith("6 assets: 2 selected, the rest is everything they depend on.\nThe longest chain is that of BP_B, 6 assets by itself.\n\nLevel 1: 3", two.Describe("BP_B", 6));
+        Assert.StartsWith("6 assets: 2 selected, the rest is everything they depend on.\nThe longest chain is that of BP_B, 6 assets by itself.\n1 more isn't in the loaded archives.\n\nLevel 1: 3", two.Describe("BP_B", 6));
     }
 
     [Fact]

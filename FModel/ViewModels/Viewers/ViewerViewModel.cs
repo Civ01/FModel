@@ -1,4 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using FModel.Framework;
+using FModel.Services;
 using FModel.Viewers.Core;
 
 namespace FModel.ViewModels.Viewers;
@@ -23,6 +27,10 @@ public abstract class ViewerViewModel : ViewModel
     /// Frees what the garbage collector wouldn't free soon (images). Called on the UI thread when no tab shows or keeps the viewer anymore.
     /// </summary>
     public virtual void Release() { }
+
+    /// <summary>Archives FModel found but couldn't open: what's missing may be in there. The global one has no assets and is never mounted.</summary>
+    protected static IReadOnlyList<string> UnloadedArchives() => ApplicationService.ApplicationView.CUE4Parse.Provider.UnloadedVfs.Select(a => a.Name)
+        .Where(name => !name.StartsWith("global", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToList();
 
     private TabItem _owner;
     /// <summary>Tab currently showing this viewer.</summary>

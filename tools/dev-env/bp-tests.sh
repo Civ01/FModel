@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Builds FModel.Tests and runs the Blueprint, table and widget checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
+# Builds FModel.Tests and runs the Blueprint, table, widget and reference checks that need data outside the repo. What they cover: ENVIRONMENT.md §4.
 # Ends with "all passed", or with the list of what failed and exit code 1.
 #   tools/dev-env/bp-tests.sh                    # everything below
 #   tools/dev-env/bp-tests.sh samples            # editor samples (4.27, 5.6, 5.8)
 #   tools/dev-env/bp-tests.sh graphs             # every Blueprint graph of the four small games (~5 min)
 #   tools/dev-env/bp-tests.sh widgets            # draws all widget Blueprints of three games
 #   tools/dev-env/bp-tests.sh exports            # "Selected Only" against FModel's normal export, all mesh formats
+#   tools/dev-env/bp-tests.sh refs               # the ref-graph's data against the packages, in one game and two samples
 #   tools/dev-env/bp-tests.sh members            # member lists of all Blueprints of two games
-#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # tables, member lists and graphs of The Isle. ISLE_JMAP=….usmap: the graphs without a .jmap
+#   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # references, tables, member lists and graphs of The Isle. ISLE_JMAP=….usmap: the graphs without a .jmap
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
@@ -78,6 +79,14 @@ exports() {
   EXPORT_PAKS=$WIDGETS/WildOmission/Paks EXPORT_JMAP=$WIDGETS/WildOmission/Wild.jmap EXPORT_GAME=GAME_UE5_3 check exports ExportSampleTests 'selected,|different:|failed:|Assert'
 }
 
+refs() {
+  echo "== references: Wild Omission, samples 5.6 and 5.8"
+  REFS_PAKS=$WIDGETS/WildOmission/Paks REFS_JMAP=$WIDGETS/WildOmission/Wild.jmap REFS_GAME=GAME_UE5_3 check "references: Wild Omission" RefIndexGameTests.Index_IsWhatThePackagesImport "$REF_LINES"
+  REFS_PAKS=$SAMPLES/5.8/Paks REFS_JMAP=$(sample_jmap 5.8) REFS_GAME=GAME_UE5_8 check "references: 5.8" RefIndexGameTests "$REF_LINES"
+  REFS_PAKS=$SAMPLES/5.6/Paks REFS_JMAP=$(sample_jmap 5.6) REFS_GAME=GAME_UE5_6 check "references: 5.6" RefIndexGameTests "$REF_LINES"
+}
+REF_LINES='references:|Assert'
+
 members() {
   echo "== members: Wild Omission, Sandfox"
   BPGRAPH_PAKS=$WIDGETS/WildOmission/Paks BPGRAPH_JMAP=$WIDGETS/WildOmission/Wild.jmap BPGRAPH_GAME=GAME_UE5_3 check "members: Wild Omission" BlueprintMembersGameTests "$MEMBER_LINES"
@@ -90,6 +99,7 @@ game() {
   echo "== The Isle (~10 min)"
   export BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY
   if [[ $ISLE_JMAP == *.jmap ]]; then # with a .usmap: only the graphs
+    REFS_PAKS=$ISLE_PAKS REFS_JMAP=$ISLE_JMAP REFS_GAME=GAME_UE5_6 REFS_AES=$ISLE_AES_KEY check "The Isle: references" RefIndexGameTests.Index_IsWhatThePackagesImport "$REF_LINES"
     check "The Isle: tables" TableSampleTests.Tables_OfAGame_Read '^   tables:|^   layouts:|^     [A-Z]'
     check "The Isle: members" BlueprintMembersGameTests "$MEMBER_LINES"
   fi
@@ -118,8 +128,9 @@ case ${1:-all} in
   dump) dump "$2" "$3" "$4" ;;
   widgets) widgets ;;
   exports) exports ;;
+  refs) refs ;;
   members) members ;;
-  all) samples; graphs; widgets; exports; members; game ;;
-  *) echo "unknown: $1 (samples, graphs, widgets, exports, members, game or dump)" >&2; exit 1 ;;
+  all) samples; graphs; widgets; exports; refs; members; game ;;
+  *) echo "unknown: $1 (samples, graphs, widgets, exports, refs, members, game or dump)" >&2; exit 1 ;;
 esac
 if [[ ${#FAILED[@]} == 0 ]]; then echo "== all passed"; else printf '== FAILED: %s\n' "${FAILED[@]}"; exit 1; fi

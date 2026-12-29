@@ -82,6 +82,8 @@ public sealed class RefNode
     public AssetKind Kind { get; set; }
     /// <summary>Main export class once resolved from the package header; null until then.</summary>
     public string ClassName { get; set; }
+    /// <summary>Why the class couldn't be read; null if it was, or hasn't been tried.</summary>
+    public string ClassError { get; set; }
 
     /// <summary>Circular with the root under the graph's <see cref="RefGraphModel.CircularMode"/>; drawn with a red outline.</summary>
     public bool IsCircular { get; set; }

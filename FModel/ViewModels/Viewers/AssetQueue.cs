@@ -6,19 +6,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using CUE4Parse.FileProvider;
 using CUE4Parse.FileProvider.Objects;
-using CUE4Parse.GameTypes.Nascar.Assets.Exports;
-using CUE4Parse.UE4.Assets;
-using CUE4Parse.UE4.Assets.Exports;
-using CUE4Parse.UE4.Assets.Exports.Animation;
-using CUE4Parse.UE4.Assets.Exports.Engine;
-using CUE4Parse.UE4.Assets.Exports.GeometryCollection;
-using CUE4Parse.UE4.Assets.Exports.HairStrands;
-using CUE4Parse.UE4.Assets.Exports.Houdini;
-using CUE4Parse.UE4.Assets.Exports.Material;
-using CUE4Parse.UE4.Assets.Exports.Paper2D;
-using CUE4Parse.UE4.Assets.Exports.StaticMesh;
-using CUE4Parse.UE4.Assets.Exports.Texture;
-using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse_Conversion;
 using CUE4Parse_Conversion.Exporters;
 using FModel.Services;
@@ -45,7 +32,8 @@ public enum AssetExport
 /// </summary>
 public static class AssetQueue
 {
-    public static async Task Add(IReadOnlyList<GameFile> files, AssetExport kind)
+    /// <param name="notLoaded">Assets that belong to these but aren't in a loaded archive, for the summary.</param>
+    public static async Task Add(IReadOnlyList<GameFile> files, AssetExport kind, int notLoaded = 0)
     {
         if (files.Count == 0) return;
 
@@ -60,7 +48,7 @@ public static class AssetQueue
                 return;
             }
 
-            summary = Add(ApplicationService.ApplicationView.CUE4Parse.Provider, exports.Session, files, kind, token);
+            summary = Add(ApplicationService.ApplicationView.CUE4Parse.Provider, exports.Session, files, kind, notLoaded, token);
             LogSummary(summary);
             token.ThrowIfCancellationRequested(); // so the status bar says it was stopped
         });
@@ -69,9 +57,9 @@ public static class AssetQueue
             await exports.ExportAutomaticallyAsync();
     }
 
-    private static QueueSummary Add(IFileProvider provider, ExportSession session, IReadOnlyList<GameFile> files, AssetExport kind, CancellationToken token)
+    private static QueueSummary Add(IFileProvider provider, ExportSession session, IReadOnlyList<GameFile> files, AssetExport kind, int notLoaded, CancellationToken token)
     {
-        var summary = new QueueSummary(files.Count);
+        var summary = new QueueSummary(files.Count) { NotLoaded = notLoaded };
         var timer = Stopwatch.StartNew();
         var done = 0;
         foreach (var file in files)
@@ -96,7 +84,7 @@ public static class AssetQueue
                 {
                     session.Add(new RawDataExporter(file, provider));
                 }
-                else if (LoadConvertible(provider, file) is { } asset)
+                else if (ConvertibleAsset.Load(provider, file, UserSettings.Default.SaveSkeletonAsMesh) is { } asset)
                 {
                     if (kind == AssetExport.ConvertedOnly && SelectedOnlyExporter.For(asset) is { } exporter) session.Add(exporter);
                     else session.Add(asset);
@@ -119,25 +107,6 @@ public static class AssetQueue
         }
         return summary;
     }
-
-    /// <summary>The package's main asset if FModel can convert it, else null. Other packages aren't read beyond their header.</summary>
-    private static UObject LoadConvertible(IFileProvider provider, GameFile file)
-    {
-        var package = provider.LoadPackage(file);
-        var pointer = new FPackageIndex(package, AssetClassResolver.FindMainExport(package, file) + 1).ResolvedObject;
-        if (pointer?.Object == null || package is not AbstractUePackage uePackage) return null;
-        return CanConvert(uePackage.ConstructObject(pointer.Class, package)) ? pointer.Object.Value : null;
-    }
-
-    /// <summary>What FModel's own menus save as textures, models and animations, plus materials. No levels and Blueprints: one can add hundreds of assets.</summary>
-    private static bool CanConvert(UObject asset) => asset switch
-    {
-        USkeleton => UserSettings.Default.SaveSkeletonAsMesh,
-        UTexture or UPaperSprite or UPaperFlipbook => true,
-        UStaticMesh or USkinnedAsset or UIRMesh or UHoudiniStaticMesh or UGeometryCollection or UGroomAsset => true,
-        UAnimationAsset or UMaterialInterface => true,
-        _ => false
-    };
 
     private static void LogSummary(QueueSummary summary)
     {

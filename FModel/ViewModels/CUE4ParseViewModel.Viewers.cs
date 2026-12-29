@@ -25,10 +25,21 @@ public partial class CUE4ParseViewModel
     /// <summary>Local mappings file (.usmap/.jmap) currently applied, or null when mappings came from an endpoint or none.</summary>
     public string AppliedLocalMappingPath => _appliedLocalMappingPath;
 
-    /// <summary>Opens <paramref name="entry"/> in a new tab and shows its package reference graph under the JSON.</summary>
+    /// <summary>
+    /// Opens <paramref name="entry"/> in a new tab and shows its package reference graph under the JSON. Also if there's no JSON (no mappings,
+    /// damaged asset): the graph doesn't read the asset.
+    /// </summary>
     public void ShowRefGraph(CancellationToken cancellationToken, GameFile entry)
     {
-        Extract(cancellationToken, entry, true);
+        try
+        {
+            Extract(cancellationToken, entry, true);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            Log.Error(e, "Ref-graph: no JSON for {Path}", entry.Path);
+            FLogger.Append(ELog.Warning, () => FLogger.Text($"{entry.NameWithoutExtension} can't be shown as JSON, only its ref-graph: {e.GetBaseException().Message.Split('\n')[0]}", Constants.WHITE, true));
+        }
         var tab = TabControl.SelectedTab;
         Application.Current.Dispatcher.Invoke(() => tab.SetViewer(new RefGraphViewerViewModel(entry)));
     }

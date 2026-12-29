@@ -1,24 +1,28 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.FileProvider.Vfs;
+using CUE4Parse.MappingsProvider;
 using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.Objects.UObject;
-using FModel.Viewers.RefGraph;
 
-namespace FModel.ViewModels.Viewers;
+namespace FModel.Viewers.RefGraph;
 
 /// <summary>
 /// Main export class of a package, read from its header (exports are not deserialized).
-/// Cached per package id for the lifetime of the provider.
+/// Cached per package id until the provider or its mappings change: without the right ones nearly every package fails.
 /// </summary>
 public static class AssetClassResolver
 {
-    public readonly record struct Result(string ClassName, AssetKind Kind);
+    /// <summary><paramref name="Error"/>: why there's no class name, else null.</summary>
+    public readonly record struct Result(string ClassName, AssetKind Kind, string Error = null);
 
     private static readonly ConcurrentDictionary<FPackageId, Result> _cache = new();
     private static WeakReference<AbstractVfsFileProvider> _provider = new(null);
+    private static WeakReference<ITypeMappingsProvider> _mappings = new(null);
 
     public static bool TryGetCached(AbstractVfsFileProvider provider, FPackageId id, out Result result)
     {
@@ -26,7 +30,7 @@ public static class AssetClassResolver
         return _cache.TryGetValue(id, out result);
     }
 
-    /// <summary>Reads the package header. Failures are cached as an empty class name.</summary>
+    /// <summary>Reads the package header. A failure has an <see cref="Result.Error"/>.</summary>
     public static Result Resolve(AbstractVfsFileProvider provider, FPackageId id, GameFile file)
     {
         EnsureProvider(provider);
@@ -43,15 +47,25 @@ public static class AssetClassResolver
             if (kind == AssetKind.Other && resolved?.GetObjectType() is { } type)
                 kind = AssetKinds.FromClass(type.Name.StartsWith('U') ? type.Name[1..] : type.Name);
 
-            result = new Result(className ?? string.Empty, kind);
+            result = string.IsNullOrEmpty(className) ? new Result(string.Empty, AssetKind.Other, "it has no main asset") : new Result(className, kind);
         }
-        catch
+        catch (Exception e)
         {
-            result = new Result(string.Empty, AssetKind.Other);
+            result = new Result(string.Empty, AssetKind.Other, e.GetBaseException().Message.Split('\n')[0].Trim());
         }
 
         _cache[id] = result;
         return result;
+    }
+
+    /// <summary>What the log says about assets whose class can't be read: the most frequent reasons, with an example each.</summary>
+    public static IEnumerable<string> DescribeFailures(IReadOnlyCollection<(string Path, string Reason)> failures, int maxReasons = 5)
+    {
+        yield return $"Ref-graph: the type of {DependencyChain.Number(failures.Count)} asset{(failures.Count == 1 ? "" : "s")} can't be read, so the Type filter doesn't find {(failures.Count == 1 ? "it" : "them")}";
+        var reasons = failures.GroupBy(f => f.Reason).OrderByDescending(g => g.Count()).ToList();
+        foreach (var reason in reasons.Take(maxReasons))
+            yield return $"    {reason.First().Path}{(reason.Count() == 1 ? "" : $" and {DependencyChain.Number(reason.Count() - 1)} more")}: {reason.Key}";
+        if (reasons.Count > maxReasons) yield return $"    … and {reasons.Count - maxReasons} other reasons";
     }
 
     /// <summary>Index of the export a package stands for: the one named like its file, else the first top-level one.</summary>
@@ -75,15 +89,19 @@ public static class AssetClassResolver
 
     private static void EnsureProvider(AbstractVfsFileProvider provider)
     {
-        if (_provider.TryGetTarget(out var current) && ReferenceEquals(current, provider))
-            return;
-
+        if (IsCurrent()) return;
         lock (_cache)
         {
-            if (_provider.TryGetTarget(out current) && ReferenceEquals(current, provider))
-                return;
+            if (IsCurrent()) return;
             _cache.Clear();
             _provider = new WeakReference<AbstractVfsFileProvider>(provider);
+            _mappings = new WeakReference<ITypeMappingsProvider>(provider.MappingsContainer);
+        }
+
+        bool IsCurrent()
+        {
+            _mappings.TryGetTarget(out var mappings);
+            return _provider.TryGetTarget(out var current) && ReferenceEquals(current, provider) && ReferenceEquals(mappings, provider.MappingsContainer);
         }
     }
 }

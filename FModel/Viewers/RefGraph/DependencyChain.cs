@@ -27,6 +27,9 @@ public sealed class DependencyChain
     /// <summary>The deepest level that has packages; 0 if nothing is imported.</summary>
     public int Depth => Math.Max(0, _levelEnds.Count - 1);
 
+    /// <summary>Packages that something in the chain imports but that aren't in a loaded archive.</summary>
+    public int Missing { get; private set; }
+
     public int CountAt(int level) => level < 0 || level >= _levelEnds.Count ? 0 : _levelEnds[level] - (level == 0 ? 0 : _levelEnds[level - 1]);
 
     /// <summary>Packages from the start down to <paramref name="level"/>.</summary>
@@ -50,7 +53,11 @@ public sealed class DependencyChain
             {
                 if ((from & 255) == 0) token.ThrowIfCancellationRequested();
                 foreach (var id in source.GetDependencies(chain._packages[from]))
-                    if (seen.Add(id) && source.TryGetPath(id, out _)) chain._packages.Add(id); // others aren't in a loaded archive
+                {
+                    if (!seen.Add(id)) continue;
+                    if (source.TryGetPath(id, out _)) chain._packages.Add(id);
+                    else chain.Missing++;
+                }
             }
         }
         return chain;
@@ -91,6 +98,7 @@ public sealed class DependencyChain
         var selected = CountAt(0);
         var text = new StringBuilder($"{Number(_packages.Count)} assets: {Number(selected)} selected, the rest is everything {(selected == 1 ? "it depends" : "they depend")} on.");
         if (selected > 1 && largestName != null) text.Append($"\nThe longest chain is that of {largestName}, {Number(largestCount)} assets by itself.");
+        if (Missing > 0) text.Append($"\n{Number(Missing)} more {(Missing == 1 ? "isn't" : "aren't")} in the loaded archives.");
         text.Append("\n\n");
         var levels = Enumerable.Range(1, Math.Min(Depth, maxLevels)).Select(level => $"Level {level}: {Number(CountAt(level))}").ToList();
         if (Depth > maxLevels) levels.Add($"deeper: {Number(_packages.Count - CountDownTo(maxLevels))}");

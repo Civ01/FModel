@@ -17,12 +17,21 @@ public static class RefGraphBuilder
         var graph = new RefGraphModel { MaxNodes = maxNodes };
         graph.Root = graph.AddNode(new RefNode(rootId, rootPath, true) { Copies = source.GetCopyCount(rootId) });
 
+        // With both sides, one with thousands of nodes leaves a quarter of the room to the other.
+        if (direction == RefDirection.Both)
+            graph.MaxNodes -= System.Math.Min(maxNodes / 4, source.GetReferencers(rootId).Count);
         if (direction is RefDirection.Dependencies or RefDirection.Both)
             Traverse(graph, source, graph.Root, depth, dependencies: true, cancellationToken);
+        graph.MaxNodes = maxNodes;
         if (direction is RefDirection.Referencers or RefDirection.Both)
             Traverse(graph, source, graph.Root, depth, dependencies: false, cancellationToken);
+        if (direction == RefDirection.Both && graph.Truncated && graph.Nodes.Count < maxNodes)
+        {
+            graph.Truncated = false;
+            Traverse(graph, source, graph.Root, depth, dependencies: true, cancellationToken);
+        }
 
-        UpdateHiddenCounts(graph, source);
+        Complete(graph, source);
         return graph;
     }
 
@@ -36,7 +45,7 @@ public static class RefGraphBuilder
         if (direction is RefDirection.Referencers or RefDirection.Both)
             Traverse(graph, source, node, 1, dependencies: false, cancellationToken);
 
-        UpdateHiddenCounts(graph, source);
+        Complete(graph, source);
         return graph.Nodes.Count - before;
     }
 
@@ -64,7 +73,7 @@ public static class RefGraphBuilder
                 if (!graph.TryGetNode(id, out var other))
                 {
                     if (!source.TryGetPath(id, out var path))
-                        continue; // counted as unresolved in UpdateHiddenCounts
+                        continue; // counted as unresolved in Complete
 
                     if (graph.Nodes.Count >= graph.MaxNodes)
                     {
@@ -86,15 +95,19 @@ public static class RefGraphBuilder
         }
     }
 
-    private static void UpdateHiddenCounts(RefGraphModel graph, IPackageRefSource source)
+    /// <summary>
+    /// The traversal only goes away from the root. This adds the other imports between two nodes, and counts those of which one end isn't
+    /// drawn: every reference of a node is either an edge or in one of its badges.
+    /// </summary>
+    private static void Complete(RefGraphModel graph, IPackageRefSource source)
     {
         foreach (var node in graph.Nodes)
         {
             int hiddenDeps = 0, unresolved = 0, hiddenRefs = 0;
             foreach (var id in source.GetDependencies(node.Id))
             {
-                if (graph.TryGetNode(id, out _)) continue;
-                if (source.TryGetPath(id, out _)) hiddenDeps++;
+                if (graph.TryGetNode(id, out var other)) graph.AddEdge(node, other, false);
+                else if (source.TryGetPath(id, out _)) hiddenDeps++;
                 else unresolved++;
             }
             foreach (var id in source.GetReferencers(node.Id))

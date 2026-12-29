@@ -191,6 +191,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
     {
         if (!ReferenceEquals(graph, _full)) return;
         UpdateTypes();
+        if (done) UpdateStatus();
         if (ReferenceEquals(graph, _scene.Graph)) _scene.RefreshFilter();
         else if (done && !IsBusy) Rebuild(fit: true, resolveTypes: false);
     });
@@ -334,7 +335,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
                 if (AskForLevel(chain, chain.Describe(name, largest.Count), kind) is not { } answer) return;
                 level = answer;
             }
-            await Queue(index, chain.DownTo(level), kind);
+            await Queue(index, chain.DownTo(level), kind, level == chain.Depth ? chain.Missing : 0);
         }
         catch (Exception e)
         {
@@ -343,8 +344,8 @@ public class RefGraphViewerViewModel : ViewerViewModel
         }
     }
 
-    private static Task Queue(PackageRefIndex index, IEnumerable<FPackageId> packages, AssetExport kind) =>
-        index == null ? Task.CompletedTask : AssetQueue.Add(packages.Select(id => index.TryGetFile(id, out var file) ? file : null).Where(f => f != null).ToList(), kind);
+    private static Task Queue(PackageRefIndex index, IEnumerable<FPackageId> packages, AssetExport kind, int notLoaded = 0) =>
+        index == null ? Task.CompletedTask : AssetQueue.Add(packages.Select(id => index.TryGetFile(id, out var file) ? file : null).Where(f => f != null).ToList(), kind, notLoaded);
 
     /// <summary>Down to which level the chain is to be exported; null = not at all.</summary>
     private static int? AskForLevel(DependencyChain chain, string text, AssetExport kind)
@@ -496,36 +497,59 @@ public class RefGraphViewerViewModel : ViewerViewModel
             {
                 if (token.IsCancellationRequested) return;
                 IsBusy = false;
-
-                if (task.IsFaulted)
+                try
                 {
-                    var error = task.Exception?.GetBaseException();
+                    var (full, graph, index) = task.Result;
+                    _index = index;
+                    _full = full;
+                    var sceneTimer = Stopwatch.StartNew();
+                    _scene.SetGraph(graph);
+                    UpdateTypes();
+                    ApplyCircular();
+                    Log.Debug("Ref-graph: scene geometry for {Edges} edges built in {Elapsed} ms", graph.Edges.Count, sceneTimer.ElapsedMilliseconds);
+                    if (fit) View.RequestFit();
+
+                    IsDense = _scene.IsDense;
+                    UpdateStatus();
+                    TruncatedMessage = graph.Truncated
+                        ? $"Graph truncated at {graph.MaxNodes} nodes. Lower the depth or re-root on a node to see the rest."
+                        : null;
+
+                    LogSkippedContainers(index);
+                    if (resolveTypes) ResolveTypes(full);
+                }
+                catch (Exception e)
+                {
+                    var error = e.GetBaseException();
                     Log.Error(error, "Ref-graph failed for {Root}", root.Path);
-                    Status = error?.Message ?? "Failed to build the graph.";
+                    FLogger.Append(ELog.Error, () => FLogger.Text($"Ref-graph of {root.NameWithoutExtension} failed: {error.Message}", Constants.WHITE, true));
                     _full = null;
                     _scene.SetGraph(null);
-                    return;
+                    Status = error.Message;
                 }
-
-                var (full, graph, index) = task.Result;
-                _index = index;
-                _full = full;
-                var sceneTimer = Stopwatch.StartNew();
-                _scene.SetGraph(graph);
-                UpdateTypes();
-                ApplyCircular();
-                Log.Debug("Ref-graph: scene geometry for {Edges} edges built in {Elapsed} ms", graph.Edges.Count, sceneTimer.ElapsedMilliseconds);
-                if (fit) View.RequestFit();
-
-                IsDense = _scene.IsDense;
-                UpdateStatus();
-                TruncatedMessage = graph.Truncated
-                    ? $"Graph truncated at {graph.MaxNodes} nodes. Lower the depth or re-root on a node to see the rest."
-                    : null;
-
-                if (resolveTypes) ResolveTypes(full);
             });
         }, TaskScheduler.Default);
+    }
+
+    private static WeakReference<PackageRefIndex> _logged = new(null);
+
+    /// <summary>Names archives whose references are missing in every graph, once per index.</summary>
+    private static void LogSkippedContainers(PackageRefIndex index)
+    {
+        if (index.SkippedContainers.Count == 0 || _logged.TryGetTarget(out var logged) && ReferenceEquals(logged, index)) return;
+        _logged = new WeakReference<PackageRefIndex>(index);
+        LogWarning(index.SkippedContainers.Select(c => $"    {c.Name}: {c.Reason.Split('\n')[0].Trim()}")
+            .Prepend("Ref-graph: what the assets in these archives reference can't be read, so it's missing in the graph"));
+    }
+
+    private static void LogWarning(IEnumerable<string> text)
+    {
+        var lines = text.ToArray();
+        Log.Warning("{Text:l}", string.Join(Environment.NewLine, lines));
+        FLogger.Append(ELog.Warning, () =>
+        {
+            foreach (var line in lines) FLogger.Text(line, Constants.WHITE, true);
+        });
     }
 
     private void UpdateStatus()
@@ -536,13 +560,19 @@ public class RefGraphViewerViewModel : ViewerViewModel
         var nodes = hidden ? $"{graph.Nodes.Count} of {_full.Nodes.Count} nodes" : $"{graph.Nodes.Count} node{(graph.Nodes.Count == 1 ? "" : "s")}";
         var status = _scene.DrawsAllEdges
             ? $"{nodes} · {graph.Edges.Count} edge{(graph.Edges.Count == 1 ? "" : "s")}"
-            : $"{nodes} · showing {graph.PrimaryEdgeCount} of {graph.Edges.Count} edges (hover a node for all of its edges)";
+            : $"{nodes} · showing {_scene.PrimaryEdgeCount} of {graph.Edges.Count} edges (hover a node for all of its edges)";
         if (graph.CircularMode != CircularMode.None)
         {
             status += $" · {graph.CircularTotal} circular";
             if (graph.CircularDrawn < graph.CircularTotal) status += $" ({graph.CircularTotal - graph.CircularDrawn} not drawn)";
         }
+        // What may be missing.
+        if (_full?.Nodes.Count(n => n.ClassError != null) is > 0 and var unknown) status += $" · {unknown} of unknown type";
+        if (_index?.SkippedContainers.Count is > 0 and var skipped) status += $" · {Archives(skipped)} can't be read";
+        if (UnloadedArchives().Count(name => name.EndsWith(".utoc", StringComparison.OrdinalIgnoreCase)) is > 0 and var unloaded) status += $" · {Archives(unloaded)} not loaded";
         Status = status;
+
+        string Archives(int count) => $"{count} archive{(count == 1 ? "" : "s")}";
     }
 
     private static void ApplyCachedClass(AbstractVfsFileProvider provider, RefNode node)
@@ -553,7 +583,8 @@ public class RefGraphViewerViewModel : ViewerViewModel
 
     private static void Apply(RefNode node, AssetClassResolver.Result result)
     {
-        if (string.IsNullOrEmpty(result.ClassName)) return;
+        node.ClassError = result.Error;
+        if (result.Error != null) return;
         node.ClassName = result.ClassName;
         if (result.Kind != AssetKind.Other) node.Kind = result.Kind;
     }
@@ -583,6 +614,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
             var stopwatch = Stopwatch.StartNew();
             var lastNotify = 0L;
             var reads = 0;
+            var failures = new List<(string, string)>();
             foreach (var node in pending)
             {
                 if (token.IsCancellationRequested) break;
@@ -590,6 +622,7 @@ public class RefGraphViewerViewModel : ViewerViewModel
 
                 Apply(node, AssetClassResolver.Resolve(provider, node.Id, file));
                 reads++;
+                if (node.ClassError != null) failures.Add((node.Path, node.ClassError));
 
                 if (stopwatch.ElapsedMilliseconds - lastNotify > 150)
                 {
@@ -599,8 +632,9 @@ public class RefGraphViewerViewModel : ViewerViewModel
             }
 
             OnTypesResolved(graph, true);
-            Log.Information("Ref-graph: resolved {Reads} package headers in {Elapsed} ms{Stopped}",
-                reads, stopwatch.ElapsedMilliseconds, token.IsCancellationRequested ? " (stopped)" : "");
+            if (failures.Count > 0) LogWarning(AssetClassResolver.DescribeFailures(failures));
+            Log.Information("Ref-graph: read {Reads} package headers ({Failed} failed) in {Elapsed} ms{Stopped}",
+                reads, failures.Count, stopwatch.ElapsedMilliseconds, token.IsCancellationRequested ? " (stopped)" : "");
         }, token).ContinueWith(_ =>
         {
             Application.Current.Dispatcher.BeginInvoke(() =>

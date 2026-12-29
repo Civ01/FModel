@@ -320,7 +320,7 @@ public class WidgetViewerViewModel : ViewerViewModel
         if (added.Count == 0) return;
         var lines = added.Take(MaxLogLines).Select(m => $"    {m}").ToList();
         if (added.Count > MaxLogLines) lines.Add($"    … and {added.Count - MaxLogLines} more, all in the log file");
-        if (added.Any(m => m.Reason.Contains(WidgetResources.NotInArchives)) && UnloadedArchives() is { } archives) lines.Add($"    {archives}");
+        if (added.Any(m => m.Reason.Contains(WidgetResources.NotInArchives)) && DescribeUnloadedArchives() is { } archives) lines.Add($"    {archives}");
 
         Log.Warning("Widget preview: {Count} image(s) or font(s) missing in {Package}:\n{Missing:l}", added.Count, _entry.Path, string.Join('\n', added.Select(m => $"    {m}")));
         FLogger.Append(ELog.Warning, () =>
@@ -330,10 +330,9 @@ public class WidgetViewerViewModel : ViewerViewModel
         });
     }
 
-    /// <summary>Archives FModel found but couldn't open: what's missing may be in there.</summary>
-    private static string UnloadedArchives()
+    private static string DescribeUnloadedArchives()
     {
-        var names = ApplicationService.ApplicationView.CUE4Parse.Provider.UnloadedVfs.Select(a => a.Name).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        var names = UnloadedArchives();
         if (names.Count == 0) return null;
         return $"{names.Count} archive{(names.Count == 1 ? " isn't" : "s aren't")} loaded, usually for lack of an AES key: {string.Join(", ", names.Take(5))}{(names.Count > 5 ? ", …" : "")}";
     }

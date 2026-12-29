@@ -3,7 +3,10 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using CUE4Parse.GameTypes.Nascar.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Assets.Exports.GeometryCollection;
+using CUE4Parse.UE4.Assets.Exports.Houdini;
 using CUE4Parse.UE4.Assets.Exports.Material;
 using CUE4Parse.UE4.Assets.Exports.SkeletalMesh;
 using CUE4Parse.UE4.Assets.Exports.StaticMesh;
@@ -63,6 +66,9 @@ public class SelectedOnlyExporterTests
         Assert.NotNull(SelectedOnlyExporter.For(new UStaticMesh { Name = "SM" }));
         Assert.NotNull(SelectedOnlyExporter.For(new USkeletalMesh { Name = "SK" }));
         Assert.NotNull(SelectedOnlyExporter.For(new UMaterialInstanceConstant { Name = "MI" }));
+        Assert.NotNull(SelectedOnlyExporter.For(new UGeometryCollection { Name = "GC" }));
+        Assert.NotNull(SelectedOnlyExporter.For(new UHoudiniStaticMesh { Name = "HSM" }));
+        Assert.NotNull(SelectedOnlyExporter.For(new UIRMesh { Name = "IR" }));
         Assert.Null(SelectedOnlyExporter.For(new UTexture2D { Name = "T" })); // the queue exports textures first and has to recognise them
     }
 }

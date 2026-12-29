@@ -104,16 +104,17 @@ its own new, empty folder.
 
 ### Tests
 
-All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Seven kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Eight kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 357 passed, 11 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 398 passed, 13 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 556/574, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
-| **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
+| **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations; the test insists on both, and on 25 assets per kind), 0 different (USD 1: `M_CowSkin`, texture not selected) |
+| **References** | `tools/dev-env/bp-tests.sh refs` (~10 s; The Isle runs with `game`, 25 s) | ref-graph data, class reading or CUE4Parse's reader changed, and after an upstream sync | Wild Omission 4,812 packages with 3,240 imports, sample 5.6 18 and 31, 5.8 5 and 5, The Isle 55,435 and 269,664; **0 problems** |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~1 min; The Isle runs with `game`) | member list changed, and after an upstream sync | 293 (Wild Omission), 485 (Sandfox) and 1,299 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 2,087, 2,342; C++ defaults 17,770, 31,328, 107,506 |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -127,6 +128,7 @@ covered by any of them: check that in FModel itself (§5).
 | `CurveEvaluationTests` | 56 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo. "Editor" tests: the user's 4.27 assets, cooked ones and editor pictures in `/home/claude/samples/curves427` (not in the repo) |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
 | `RefGraphTests` | 47 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter and Hide filtered, selection, full dependency chain and its question, what the export queue logs |
+| `RefGraphRulesTests` | 41 | rules for any ref-graph, on random ones: every node within the depth is there, every reference is an edge or in a badge, nothing overlaps, Hide filtered stays connected to the root, everything counted is drawn; assets that can't be read say why and are tried again with other mappings |
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
@@ -215,6 +217,12 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   `<name>.<animation>.start.png` and `.end.png`.
 - **Road Nations** and **Lotto 6/49** (`samples/widgets/RoadNations`, `/Lotto`; user, 2026-12-29, both free on itch.io): 4.26, unencrypted, load without mappings, no jmaps. Road Nations has 3 simple widgets, Lotto none. Better as
   Blueprint samples (28 and 14 graphs) for games without any mappings: `gdump` with `-` as mappings and `ALL=1`. itch.io's downloads can't be fetched from here (it checks for a human), so the user has to attach such files.
+
+**References** (`RefIndexGameTests`, 2026-12-30, after a review of the ref-graph's tests for blind spots)
+- For every package of a game: the index has it, and gives exactly the imports the package lists by name itself, in both directions; its class can be read; up to 200 of each convertible kind load for Convert.
+  Names that aren't in the archives are only listed. Packages have that list of names since UE 5.3, so older games can't be checked this way.
+- With the small samples also: the same archive twice plus one whose data is all zeros. The damaged one has to be named and may not hide the others.
+- Not covered by any test: the views and view models (WPF), such as what a failure looks like in FModel. That "Show Ref-Graph" didn't open without mappings was only seen by trying it.
 
 **Finding out why a graph is wrong**
 1. `bp-problems.txt` or `bp-locals.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).

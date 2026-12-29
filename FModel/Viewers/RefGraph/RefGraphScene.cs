@@ -56,6 +56,9 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
 
     public bool IsDense => _graph != null && _graph.Edges.Count > DenseEdgeThreshold;
     public bool DrawsAllEdges => !IsDense || _showAllEdges;
+    /// <summary>Edges of a dense graph that are drawn without hovering.</summary>
+    public int PrimaryEdgeCount => _graph?.Edges.Count(DrawnWhenDense) ?? 0;
+    private static bool DrawnWhenDense(RefEdge edge) => edge.IsPrimary || edge.From.IsRoot || edge.To.IsRoot;
 
     private RefGraphTypeFilter _filter;
     private SKPath _filterEdges = new();
@@ -172,7 +175,7 @@ public sealed class RefGraphScene : IViewerScene, IInteractiveScene, IDelayedHov
             }
             _edgePaths[i] = path;
             _allEdges.AddPath(path);
-            if (edge.IsPrimary || edge.From.IsRoot || edge.To.IsRoot) _primaryEdges.AddPath(path);
+            if (DrawnWhenDense(edge)) _primaryEdges.AddPath(path);
         }
     }
 

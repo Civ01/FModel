@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-29. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2026-12-30. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -101,9 +101,16 @@ Known differences, all left as CUE4Parse has them because `Eval` doesn't know th
   container headers only: building the graph reads no `.uasset`.
 - Traversal is directional per side, like UE's Reference Viewer: Both = dependency chain + referencer chain from the root.
 - Imports that no mounted file provides aren't drawn; the node shows an unresolved badge.
+- **Every reference of a drawn node is either an edge or in one of its badges.** Until 2026-12-30 only imports leading away from the root were drawn: 41 of `WBP_MainMenu`'s (Wild Omission) between two drawn nodes were missing, some without
+  any badge. UE's Reference Viewer leaves those out too.
+- **What can't be shown is said** (2026-12-30), in the status line and with reasons in FModel's log:
+  - "3 of unknown type": assets whose class can't be read; the Type filter doesn't find them. They're tried again once other mappings are loaded, before not until a restart.
+  - "1 archive can't be read": damaged, or without the header that lists the imports. One of those used to stop the graph for the whole game. Find References (upstream's) still fails then.
+  - "2 archives not loaded": usually for lack of a key; what they reference isn't known.
+- Opens also when the asset itself can't be shown as JSON (no mappings, damaged), as it only needs the headers. Until 2026-12-30 it didn't.
 
 ### Options
-- **Show** Referencers / Dependencies / Both; **Depth** 1–5 (default 1); capped at 2,000 nodes with a banner.
+- **Show** Referencers / Dependencies / Both; **Depth** 1–5 (default 1); capped at 2,000 nodes with a banner. With Both, up to a quarter of them is kept for the referencers.
 - **Radial** (toolbar and canvas menu): rings around the root. Only for a single direction; Both keeps columns.
 - **Circular** None / Direct / Full chain. Direct outlines in red every node that imports the root and is imported by it; Full chain every node in any cycle with the root, however many
   packages it goes through (same strongly connected component). Both are checked against the whole index, whatever the depth. The status line counts them, including ones not drawn.
@@ -141,7 +148,7 @@ first export that isn't inside another one.
   instead of about 40. Same results as upstream's for every 100th package of The Isle, archives included.
 - `FModel/Viewers/RefGraph`: `RefGraphBuilder` (breadth-first, never mutates a drawn graph; Expand rebuilds),
   `RefGraphLayout` (own layered layout; layers over 24 nodes wrap into sub-columns), `RefGraphRadialLayout`,
-  `CircularReferences`, `AssetKinds`, `RefGraphScene`. `ViewModels/Viewers/AssetClassResolver` reads the classes.
+  `CircularReferences`, `AssetKinds`, `RefGraphScene`, `AssetClassResolver` (reads the classes), `ConvertibleAsset` (what Convert takes of a package).
 - MSAGL was dropped because it took 11–16 s for ~1,100 nodes; the own layout takes 20–70 ms.
 
 ### Measured
@@ -389,7 +396,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
 - BP graph: samples don't score lower (4.27 560/581, 5.6 556/574, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
-- Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
+- Ref-graph: `bp-tests.sh refs` ends with "all passed"; depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
 ## 7. Decisions
@@ -428,6 +435,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
 - 2026-12-29: Go to Definition for interfaces: straight to the only Blueprint, a list if there are several (user).
 - 2026-12-29: The decompiler's tests fail on lost content, not only on exceptions, and run on all five games (user, after `SFPlayerControllerBP`). A list of simple rules (`BlueprintGraphChecks`), no stored graphs to compare with.
+- 2026-12-30: The ref-graph's tests were reviewed for blind spots like the decompiler's (user). Same approach: a few general rules and a check of whole games.
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -613,7 +621,7 @@ Export Raw has no strict variant because it never adds anything.
 
 ### Errors
 - An asset that can't be read is skipped and logged with its reason, 10 at most in the log pane, all in the log file. The rest carries on.
-- One summary line: "Queued 42 of 60 assets for export: 15 have nothing to convert, 2 are already queued, 1 failed".
+- One summary line: "Queued 42 of 60 assets for export: 15 have nothing to convert, 2 are already queued, 1 failed". For a full chain also how many assets in it aren't in the loaded archives; the pop-up says that too.
 - **Already queued:** the queue knows an asset by its path only, so raw and converted of the same asset can't be in it together; the second is refused silently. Told by `TotalQueued` not
   growing, and counted. No queue of our own needed.
 - **While an export runs**, nothing is added and the log says so: the queue is emptied when the export ends, so late additions could get lost.

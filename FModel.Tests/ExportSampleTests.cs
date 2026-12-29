@@ -44,11 +44,11 @@ public class ExportSampleTests(ITestOutputHelper output)
         provider.PostMount();
 
         var assets = new List<UObject>();
-        foreach (var (prefix, type) in new[] { ("SM_", typeof(UStaticMesh)), ("SK_", typeof(USkinnedAsset)), ("MI_", typeof(UMaterialInterface)), ("M_", typeof(UMaterialInterface)), ("T_", typeof(UTexture)), ("A_", typeof(UAnimationAsset)) })
+        foreach (var (prefix, type) in new[] { ("SM_", typeof(UStaticMesh)), ("SK_", typeof(USkinnedAsset)), ("M_", typeof(UMaterialInterface)), ("T_", typeof(UTexture)), ("A_", typeof(UAnimationAsset)) })
         {
             var found = provider.Files.Values.Where(f => f.Extension == "uasset" && f.Name.StartsWith(prefix) && !f.Path.StartsWith("Engine/")).OrderBy(f => f.Path)
                 .Select(f => provider.LoadPackage(f).GetExports().FirstOrDefault(e => e.Name == f.NameWithoutExtension)).Where(e => type.IsInstanceOfType(e)).Take(PerKind).ToList();
-            output.WriteLine($"{prefix} {found.Count}");
+            Assert.True(found.Count == PerKind, $"only {found.Count} assets called {prefix}… are of the right type");
             assets.AddRange(found);
         }
 
@@ -65,6 +65,8 @@ public class ExportSampleTests(ITestOutputHelper output)
             foreach (var name in different.Take(10)) output.WriteLine($"  different: {name}");
 
             Assert.Equal(assets.Count, only.Count);
+            // glTF can't hold animations by themselves; nothing else may fail.
+            Assert.Equal(format == EMeshFormat.Gltf2 ? assets.OfType<UAnimationAsset>().Count() : 0, failed.Count);
             Assert.True(normal.Count > only.Count, "nothing was added normally, so this checks nothing");
             Assert.Equal(failed.Order(), normal.Where(r => !r.Success && only.Any(o => o.ObjectPath == r.ObjectPath)).Select(r => r.ObjectPath).Order());
             // A USD material leaves out links to textures that aren't exported with it; nothing else may differ.
