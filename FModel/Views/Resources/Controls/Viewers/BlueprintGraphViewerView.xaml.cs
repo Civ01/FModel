@@ -1,8 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using CUE4Parse.FileProvider.Objects;
 using FModel.ViewModels.Viewers;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
@@ -41,12 +44,30 @@ public partial class BlueprintGraphViewerView : UserControl
 
     private void OnNodeActivated(object sender, object item)
     {
-        if (item is BPNode node) ViewModel?.GoToDefinition(node);
+        if (item is BPNode node) ViewModel?.GoToDefinition(node, Choose);
     }
 
     private void OnGoToDefinitionClick(object sender, RoutedEventArgs e)
     {
-        if (_menuNode != null) ViewModel?.GoToDefinition(_menuNode);
+        if (_menuNode != null) ViewModel?.GoToDefinition(_menuNode, Choose);
+    }
+
+    /// <summary>Lists Blueprints at the pointer, with their folders.</summary>
+    private void Choose(string title, IReadOnlyList<GameFile> files, Action<GameFile> picked)
+    {
+        if (!IsVisible) return; // another tab was opened meanwhile
+        var menu = (ContextMenu) FindResource("ChoiceMenu");
+        menu.PlacementTarget = GraphCanvas;
+        menu.Items.Add(new MenuItem { Header = new TextBlock { Text = title }, IsEnabled = false });
+        menu.Items.Add(new Separator());
+        foreach (var file in files)
+        {
+            // A TextBlock, as a plain text would lose its first underscore (access keys).
+            var item = new MenuItem { Header = new TextBlock { Text = file.NameWithoutExtension }, InputGestureText = file.Directory, ToolTip = file.Path };
+            item.Click += (_, _) => picked(file);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
     }
 
     private void OnBackClick(object sender, RoutedEventArgs e) => ViewModel?.GoBack();

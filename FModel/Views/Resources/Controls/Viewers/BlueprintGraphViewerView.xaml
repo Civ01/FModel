@@ -56,6 +56,22 @@
             <MenuItem Header="Fit to View" InputGestureText="F" Click="OnFitClick" />
         </ContextMenu>
 
+        <!-- The theme's menus don't scroll, and an interface can have dozens of implementers. -->
+        <ContextMenu x:Key="ChoiceMenu" x:Shared="False" MaxHeight="440" Placement="MousePoint">
+            <ContextMenu.Template>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border BorderThickness="1" Padding="0 4"
+                            Background="{DynamicResource {x:Static adonisUi:Brushes.Layer2BackgroundBrush}}"
+                            BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.Layer2BorderBrush}}"
+                            TextElement.Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" CanContentScroll="False">
+                            <ItemsPresenter Grid.IsSharedSizeScope="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </ScrollViewer>
+                    </Border>
+                </ControlTemplate>
+            </ContextMenu.Template>
+        </ContextMenu>
+
         <Style x:Key="FindButton" TargetType="Button" BasedOn="{StaticResource ViewerToolButton}">
             <Setter Property="Focusable" Value="False" />
         </Style>

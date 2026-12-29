@@ -38,7 +38,8 @@ public static class BlueprintGraphTooltips
         if (node.FunctionFlags is { } functionFlags) AddFlags(lines, functionFlags, verboseFlags);
         else if (property != null) AddFlags(lines, property.Flags, verboseFlags);
         if (document != null && BlueprintNavigation.LinkOf(node, document) is { IsBlueprint: true } link)
-            lines.Add(new TooltipLine($"Double-click: go to {(node is K2Node_FunctionEntry ? "the parent's " : "")}{link.Function}", TooltipLineKind.Dim));
+            lines.Add(new TooltipLine(node is K2Node_FunctionEntry && !document.OverriddenFunctions.ContainsKey(link.Function) ? $"Double-click: other Blueprints that implement {link.Function}"
+                : $"Double-click: go to {(node is K2Node_FunctionEntry ? "the parent's " : "")}{link.Function}", TooltipLineKind.Dim));
         return lines;
     }
 
@@ -86,6 +87,7 @@ public static class BlueprintGraphTooltips
                     Add("Overrides", ClassOf(parent));
                     if (document.OriginalFunctions.TryGetValue(entry.FunctionName, out var original)) Add("First declared in", ClassOf(original));
                 }
+                else if (document.ImplementedFunctions.TryGetValue(entry.FunctionName, out var ofInterface)) Add("Implements", ofInterface);
                 else lines.Add(new TooltipLine("Declared in: this Blueprint"));
                 break;
             default:

@@ -9,6 +9,7 @@ using CUE4Parse.UE4.Assets;
 using CUE4Parse.UE4.IO;
 using CUE4Parse.UE4.IO.Objects;
 using CUE4Parse.UE4.Objects.UObject;
+using Serilog;
 using UEBlueprintGraphViewer;
 using UEBlueprintGraphViewer.Assets;
 using UEBlueprintGraphViewer.Decompiler;
@@ -45,6 +46,11 @@ public sealed class BlueprintDocument
     /// For those that override a parent Blueprint's override: where the function comes from in the end (<c>/Script/Engine.Actor:ReceiveBeginPlay</c>).
     /// </summary>
     public IReadOnlyDictionary<string, string> OriginalFunctions { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// The Blueprint interface each function or event belongs to that this Blueprint implements (<c>/Game/BPI_Door.BPI_Door_C</c>). Not those of C++ interfaces.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ImplementedFunctions { get; init; } = new Dictionary<string, string>();
 
     /// <summary>Functions that are events: shown in the event graph instead of on a page of their own.</summary>
     public IReadOnlyCollection<string> Events { get; init; } = [];
@@ -238,6 +244,10 @@ public static class BlueprintDecompiler
                     if (overridden.TryAdd(function.Name, path) && OriginalOf(super) is { } original && original != path) originals[function.Name] = original;
                 }
 
+                var implemented = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (function, path) in InterfaceFunctions(asset.GeneratedClass))
+                    if (!overridden.ContainsKey(function)) implemented.TryAdd(function, path);
+
                 return new BlueprintDocument
                 {
                     Asset = asset,
@@ -246,6 +256,7 @@ public static class BlueprintDecompiler
                     PackagePath = package.Name,
                     OverriddenFunctions = overridden,
                     OriginalFunctions = originals,
+                    ImplementedFunctions = implemented,
                     Events = asset.SortedEvents.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     ClassPath = asset.GeneratedClass?.GetPathName(),
                 };
@@ -259,6 +270,26 @@ public static class BlueprintDecompiler
         if (document.Pages.Count == 0)
             throw new BlueprintGraphException("This Blueprint has no event graph or functions with bytecode.");
         return document;
+    }
+
+    /// <summary>The functions of the Blueprint interfaces a class implements. One that can't be read is left out: only hover text and Go to Definition miss it.</summary>
+    private static IEnumerable<(string Function, string Interface)> InterfaceFunctions(UClass type)
+    {
+        foreach (var implemented in type?.Interfaces ?? [])
+        {
+            UClass loaded = null;
+            string path = null;
+            try
+            {
+                path = implemented.Class?.ResolvedObject?.GetPathName();
+                if (path?.StartsWith("/Script/", StringComparison.Ordinal) == false) loaded = implemented.Class.Load<UClass>();
+            }
+            catch (Exception e)
+            {
+                Log.Warning(e, "Blueprint graph: couldn't read the interface {Interface}", path);
+            }
+            foreach (var function in loaded?.FuncMap?.Keys ?? Enumerable.Empty<FName>()) yield return (function.Text, path);
+        }
     }
 
     /// <summary>Follows overrides through parent Blueprints to the function they all come from. Null if a parent can't be read: only hover text misses it.</summary>

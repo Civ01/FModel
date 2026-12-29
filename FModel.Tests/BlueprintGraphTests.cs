@@ -699,7 +699,8 @@ public class BlueprintDecompilerIsolationTests
 
     private static BlueprintDocument Hero(params BlueprintPage[] pages) => new()
     {
-        Asset = null, ClassName = "BP_Hero_C", Pages = pages, ClassPath = "/Game/BP_Hero.BP_Hero_C", Events = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OnHit", "ReceiveTick" },
+        Asset = null, ClassName = "BP_Hero_C", Pages = pages, ClassPath = "/Game/BP_Hero.BP_Hero_C",
+        ImplementedFunctions = new Dictionary<string, string> { ["Open"] = "/Game/BPI_Door.BPI_Door_C" }, Events = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OnHit", "ReceiveTick" },
         OverriddenFunctions = new Dictionary<string, string> { ["ReceiveTick"] = "/Script/Engine.Actor:ReceiveTick", ["OnHit"] = "/Game/BP_Base.BP_Base_C:OnHit" },
     };
 
@@ -723,6 +724,14 @@ public class BlueprintDecompilerIsolationTests
         Assert.Contains("Double-click: go to the parent's OnHit", BlueprintGraphTooltips.ForNode(new K2Node_Event("OnHit", [], null), false, document).Select(l => l.Text));
         Assert.True(Of(new K2Node_Event("ReceiveTick", [], null)).IsCpp);
         Assert.Null(Of(new K2Node_Event("MyEvent", [], null)));
+
+        // One that implements an interface's leads to the interface, which stands for the other Blueprints that do.
+        var open = new K2Node_Event("Open", [], null);
+        Assert.Equal(new BlueprintLink("/Game/BPI_Door.BPI_Door_C", "Open"), Of(open));
+        var hover = BlueprintGraphTooltips.ForNode(open, false, document).Select(l => l.Text).ToList();
+        Assert.Contains(hover, l => l.StartsWith("Implements:") && l.Contains("BPI_Door"));
+        Assert.Contains("Double-click: other Blueprints that implement Open", hover);
+        Assert.DoesNotContain("Declared in: this Blueprint", hover);
 
         // Bind Event: the event, unless another node says which.
         K2Node_AddDelegate Bind(string value) => new(new DelegateData { Name = "OnDied", ContextInputPin = new GraphPin("self", "", EEdGraphPinDirection.EGPD_Input, new GraphPinType { PinCategory = PinType.Object }, null),
@@ -826,6 +835,8 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var definitions = new Dictionary<BlueprintLink, string>();
         var definitionCounts = new Dictionary<string, int>();
         var missingDefinitions = new List<string>();
+        var interfaces = new List<string>();
+        var slowestInterface = 0.0;
         var documentsByPackage = new Dictionary<string, BlueprintDocument>();
         string Definition(BlueprintLink link)
         {
@@ -833,7 +844,20 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             if (!provider.TryGetGameFile(provider.FixPath(link.ClassPath[..dot]), out var declaringFile)) return "class not loaded";
             var start = provider.LoadPackage(declaringFile).GetExports().OfType<CUE4Parse.UE4.Objects.UObject.UClass>().FirstOrDefault(c => c.Name == link.ClassPath[(dot + 1)..]);
             if (BlueprintNavigation.Declaring(start, link.Function) is not { } type) return "not found";
-            if (type.ClassFlags.HasFlag(CUE4Parse.UE4.Objects.UObject.EClassFlags.CLASS_Interface)) return "interface";
+            if (type.ClassFlags.HasFlag(CUE4Parse.UE4.Objects.UObject.EClassFlags.CLASS_Interface))
+            {
+                var watch = Stopwatch.StartNew();
+                var found = BlueprintNavigation.Implementers(provider, provider.TryGetGameFile(provider.FixPath(type.Owner!.Name), out var interfaceFile) ? interfaceFile : null, type, link.Function, TimeSpan.FromSeconds(10));
+                slowestInterface = Math.Max(slowestInterface, watch.Elapsed.TotalMilliseconds);
+                if (found == null) return "interface, not looked up";
+                foreach (var file in found.Files) // each has to lead somewhere
+                {
+                    var implementer = BlueprintDecompiler.Open(provider.LoadPackage(file), file.NameWithoutExtension);
+                    if (BlueprintNavigation.PageOf(implementer, link.Function) == null || !implementer.ImplementedFunctions.ContainsKey(link.Function)) return "not found";
+                }
+                interfaces.Add($"{link.Function} of {type.Name}: {found.Files.Count}{(found.Without > 0 ? $", {found.Without} without it" : "")}{(found.Unread > 0 ? $", {found.Unread} unread" : "")}");
+                return found.Files.Count switch { 0 => "interface, nowhere implemented", 1 => "interface, one Blueprint", _ => "interface, several" };
+            }
             var package = type.Owner!;
             if (!documentsByPackage.TryGetValue(package.Name, out var declaring)) documentsByPackage[package.Name] = declaring = BlueprintDecompiler.Open(package, type.Name);
             return BlueprintNavigation.PageOf(declaring, link.Function) is { } at ? at.Kind == BlueprintPageKind.EventGraph ? "event" : "function" : "not found";
@@ -963,6 +987,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
                          string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
         output.WriteLine($"search: {searchHits} hits for \"get\", {componentHits} component nodes with an \"e\"; slowest index + search {slowestSearch.Ms:0} ms ({slowestSearch.Name})");
+        output.WriteLine($"interfaces: slowest {slowestInterface:0} ms; {string.Join("; ", interfaces)}");
         output.WriteLine($"definitions: {string.Join(", ", definitionCounts.OrderByDescending(d => d.Value).Select(d => $"{d.Key} {d.Value}"))}{string.Concat(missingDefinitions.Select(m => $"\n  {m}"))}");
         output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));
         output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +

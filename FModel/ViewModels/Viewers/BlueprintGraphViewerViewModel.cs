@@ -293,8 +293,10 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
 
     /// <summary>
     /// Goes to where a node's function is defined, as a double-click in the editor does: in this Blueprint, or in another one's graph in its own tab.
+    /// A function of an interface has a graph in each Blueprint that implements it: straight to the only one, else <paramref name="choose"/> asks which.
     /// </summary>
-    public async void GoToDefinition(BPNode node)
+    /// <param name="choose">Gets a title, the Blueprints, and what to do with the picked one.</param>
+    public async void GoToDefinition(BPNode node, Action<string, IReadOnlyList<GameFile>, Action<GameFile>> choose)
     {
         if (BlueprintNavigation.LinkOf(node, _document) is not { } link) return;
         if (WhyNoGraph(link) is { } reason)
@@ -310,7 +312,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         {
             string error = null;
             Exception exception = null;
-            var (entry, isInterface) = await Task.Run(() => BlueprintDecompiler.Isolated(() =>
+            var (entry, isInterface, implementers) = await Task.Run(() => BlueprintDecompiler.Isolated(() =>
             {
                 UStruct start = own;
                 if (start == null)
@@ -320,12 +322,13 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
                     start = provider.LoadPackage(file).GetExports().OfType<UClass>().FirstOrDefault(c => c.Name == name);
                 }
                 if (BlueprintNavigation.Declaring(start, link.Function) is not { Owner: { } declaring } type) return default;
-                return (provider.TryGetGameFile(provider.FixPath(declaring.Name), out var found) ? found : null, type.ClassFlags.HasFlag(EClassFlags.CLASS_Interface));
+                if (!provider.TryGetGameFile(provider.FixPath(declaring.Name), out var found)) return default;
+                return type.ClassFlags.HasFlag(EClassFlags.CLASS_Interface) ? (found, true, BlueprintNavigation.Implementers(provider, found, type, link.Function, ImplementersBudget)) : (found, false, null);
             }, BlueprintDecompiler.DefaultTimeout, out error, out exception));
 
             if (error != null) throw exception ?? new TimeoutException(error);
             if (entry == null) Notice = $"{link.Function} isn't in the loaded archives, or it's C++ code of a parent class";
-            else if (isInterface) Notice = $"{link.Function} belongs to the interface {entry.NameWithoutExtension}: its graph is in each Blueprint that implements it";
+            else if (isInterface) await GoToImplementer(entry, implementers, link.Function, node is K2Node_FunctionEntry, choose);
             else await Open(entry, link.Function);
         }
         catch (Exception e)
@@ -333,6 +336,45 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             Log.Error(e, "Blueprint graph: couldn't go to {Function} of {Class}", link.Function, link.ClassPath);
             Notice = $"Couldn't open {link.Function}: {e.Message}";
             FLogger.Append(ELog.Error, () => FLogger.Text($"Blueprint graph: couldn't go to {link.Function} of {link.ClassPath} ({e.Message})", Constants.WHITE, true));
+        }
+    }
+
+    /// <summary>Reading the Blueprints that use an interface takes well below a second; this is for games where a great many do.</summary>
+    private static readonly TimeSpan ImplementersBudget = TimeSpan.FromSeconds(10);
+
+    /// <param name="others">Leave this Blueprint out: the double-clicked node is its own implementation.</param>
+    private async Task GoToImplementer(GameFile interfaceFile, InterfaceImplementers implementers, string function, bool others, Action<string, IReadOnlyList<GameFile>, Action<GameFile>> choose)
+    {
+        var name = interfaceFile.NameWithoutExtension;
+        if (implementers == null)
+        {
+            Notice = $"{function} belongs to the interface {name}. Which Blueprints implement it can only be looked up in games with .utoc archives";
+            return;
+        }
+
+        var files = others ? implementers.Files.Where(f => f.Path != _entry.Path).ToList() : implementers.Files;
+        var unread = implementers.Unread > 0 ? $" ({implementers.Unread} couldn't be checked)" : "";
+        if (files.Count == 0)
+        {
+            Notice = others ? $"No other Blueprint implements {function} of the interface {name}{unread}" :
+                implementers.Without > 0 ? $"{implementers.Without} Blueprint{(implementers.Without == 1 ? " implements" : "s implement")} the interface {name}, but none has {function}{unread}" :
+                $"No Blueprint in the loaded archives implements the interface {name}{unread}";
+        }
+        else if (files.Count == 1 && !others && implementers.Unread == 0) await GoToFile(files[0]);
+        else choose($"{(others ? "Also implemented" : "Implemented")} in {files.Count} Blueprint{(files.Count == 1 ? "" : "s")}{unread}", files, async file =>
+        {
+            try { await GoToFile(file); }
+            catch (Exception e)
+            {
+                Log.Error(e, "Blueprint graph: couldn't go to {Function} in {File}", function, file.Path);
+                Notice = $"Couldn't open {file.NameWithoutExtension}: {e.Message}";
+            }
+        });
+
+        async Task GoToFile(GameFile file)
+        {
+            if (file.Path != _entry.Path) await Open(file, function);
+            else if (!TryGoTo(function)) Notice = $"{function} wasn't found in this Blueprint";
         }
     }
 

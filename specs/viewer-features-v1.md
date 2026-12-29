@@ -351,13 +351,19 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 | Call of another Blueprint's, also one inherited from a parent | the same in a new tab, or in the tab that already shows that Blueprint |
 | Bind Event, Unbind, Create Event | the event or function that's bound |
 | Event or function that overrides a parent Blueprint's | the parent's |
-| C++ function, function of an interface, class that isn't in the archives, 25 tabs open | nowhere; a line at the bottom of the graph says why, for 5 seconds |
+| Function of a Blueprint interface | the Blueprint that implements it; if there are several, a list to pick from |
+| Event or function that implements an interface's | the list of other Blueprints that implement it |
+| C++ function (also of a C++ interface), class that isn't in the archives, 25 tabs open | nowhere; a line at the bottom of the graph says why, for 5 seconds |
 
 - The hover card says where a double-click leads ("Double-click: go to Fire").
 - **Back** (toolbar arrow, Alt+Left, the mouse's back button) returns to the graph, position and zoom from before, also in another tab; up to 50 steps, until the tab is closed. Without steps, or without the focus in the graph, those keys
   go to FModel's explorer as before.
 - Double-click on empty space still fits the view. Nothing is saved.
-- Checked for every node of both games: The Isle 3,065 definitions in Blueprints, all found; the rest is 24,069 in C++, 129 of interfaces and 74 of missing classes. Sandfox 917 found, 1 not: the game binds an event that it doesn't have.
+- **Interfaces:** every Blueprint that implements one imports it, so only the interface's referencers (`PackageRefIndex`, §4) are read: 1 to 27 in The Isle, 81 ms at most outside FModel. It stops after 10 seconds and says how many weren't checked.
+  - Listed are those with the function itself. Not: child Blueprints that only inherit it from a parent, and which one a call reaches at runtime.
+  - Games with .pak files only have no such index, and C++ interfaces aren't in it: a message says so. Reading every package instead takes 10-33 s.
+  - The hover card of such an event says "Implements:" instead of "Declared in: this Blueprint".
+- Checked for every node of both games: The Isle 3,065 definitions in Blueprints, all found; 24,069 in C++, 74 of missing classes, and 277 nodes that lead to interfaces (147 with one Blueprint, 104 with several, 26 with none, mostly editor-only ones). Sandfox 917 found, 1 not: the game binds an event that it doesn't have.
 - Code: `BlueprintNavigation` (what a node leads to, no WPF), `BlueprintGraphViewerViewModel` (history, tabs, messages).
 
 ## 6. Checks before calling something done
@@ -400,6 +406,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-29: Widget preview gets more screen sizes and the first frame of animations; list entries and materials stay on the backburner (user). The last frame came along: it's the same code, and an animation that
   fades something in has nothing to see in its first.
 - 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
+- 2026-12-29: Go to Definition for interfaces: straight to the only Blueprint, a list if there are several (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -416,9 +423,11 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
-- **BP graph: ability tasks and Create Event in the clipboard text.** Need an editor sample first.
+- **BP graph: ability tasks and Create Event in the clipboard text.** Need an editor sample first (asked for 2026-12-29). Ability tasks are all `K2Node_LatentAbilityCall`, which adds no properties to the AI task node we write already.
 - **BP graph: call on an array of targets, Add Component by Class** as one node (§5.9).
-- **Go to Definition: interfaces and variables.** For an interface's function, a list of the Blueprints that implement it (each has to be read); for a RepNotify variable its OnRep function, as the editor does.
+- **Go to Definition: RepNotify variables** to their OnRep function, as the editor does.
+- **Copying widget nodes:** Animation Started/Finished events are skipped, Play Animation with Finished event isn't recognised, Create Drag & Drop Operation and Message (interface) nodes were never compared. Editor samples asked for on 2026-12-29.
+- **Plugin that pastes our copied graphs into the editor, compiles them and lists what broke:** only if testing by hand keeps finding problems (2026-12-29; the user pasted several in 4.27 without any).
 - **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.

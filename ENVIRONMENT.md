@@ -170,7 +170,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **The Isle** (`BlueprintGraphGameTests`)
 - Opens every package that has a Blueprint (485; until 2026-12-29 only the ones called BP_, WBP_ or ABP_, which hid 11 broken graphs), decompiles, lays out and renders all graphs, builds every hover text and the
-  clipboard text, and checks that text (balanced blocks, unique names, every link on both pins). Looks for the definition behind every node; "not found" in our own output means that the node says something wrong.
+  clipboard text, and checks that text (balanced blocks, unique names, every link on both pins). Looks for the definition behind every node, for interfaces in every Blueprint that implements them (`interfaces:` line); "not found" in our own output means that the node says something wrong.
 - Prints `FAILED <package> / <graph>` per failure, `INCOMPLETE …` for a graph that broke off partway or whose copied text is broken (both must be 0), macro counts, how often each readable flag shows, and node types the clipboard
   export skipped. Dec 29 2026: `++` 24, `--` 9, Compare Int 2, Do Once 15, Flip Flop 5, For Each Loop 250, with Break 13, Reverse 1,
   For Loop 71, with Break 4, Foreach Enum 2, Is Valid 742, While Loop 13; skipped 141 ability tasks, 29 casts, 14 Input Actions, 7 Create Event.
