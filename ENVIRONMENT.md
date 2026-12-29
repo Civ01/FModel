@@ -108,8 +108,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Seven kinds. `bp-tests.s
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 349 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 532/559, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 357 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 556/574, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
@@ -130,7 +130,7 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 81 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, names of enum values, a decimal point on any Windows, nothing dropped by the layout, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 89 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, names of enum values, a decimal point on any Windows, nothing dropped by the layout, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 27 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Do N, a call on an array of targets, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
@@ -142,7 +142,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprints (`Actor`, `Widget`, `GA_Test`), exports them, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v16, upload `*-BP_tests_v16.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v16/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v17, upload `*-BP_tests_v17.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v17/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -159,14 +159,14 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   differ from the editor's text: it's renamed when cooked.
   From v16: 26 Equal (Enum), Select, Switch and ForEach over an enum, Byte to Enum; 27 math and comparisons; 28 For Loop with Break, Reverse for Each, DoOnce MultiInput; 30 a call on an array of targets. 10 now has Debug Key (also with Ctrl),
   legacy Input Action, an axis key and its getter, 17 has Do N.
-  **Two 5.6 files aren't from 5.6:** its 26 was the 4.27 file (moved to `v16/unused`; the cooked Blueprint is right), and 27 was carried over from 4.27, so its operators are plain calls (7 of the misses).
-- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v16/5.6/Paks`). The button is plain white there
+  From v17: 26 and 27 redone in 5.6; 27 has 14 of UE5's operator nodes (`K2Node_PromotableOperator`), on numbers, vectors, objects and a Slate brush.
+- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v17/5.6/Paks`). The button is plain white there
   because the jmap is a dedicated server's, which leaves the engine's default widget styles empty.
-- **Not in the samples** (written from the engine source): **UE5's own operator node** (`K2Node_PromotableOperator`, about 6,200 in The Isle), Not Equal (Enum), the Play Animation nodes new in 5.6 and those with a time range, a key event with modifiers, Get Input Axis Value.
+- **Not in the samples** (written from the engine source): Not Equal (Enum), the Play Animation nodes new in 5.6 and those with a time range, a key event with modifiers, Get Input Axis Value.
 - **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v16/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v17/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -178,7 +178,8 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
     nothing);
   - 15_mixed: the editor's Assign node (to an ordinary variable) and a function-parameter getter come out as equivalent direct wiring;
   - 20, 21: SET by-ref and Assign on an ordinary variable, with its getter (same bytecode as SET);
-  - 17 in 5.6 and 5.8: `==` on ints kept its 4.27 node class through the engine upgrade; we write what 5.x creates.
+  - operators in 5.6 and 5.8 that were placed in 4.27 (such as in 02, 17, 28 and two in 27) keep their old node class through the upgrade, with the same bytecode; we write what 5.x places. They
+    count as matched, with "class differs" in the report.
 
 **Whole games** (`BlueprintGraphGameTests`: The Isle, and the four small ones)
 - **What makes it fail** (`BlueprintGraphChecks`; since 2026-12-29, after `SFPlayerControllerBP` couldn't be opened and the test had counted it as "not a Blueprint"):

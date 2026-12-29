@@ -33,8 +33,21 @@ public sealed record BlueprintClipboardFormat(EGame Game)
     /// <summary><c>Begin Object … ExportPath="…"</c> (5.1+).</summary>
     public bool ExportPath => Game >= EGame.GAME_UE5_1;
 
-    /// <summary>Math operators are <c>K2Node_PromotableOperator</c> (5.0+); before that, plain function calls.</summary>
-    public bool PromotableOperator => Game >= EGame.GAME_UE5_0;
+    /// <summary>
+    /// Whether the editor places a function as <c>K2Node_PromotableOperator</c>, the operator node that takes any type (since 5.0). As in its
+    /// <c>FTypePromotion::IsPromotableFunction</c>: by name, unless it takes text; DateTime's opt out. Before 5.0 they're calls or commutative operators, and
+    /// stay that in a graph that was upgraded, which can't be told from the game.
+    /// </summary>
+    public bool IsPromotable(string function, string library, IEnumerable<GraphPin> inputs) =>
+        Game >= EGame.GAME_UE5_0 && library.StartsWith("/Script/", StringComparison.Ordinal) && library.EndsWith("Library", StringComparison.Ordinal) &&
+        OperationName(function) is { } name && EngineBPData.PromotableOperators.ContainsKey(name) && !function.Contains("_DateTime", StringComparison.Ordinal) &&
+        !inputs.Any(p => p.PinType.PinCategory is PinType.String or PinType.Text || p.PinType.PinCategory == PinType.SoftClass && Game < EGame.GAME_UE5_1);
+
+    /// <summary>"Add_VectorVector" → "Add".</summary>
+    public static string OperationName(string function) => function.IndexOf('_') is > 0 and var i ? function[..i] : null;
+
+    /// <summary>The operator node stores that name since 5.4; before, it takes it from the function.</summary>
+    public bool StoresOperationName => Game >= EGame.GAME_UE5_4;
 
     /// <summary>Pure calls are flagged <c>bDefaultsToPureFunc</c> from 5.5; <c>bIsPureFunc</c> before.</summary>
     public string PureFuncFlag => Game >= EGame.GAME_UE5_5 ? "bDefaultsToPureFunc" : "bIsPureFunc";
@@ -655,22 +668,18 @@ public static class BlueprintClipboardExporter
                     // The node title is the operator symbol; the math function (e.g. Add_VectorVector) is kept separately.
                     if (string.IsNullOrEmpty(op.FunctionName)) return null;
                     var opOwner = string.IsNullOrEmpty(op.OuterName) ? "/Script/Engine.KismetMathLibrary" : op.OuterName;
-                    // Add/Multiply/… are commutative-associative nodes in every version (also what 4.27 graphs keep after an
-                    // upgrade); the rest are promotable operators from 5.0, plain calls before.
-                    var opCommutative = CommutativeOperators.Contains(op.FunctionName);
-                    // The editor only promotes numbers and bools (its promotion table); "==" on classes, objects or names
-                    // stays a plain call (EqualEqual_ClassClass in 5.6).
-                    var opPromotable = format.PromotableOperator && op.Input.Where(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self"))
-                        .All(p => p.PinType.PinCategory is PinType.Bool or PinType.Byte or PinType.Int or PinType.Int64 or PinType.Float or PinType.Double or PinType.Wildcard);
+                    var opPromotable = format.IsPromotable(op.FunctionName, opOwner, op.Input);
+                    var opCommutative = !opPromotable && CommutativeOperators.Contains(op.FunctionName);
                     return new NodeWriter
                     {
-                        ClassName = opCommutative ? "K2Node_CommutativeAssociativeBinaryOperator"
-                            : opPromotable ? "K2Node_PromotableOperator" : "K2Node_CallFunction",
+                        ClassName = opPromotable ? "K2Node_PromotableOperator"
+                            : opCommutative ? "K2Node_CommutativeAssociativeBinaryOperator" : "K2Node_CallFunction",
                         Properties = () =>
                         {
                             var props = new List<string>();
+                            if (opPromotable && format.StoresOperationName) props.Add($"OperationName={Quote(BlueprintClipboardFormat.OperationName(op.FunctionName))}");
                             var extra = op.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
-                            if (opCommutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
+                            if ((opPromotable || opCommutative) && extra > 0) props.Add($"NumAdditionalInputs={extra}");
                             props.Add($"{format.PureFuncFlag}=True");
                             props.Add($"FunctionReference=(MemberParent={ObjectRef(ClassOfClass(opOwner), opOwner, format)},MemberName={Quote(op.FunctionName)})");
                             return props;
@@ -738,7 +747,8 @@ public static class BlueprintClipboardExporter
                     var targetPin = call.Input.FirstOrDefault(p => p.PinName is "Target" or "self");
                     var onSelf = (context.SelfClasses.Contains(call.OuterName ?? "") || string.IsNullOrEmpty(call.OuterName))
                                  && (targetPin == null || targetPin.LinkedTo.Count == 0 && targetPin.Value is null or "" or "self");
-                    var commutative = CommutativeOperators.Contains(call.FunctionName);
+                    var promotable = call.Pure && node is not K2Node_CallArrayFunction && format.IsPromotable(call.FunctionName, call.OuterName ?? "", call.Input);
+                    var commutative = !promotable && CommutativeOperators.Contains(call.FunctionName);
                     // "Get InputAxis X" has nodes of its own, which also register the axis.
                     var axisProperty = call.OuterName != "/Script/Engine.Actor" ? null : call.FunctionName switch
                     {
@@ -748,12 +758,14 @@ public static class BlueprintClipboardExporter
                     };
                     return new NodeWriter
                     {
-                        ClassName = commutative ? "K2Node_CommutativeAssociativeBinaryOperator"
+                        ClassName = promotable ? "K2Node_PromotableOperator"
+                            : commutative ? "K2Node_CommutativeAssociativeBinaryOperator"
                             : axisProperty != null ? $"K2Node_{call.FunctionName}"
                             : node is K2Node_CallArrayFunction ? "K2Node_CallArrayFunction" : "K2Node_CallFunction",
                         Properties = () =>
                         {
                             var props = new List<string>();
+                            if (promotable && format.StoresOperationName) props.Add($"OperationName={Quote(BlueprintClipboardFormat.OperationName(call.FunctionName))}");
                             var extra = call.Input.Count(p => p.PinType.PinCategory != PinType.exec && p.PinName is not ("Target" or "self")) - 2;
                             if (commutative && extra > 0) props.Add($"NumAdditionalInputs={extra}");
                             if (axisProperty != null && call.Input.FirstOrDefault(p => p.PinName == axisProperty)?.Value is { } axisValue)

@@ -242,19 +242,19 @@ first export that isn't inside another one.
 
 | From | Change |
 |---|---|
-| 5.0 | `real` pins with float/double subtype, single-precision flag; `K2Node_PromotableOperator`; Construct Object's outer pin is `self` (was `Outer`) |
+| 5.0 | `real` pins with float/double subtype, single-precision flag; operators are `K2Node_PromotableOperator` (stores `OperationName` since 5.4); Construct Object's outer pin is `self` (was `Outer`) |
 | 5.1 | `"/Script/CoreUObject.Class'…'"` paths and `ExportPath`. |
 | 5.5 | `bDefaultsToPureFunc` (was `bIsPureFunc`); `UserDefinedStruct` in `/Script/CoreUObject` |
 | 5.8 | casts carry `PureState` (before: `bIsPureCast`) |
 
-- `K2Node_PromotableOperator` only for bool and number operands; other comparisons are plain calls, as in the editor.
+- Operators in UE5 follow the editor's own rule (`FTypePromotion`): `Add_`, `Subtract_`, `Multiply_`, `Divide_` and the comparisons of any function library, on any type but text and DateTime, are `K2Node_PromotableOperator`. Graphs upgraded from UE4 keep the older nodes, which the cooked game doesn't show; the copied node does the same.
 - Links are written on both pins and only between copied nodes. GUIDs are deterministic; the editor replaces them on paste.
 - Nodes without a known format are skipped and counted, **never guessed**.
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
   events, component-bound, key, Debug Key, axis, axis key, legacy Input Action and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select (also over an enum), Equal (Enum), Byte to Enum, ForEach over an enum, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples", above all **UE5's operator node**.
+  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples".
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
@@ -267,7 +267,7 @@ first export that isn't inside another one.
 - Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 29 casts whose class isn't loaded, 1 Task Wait Delay.
 
 ### 5.8 Results (2026-12-29)
-- Editor samples v16: 560 of 581 nodes match in 4.27, 532 of 559 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and 7 operators in 5.6 that were made in 4.27. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v17: 560 of 581 nodes match in 4.27, 556 of 574 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,654 nodes and 75,019 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
@@ -388,7 +388,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 560/581, 5.6 532/559, 5.8 263/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 560/581, 5.6 556/574, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 

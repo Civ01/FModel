@@ -30,10 +30,13 @@ internal sealed class ClipNode
             // "E" and "Ctrl E".
             if (Props.TryGetValue("InputKey", out var key)) return $"{Class}|{string.Concat(new[] { "bControl", "bAlt", "bShift", "bCommand" }.Where(Props.ContainsKey))} {key}";
             foreach (var p in new[] { "FunctionReference", "VariableReference", "CustomFunctionName", "EventReference", "MacroGraphReference", "TargetType", "StructType", "Enum", "DelegateReference", "TimelineName", "ComponentPropertyName", "InputAction", "InputAxisName" })
-                if (Props.TryGetValue(p, out var v)) return $"{Class}|{p}={ClipText.Normalize(v)}";
+                if (Props.TryGetValue(p, out var v)) return $"{(p == "FunctionReference" && IsCall ? "call" : Class)}|{p}={ClipText.Normalize(v)}";
             return Class;
         }
     }
+
+    /// <summary>One function can be any of these: in UE5 a new "+" is a promotable operator, one from a 4.27 graph stays what it was.</summary>
+    private bool IsCall => Class[(Class.LastIndexOf('.') + 1)..] is "K2Node_CallFunction" or "K2Node_CommutativeAssociativeBinaryOperator" or "K2Node_PromotableOperator";
 
     public Dictionary<string, string> Pin(string name) => Pins.FirstOrDefault(p => string.Equals(p.GetValueOrDefault("PinName", ""), name, StringComparison.OrdinalIgnoreCase)); // FNames ignore case
 }
@@ -162,12 +165,12 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
     private static readonly HashSet<string> IgnoredPinFields = ["PinId", "LinkedTo", "PersistentGuid"];
 
     /// <summary>
-    /// For the samples v16. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
+    /// For the samples v17. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
     /// get worse; when one gets better, put the new number here.
     /// </summary>
     private static readonly Dictionary<string, (int Matched, int Differences, int MissingLinks)> Expected = new()
     {
-        ["4.27"] = (560, 3666, 87), ["5.6"] = (532, 2974, 67), ["5.8"] = (263, 1423, 47),
+        ["4.27"] = (560, 3666, 87), ["5.6"] = (556, 3093, 83), ["5.8"] = (264, 1437, 49),
     };
 
     [Fact]
@@ -244,6 +247,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
 
             foreach (var (s, o) in pairs)
             {
+                if (s.Class != o.Class) Diff("class differs", $"{s.Key}: want {s.Class} got {o.Class}");
                 foreach (var (k, v) in s.Props)
                 {
                     if (IgnoredNodeProps.Contains(k)) continue;

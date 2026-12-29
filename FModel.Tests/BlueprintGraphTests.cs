@@ -638,6 +638,23 @@ public class BlueprintClipboardTests
         Assert.Null(own.EntryOf(2));
     }
 
+    [Theory] // samples 02 and 27 in 4.27 and 5.6; the rest from the engine's FTypePromotion
+    [InlineData(EGame.GAME_UE4_27, "Add_VectorVector", PinType.Struct, "K2Node_CommutativeAssociativeBinaryOperator", false)]
+    [InlineData(EGame.GAME_UE4_27, "Less_IntInt", PinType.Int, "K2Node_CallFunction", false)]
+    [InlineData(EGame.GAME_UE5_3, "Less_IntInt", PinType.Int, "K2Node_PromotableOperator", false)] // the name isn't stored yet
+    [InlineData(EGame.GAME_UE5_6, "Add_VectorVector", PinType.Struct, "K2Node_PromotableOperator", true)]
+    [InlineData(EGame.GAME_UE5_6, "EqualEqual_ObjectObject", PinType.Object, "K2Node_PromotableOperator", true)]
+    [InlineData(EGame.GAME_UE5_6, "EqualEqual_StriStri", PinType.String, "K2Node_CallFunction", false)]
+    [InlineData(EGame.GAME_UE5_6, "Subtract_DateTimeDateTime", PinType.Struct, "K2Node_CallFunction", false)]
+    [InlineData(EGame.GAME_UE5_6, "BooleanAND", PinType.Bool, "K2Node_CommutativeAssociativeBinaryOperator", false)]
+    public void Operators_HaveTheNodeOfTheirVersion(EGame game, string function, PinType type, string node, bool named)
+    {
+        GraphPin[] pins = [new("A", EEdGraphPinDirection.EGPD_Input, T(type)), new("B", EEdGraphPinDirection.EGPD_Input, T(type)), new("ReturnValue", EEdGraphPinDirection.EGPD_Output, T(type))];
+        var text = BlueprintClipboardExporter.Export([new K2Node_CallFunction(function, "/Script/Engine.KismetMathLibrary", [.. pins], null, true)], Context(game)).Text;
+        Assert.Contains($"Class=/Script/BlueprintGraph.{node} ", text);
+        Assert.Equal(named, text.Contains($"OperationName=\"{function.Split('_')[0]}\""));
+    }
+
     [Fact]
     public void InputEvents_AreCopiedWithKeyAndFlags()
     {
