@@ -253,7 +253,7 @@ first export that isn't inside another one.
 - Events and functions that implement an interface's name the interface as their parent; until 2026-12-29 they were copied as custom events.
 - **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). In a comparison of bytes, which is what
   Equal (Enum) compiles to, the number is right and stays.
-- Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` and `…TimeRange` (called "(legacy)" since 5.6, confirmed by sample), and `…2` of both since 5.6 (from the engine source).
+- Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. All but the first are from the engine source.
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
 - Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
 
