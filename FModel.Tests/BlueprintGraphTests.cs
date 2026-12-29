@@ -697,6 +697,72 @@ public class BlueprintDecompilerIsolationTests
         Assert.Equal(["SpriteFrame", "Input  ·  SpriteFrame (Structure)"], BlueprintGraphTooltips.ForPin(get.TargetPin).Take(2).Select(l => l.Text));
     }
 
+    private static BlueprintDocument Hero(params BlueprintPage[] pages) => new()
+    {
+        Asset = null, ClassName = "BP_Hero_C", Pages = pages, ClassPath = "/Game/BP_Hero.BP_Hero_C", Events = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "OnHit", "ReceiveTick" },
+        OverriddenFunctions = new Dictionary<string, string> { ["ReceiveTick"] = "/Script/Engine.Actor:ReceiveTick", ["OnHit"] = "/Game/BP_Base.BP_Base_C:OnHit" },
+    };
+
+    [Fact]
+    public void Definition_IsWhereTheEditorWouldGo()
+    {
+        var document = Hero();
+        BlueprintLink Of(BPNode node) => BlueprintNavigation.LinkOf(node, document);
+
+        // The class that declares it, not the one it's called on.
+        var call = new K2Node_CallFunction("Fire", "/Game/BP_Gun.BP_Gun_C", [], null, false) { DeclaringClass = "/Game/BP_Weapon.BP_Weapon_C" };
+        Assert.Equal(new BlueprintLink("/Game/BP_Weapon.BP_Weapon_C", "Fire"), Of(call));
+        Assert.Contains("Double-click: go to Fire", BlueprintGraphTooltips.ForNode(call, false, document).Select(l => l.Text));
+
+        var native = Of(new K2Node_CallFunction("PrintString", "/Script/Engine.KismetSystemLibrary", [], null, false));
+        Assert.True(native.IsCpp && !native.IsBlueprint);
+        Assert.Null(Of(new K2Node_CallFunction("SetText", "?", [], null, false)).ClassPath); // a class that isn't loaded
+
+        // An event that overrides another leads to that one.
+        Assert.Equal(new BlueprintLink("/Game/BP_Base.BP_Base_C", "OnHit"), Of(new K2Node_Event("OnHit", [], null)));
+        Assert.Contains("Double-click: go to the parent's OnHit", BlueprintGraphTooltips.ForNode(new K2Node_Event("OnHit", [], null), false, document).Select(l => l.Text));
+        Assert.True(Of(new K2Node_Event("ReceiveTick", [], null)).IsCpp);
+        Assert.Null(Of(new K2Node_Event("MyEvent", [], null)));
+
+        // Bind Event: the event, unless another node says which.
+        K2Node_AddDelegate Bind(string value) => new(new DelegateData { Name = "OnDied", ContextInputPin = new GraphPin("self", "", EEdGraphPinDirection.EGPD_Input, new GraphPinType { PinCategory = PinType.Object }, null),
+            Delegate = new GraphPin("", value, EEdGraphPinDirection.EGPD_Input, new GraphPinType { PinCategory = PinType.Delegate }, null) }, null);
+        Assert.Equal(new BlueprintLink("/Game/BP_Hero.BP_Hero_C", "HeroDied"), Of(Bind("HeroDied")));
+        Assert.True(BlueprintNavigation.IsOwn(Of(Bind("HeroDied")), document));
+        Assert.Null(Of(Bind("")));
+
+        // A function of another object: from its Create Event node, and from the Bind Event node it's connected to.
+        var create = new K2Node_CreateDelegate("Refresh", new GraphPin("Object", "", EEdGraphPinDirection.EGPD_Input,
+            new GraphPinType { PinCategory = PinType.Object, PinSubCategoryObject = "/Game/BP_Weather.BP_Weather_C" }, null), null);
+        var toOther = Bind("");
+        Utils.Connect(create.EventPin, toOther.Input.Find(p => p.PinName == "Event"));
+        Assert.Equal(new BlueprintLink("/Game/BP_Weather.BP_Weather_C", "Refresh"), Of(create));
+        Assert.Equal(Of(create), Of(toOther));
+        Assert.False(BlueprintNavigation.IsOwn(Of(toOther), document));
+        Assert.Null(Of(new BPNode("Branch", null)));
+    }
+
+    [Fact]
+    public void Definition_IsAPage_OrANodeInTheEventGraph()
+    {
+        var (events, reload) = (new BlueprintPage("EventGraph", BlueprintPageKind.EventGraph, null), new BlueprintPage("Reload", BlueprintPageKind.Function, null));
+        var document = Hero(events, reload);
+        Assert.Same(reload, BlueprintNavigation.PageOf(document, "reload")); // names don't have a case
+        Assert.Same(events, BlueprintNavigation.PageOf(document, "OnHit"));
+        Assert.Null(BlueprintNavigation.PageOf(document, "Gone"));
+
+        var graph = new UEBlueprintGraphViewer.BPGraph();
+        graph.AddNode(new K2Node_CallFunction("OnHit", "/Game/BP_Hero.BP_Hero_C", [], null, false));
+        var evt = new K2Node_Event("OnHit", [], null);
+        graph.AddNode(evt);
+        Assert.Same(evt, BlueprintNavigation.NodeOf(graph, "onhit"));
+
+        var type = new CUE4Parse.UE4.Objects.Engine.UBlueprintGeneratedClass { Name = "BP_Hero_C", FuncMap = new Dictionary<CUE4Parse.UE4.Objects.UObject.FName, CUE4Parse.UE4.Objects.UObject.FPackageIndex> { ["OnHit"] = new() }, SuperStruct = new() };
+        Assert.Same(type, BlueprintNavigation.Declaring(type, "OnHit"));
+        Assert.Null(BlueprintNavigation.Declaring(type, "Gone"));
+        Assert.Null(BlueprintNavigation.Declaring(null, "OnHit"));
+    }
+
     [Fact]
     public void Tooltip_SaysWhenPurityIsAssumed()
     {
@@ -738,10 +804,10 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         output.WriteLine($"jmap {jmapTime.TotalMilliseconds:0} ms");
 
         var candidates = provider.Files.Values
-            .Where(f => f.Extension == "uasset" && (f.NameWithoutExtension.StartsWith("BP_") || f.NameWithoutExtension.StartsWith("WBP_") || f.NameWithoutExtension.StartsWith("ABP_")))
+            .Where(f => f.Extension is "uasset" or "umap") // a Blueprint can have any name: GA_, AC_, none at all
             .OrderBy(f => f.Path).Take(limit).ToList();
 
-        int documents = 0, notBlueprint = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
+        int documents = 0, notBlueprint = 0, unreadable = 0, incomplete = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
         int copiedNodes = 0, copiedLinks = 0;
         var skippedTypes = new Dictionary<string, int>();
         var clipboardDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-clipboard");
@@ -757,6 +823,22 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var biggest = (Nodes: 0, Name: "", Png: Array.Empty<byte>());
         var viewport = new SKSize(1280, 800);
 
+        var definitions = new Dictionary<BlueprintLink, string>();
+        var definitionCounts = new Dictionary<string, int>();
+        var missingDefinitions = new List<string>();
+        var documentsByPackage = new Dictionary<string, BlueprintDocument>();
+        string Definition(BlueprintLink link)
+        {
+            var dot = link.ClassPath.LastIndexOf('.');
+            if (!provider.TryGetGameFile(provider.FixPath(link.ClassPath[..dot]), out var declaringFile)) return "class not loaded";
+            var start = provider.LoadPackage(declaringFile).GetExports().OfType<CUE4Parse.UE4.Objects.UObject.UClass>().FirstOrDefault(c => c.Name == link.ClassPath[(dot + 1)..]);
+            if (BlueprintNavigation.Declaring(start, link.Function) is not { } type) return "not found";
+            if (type.ClassFlags.HasFlag(CUE4Parse.UE4.Objects.UObject.EClassFlags.CLASS_Interface)) return "interface";
+            var package = type.Owner!;
+            if (!documentsByPackage.TryGetValue(package.Name, out var declaring)) documentsByPackage[package.Name] = declaring = BlueprintDecompiler.Open(package, type.Name);
+            return BlueprintNavigation.PageOf(declaring, link.Function) is { } at ? at.Kind == BlueprintPageKind.EventGraph ? "event" : "function" : "not found";
+        }
+
         foreach (var file in candidates)
         {
             BlueprintDocument document;
@@ -767,6 +849,11 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             catch (BlueprintGraphException)
             {
                 notBlueprint++;
+                continue;
+            }
+            catch (Exception)
+            {
+                unreadable++; // the package itself, before the decompiler sees it
                 continue;
             }
             documents++;
@@ -783,7 +870,13 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     output.WriteLine($"FAILED {file.Path} / {page.Name}: {key}");
                     continue;
                 }
-                if (result.Problems.Count > 0) warnings++; else clean++;
+                if (result.HasCritical)
+                {
+                    incomplete++;
+                    output.WriteLine($"INCOMPLETE {file.Path} / {page.Name}: {result.Problems.First(p => p.IsCritical)}");
+                }
+                else if (result.Problems.Count > 0) warnings++;
+                else clean++;
                 if (result.Problems.Count > 0) problemReport.Add($"{file.Path} / {page}\n{string.Join("\n", result.Problems.Select(p => p.ToReport(int.MaxValue)))}\n");
                 var locals = result.Graph.Nodes.Where(n => n is K2Node_TemporaryVariable or K2Node_AssignmentStatement).ToList();
                 if (locals.Count > 0) localsReport.Add($"{file.Path} / {page}\n    {string.Join("\n    ", UEBlueprintGraphViewer.Decompiler.LeftoverTemps.Describe(locals))}\n");
@@ -803,6 +896,19 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     foreach (var word in flagLine["Flags: ".Length..].Split("  ·  ")) flagWords[word] = flagWords.GetValueOrDefault(word) + 1;
                 }
 
+                // Go to Definition: every function of a Blueprint is somewhere, unless its class isn't in the archives.
+                foreach (var node in result.Graph.Nodes)
+                {
+                    if (BlueprintNavigation.LinkOf(node, document) is not { } link) continue;
+                    var where = link.IsCpp ? "C++" : link.ClassPath == null ? "class not loaded" : null;
+                    if (where == null && !definitions.TryGetValue(link, out where))
+                    {
+                        definitions[link] = where = Definition(link);
+                        if (where == "not found" && missingDefinitions.Count < 12) missingDefinitions.Add($"{link.Function} of {link.ClassPath}, from {file.NameWithoutExtension} / {page}");
+                    }
+                    definitionCounts[where] = definitionCounts.GetValueOrDefault(where) + 1;
+                }
+
                 // Search: index the page and look for something common.
                 var searchTime = Stopwatch.StartNew();
                 var search = new BlueprintGraphSearch(result.Graph.Nodes);
@@ -812,7 +918,12 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
                 // UE clipboard text for the whole page: must be well-formed and self-consistent.
                 var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
-                BlueprintClipboardCheck.Validate(clip);
+                try { BlueprintClipboardCheck.Validate(clip); }
+                catch (Xunit.Sdk.XunitException e)
+                {
+                    incomplete++;
+                    output.WriteLine($"INCOMPLETE {file.Path} / {page.Name}: copied text: {e.Message.ReplaceLineEndings(" ")}");
+                }
                 copiedNodes += clip.NodeCount;
                 copiedLinks += clip.LinkCount;
                 foreach (var skip in clip.Skipped)
@@ -841,7 +952,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             }
         }
 
-        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP; {pages} pages: {clean} clean, {warnings} with warnings, {failed} failed; {rendered} rendered");
+        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP, {unreadable} unreadable; {pages} pages: {clean} clean, {warnings} with warnings, {incomplete} incomplete, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
         var problemPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-problems.txt");
         File.WriteAllLines(problemPath, problemReport);
@@ -852,6 +963,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         output.WriteLine($"flags: {nodesWithFlags} nodes with function flags, {flaggedNodes} show a Flags line: " +
                          string.Join(", ", flagWords.OrderByDescending(w => w.Value).Select(w => $"{w.Key} {w.Value}")));
         output.WriteLine($"search: {searchHits} hits for \"get\", {componentHits} component nodes with an \"e\"; slowest index + search {slowestSearch.Ms:0} ms ({slowestSearch.Name})");
+        output.WriteLine($"definitions: {string.Join(", ", definitionCounts.OrderByDescending(d => d.Value).Select(d => $"{d.Key} {d.Value}"))}{string.Concat(missingDefinitions.Select(m => $"\n  {m}"))}");
         output.WriteLine("macros: " + string.Join(", ", macroCounts.OrderBy(m => m.Key).Select(m => $"{m.Key} {m.Value}")));
         output.WriteLine($"clipboard: {copiedNodes} nodes, {copiedLinks} links exported; skipped: " +
                          string.Join(", ", skippedTypes.OrderByDescending(k => k.Value).Select(k => $"{k.Key} {k.Value}")));
@@ -864,6 +976,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         Assert.True(documents > 0);
         Assert.True(clean > failed, "most pages should decompile");
+        Assert.Equal(0, incomplete);
     }
 }
 

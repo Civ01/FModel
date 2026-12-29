@@ -77,4 +77,26 @@ public class ViewerCoreTests
         Assert.Equal(view.ScaleX, view.ScaleY);
         Assert.Equal(10, view.ScaleX, 6);
     }
+
+    [Fact]
+    public void KeptPlace_IsRestored_AfterTheFit()
+    {
+        var view = FittedView();
+        var fitted = view.Clone();
+        view.PanByScreen(30, -20);
+        view.ZoomAt(300, 200, 2, 2, 1e-3, 1e5);
+        var kept = view.Clone();
+
+        var moved = 0;
+        view.RequestFit(() => { moved++; view.Restore(kept); });
+        Assert.False(view.HasBeenFitted);
+        view.Fit(new WorldBounds(0, 0, 1000, 1000), false); // the next paint
+        Assert.Equal((kept.OriginX, kept.OriginY, kept.ScaleX, kept.ScaleY, false), (view.OriginX, view.OriginY, view.ScaleX, view.ScaleY, view.FollowsFit));
+        view.Fit(new WorldBounds(0, 0, 10, 10), false);
+        Assert.Equal(1, moved); // once
+
+        view.RequestFit(() => view.Restore(fitted)); // it was fitted then: it is now, whatever its size
+        view.Fit(new WorldBounds(0, 0, 10, 10), false);
+        Assert.True(view.FollowsFit);
+    }
 }

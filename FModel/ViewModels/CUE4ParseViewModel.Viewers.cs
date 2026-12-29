@@ -37,7 +37,8 @@ public partial class CUE4ParseViewModel
     /// Opens <paramref name="entry"/> in a new tab and shows its Blueprint graph under the JSON. A Blueprint without any graph gets the list of its
     /// own members instead.
     /// </summary>
-    public void ShowBlueprintGraph(CancellationToken cancellationToken, GameFile entry)
+    /// <param name="function">Function or event to go to, coming <paramref name="from"/> another graph.</param>
+    public void ShowBlueprintGraph(CancellationToken cancellationToken, GameFile entry, string function = null, BlueprintGraphViewerViewModel from = null)
     {
         Extract(cancellationToken, entry, true);
         var tab = TabControl.SelectedTab;
@@ -45,7 +46,7 @@ public partial class CUE4ParseViewModel
         var withoutGraph = BlueprintDecompiler.Isolated(() => BlueprintMembers.ClassOf(Provider.LoadPackage(entry)) is { } type && !BlueprintMembers.HasGraphs(type) ? type : null,
             BlueprintDecompiler.DefaultTimeout, out _, out _);
         if (withoutGraph != null) FLogger.Append(ELog.Information, () => FLogger.Text($"{entry.NameWithoutExtension} has no graph (no events, no functions): showing its members instead", Constants.WHITE, true));
-        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(withoutGraph == null ? new BlueprintGraphViewerViewModel(entry)
+        Application.Current.Dispatcher.Invoke(() => tab.SetViewer(withoutGraph == null ? new BlueprintGraphViewerViewModel(entry, function, from)
             : new BlueprintMembersViewModel(entry, withoutGraph, "This Blueprint has no graph: here is what it adds and changes.")));
     }
 

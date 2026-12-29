@@ -5,8 +5,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using CUE4Parse.FileProvider.Objects;
 using CUE4Parse.UE4.Assets;
+using CUE4Parse.UE4.Assets.Exports;
+using CUE4Parse.UE4.Objects.UObject;
 using FModel.Views.Resources.Controls;
 using FModel.Services;
 using FModel.Settings;
@@ -56,7 +59,9 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         get => _selectedPage;
         set
         {
+            var from = _selectedPage;
             if (!SetProperty(ref _selectedPage, value) || value == null) return;
+            if (from != null && !_isGoingBack) Remember(new Place(from, View.Clone()));
             ShowPage(value);
         }
     }
@@ -152,13 +157,223 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
     public bool HasSelection => _selectedCount > 0;
     public bool HasGraph => _scene.Graph != null;
 
-    public BlueprintGraphViewerViewModel(GameFile entry)
+    /// <param name="function">Function or event to show first; null for the first page.</param>
+    /// <param name="from">The graph it's opened from, which Back returns to.</param>
+    public BlueprintGraphViewerViewModel(GameFile entry, string function = null, BlueprintGraphViewerViewModel from = null)
     {
         _entry = entry;
+        _startFunction = function;
+        if (from != null)
+        {
+            Remember(new Place(null, null, new WeakReference<BlueprintGraphViewerViewModel>(from)));
+            TakesFocus = true;
+        }
         PackageName = entry.NameWithoutExtension;
         _scene.SelectionChanged += () => SelectedCount = _scene.SelectedCount;
         _scene.Changed += () => RaisePropertyChanged(nameof(HasGraph));
+        _noticeTimer.Tick += (_, _) => Notice = null;
         Load();
+    }
+
+    // ---- going to definitions, and back ----
+
+    /// <summary>Below this zoom nodes have no text: a function's graph is then shown at its start instead of as a whole.</summary>
+    private const double ReadableScale = 0.35;
+    private const int MaxHistory = 50;
+
+    /// <summary>A place in this Blueprint, or the graph in another tab that led here (which may be closed by now).</summary>
+    private sealed record Place(BlueprintPage Page, ViewTransform View, WeakReference<BlueprintGraphViewerViewModel> Viewer = null);
+
+    private readonly List<Place> _history = [];
+    private string _startFunction;
+    private bool _isGoingBack;
+    private (BlueprintPage Page, Action Action) _arrival; // what to do once that page is shown
+
+    public bool CanGoBack => _history.Count > 0;
+    /// <summary>The graph gets the keyboard as soon as it's on screen, then this is off again.</summary>
+    public bool TakesFocus { get; set; }
+
+    private void Remember(Place place)
+    {
+        _history.Add(place);
+        if (_history.Count > MaxHistory) _history.RemoveAt(0);
+        RaisePropertyChanged(nameof(CanGoBack));
+    }
+
+    /// <summary>Returns to the graph and position before the last jump or change of page, also in another tab.</summary>
+    public void GoBack()
+    {
+        while (_history.Count > 0)
+        {
+            var place = _history[^1];
+            _history.RemoveAt(_history.Count - 1);
+            RaisePropertyChanged(nameof(CanGoBack));
+            if (place.Viewer != null)
+            {
+                if (place.Viewer.TryGetTarget(out var viewer) && viewer.SelectTab()) return;
+                continue; // closed since
+            }
+
+            _isGoingBack = true;
+            try
+            {
+                GoTo(place.Page, () =>
+                {
+                    View.RequestFit(() => View.Restore(place.View));
+                    _scene.Redraw();
+                });
+            }
+            finally { _isGoingBack = false; }
+            return;
+        }
+        Notice = "The graph this was opened from is closed";
+    }
+
+    /// <summary>Brings this viewer's tab to the front, if it still has one.</summary>
+    private bool SelectTab()
+    {
+        var tabs = ApplicationService.ApplicationView.CUE4Parse.TabControl;
+        if (Owner == null || !tabs.TabsItems.Contains(Owner) || Owner.Viewer != this) return false;
+        TakesFocus = true;
+        tabs.SelectedTab = Owner;
+        return true;
+    }
+
+    /// <summary>Shows a page and then does something in it, right away if it's shown already.</summary>
+    private void GoTo(BlueprintPage page, Action arrival)
+    {
+        if (ReferenceEquals(page, _selectedPage) && _scene.Graph != null) arrival();
+        else
+        {
+            _arrival = (page, arrival);
+            SelectedPage = page;
+        }
+    }
+
+    /// <summary>Goes to a function's graph, or to an event's node in the event graph. False if this Blueprint doesn't have it.</summary>
+    private bool TryGoTo(string function)
+    {
+        if (_document == null || BlueprintNavigation.PageOf(_document, function) is not { } page) return false;
+        var isShown = ReferenceEquals(page, _selectedPage) && _scene.Graph != null;
+        if (isShown) Remember(new Place(page, View.Clone())); // otherwise the change of page does it
+        GoTo(page, () =>
+        {
+            if (BlueprintNavigation.NodeOf(_scene.Graph, function) is not { } node)
+            {
+                if (!isShown) View.RequestFit();
+                Notice = $"{function} is in this graph, but its node wasn't found";
+                return;
+            }
+            _scene.Select(node);
+            if (isShown) _scene.Focus(node, View);
+            else View.RequestFit(() =>
+            {
+                if (page.Kind == BlueprintPageKind.EventGraph || View.ScaleX < ReadableScale) _scene.Focus(node, View);
+            });
+        });
+        return true;
+    }
+
+    /// <summary>What the opened menu's node uses, for Go to Definition.</summary>
+    public void SetMenuNode(BPNode node)
+    {
+        var link = BlueprintNavigation.LinkOf(node, _document);
+        HasDefinition = link is { IsBlueprint: true };
+        DefinitionHint = link == null ? "This node doesn't call a function" : WhyNoGraph(link) ?? $"Opens the graph of {link.Function}. Alt+Left goes back.";
+        RaisePropertyChanged(nameof(HasDefinition));
+        RaisePropertyChanged(nameof(DefinitionHint));
+    }
+
+    public bool HasDefinition { get; private set; }
+    public string DefinitionHint { get; private set; }
+
+    private string WhyNoGraph(BlueprintLink link) =>
+        link.IsCpp ? $"{link.Function} is C++ code of {BlueprintGraphTooltips.Owner(link.ClassPath, _document).Replace("  ", " ")}: there's no graph" :
+        link.ClassPath == null ? $"{link.Function}: its class isn't in the loaded archives" : null;
+
+    /// <summary>
+    /// Goes to where a node's function is defined, as a double-click in the editor does: in this Blueprint, or in another one's graph in its own tab.
+    /// </summary>
+    public async void GoToDefinition(BPNode node)
+    {
+        if (BlueprintNavigation.LinkOf(node, _document) is not { } link) return;
+        if (WhyNoGraph(link) is { } reason)
+        {
+            Notice = reason;
+            return;
+        }
+        if (BlueprintNavigation.IsOwn(link, _document) && TryGoTo(link.Function)) return;
+
+        var cue4Parse = ApplicationService.ApplicationView.CUE4Parse;
+        var (provider, own) = (cue4Parse.Provider, BlueprintNavigation.IsOwn(link, _document) ? _document.Asset.GeneratedClass : null);
+        try
+        {
+            string error = null;
+            Exception exception = null;
+            var (entry, isInterface) = await Task.Run(() => BlueprintDecompiler.Isolated(() =>
+            {
+                UStruct start = own;
+                if (start == null)
+                {
+                    var (package, name) = (link.ClassPath[..link.ClassPath.LastIndexOf('.')], link.ClassPath[(link.ClassPath.LastIndexOf('.') + 1)..]);
+                    if (!provider.TryGetGameFile(provider.FixPath(package), out var file)) return default;
+                    start = provider.LoadPackage(file).GetExports().OfType<UClass>().FirstOrDefault(c => c.Name == name);
+                }
+                if (BlueprintNavigation.Declaring(start, link.Function) is not { Owner: { } declaring } type) return default;
+                return (provider.TryGetGameFile(provider.FixPath(declaring.Name), out var found) ? found : null, type.ClassFlags.HasFlag(EClassFlags.CLASS_Interface));
+            }, BlueprintDecompiler.DefaultTimeout, out error, out exception));
+
+            if (error != null) throw exception ?? new TimeoutException(error);
+            if (entry == null) Notice = $"{link.Function} isn't in the loaded archives, or it's C++ code of a parent class";
+            else if (isInterface) Notice = $"{link.Function} belongs to the interface {entry.NameWithoutExtension}: its graph is in each Blueprint that implements it";
+            else await Open(entry, link.Function);
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Blueprint graph: couldn't go to {Function} of {Class}", link.Function, link.ClassPath);
+            Notice = $"Couldn't open {link.Function}: {e.Message}";
+            FLogger.Append(ELog.Error, () => FLogger.Text($"Blueprint graph: couldn't go to {link.Function} of {link.ClassPath} ({e.Message})", Constants.WHITE, true));
+        }
+    }
+
+    /// <summary>Another Blueprint's graph: in the tab that has it already, or in a new one.</summary>
+    private async Task Open(GameFile entry, string function)
+    {
+        var cue4Parse = ApplicationService.ApplicationView.CUE4Parse;
+        var opened = cue4Parse.TabControl.TabsItems.Select(t => t.Viewer).OfType<BlueprintGraphViewerViewModel>().FirstOrDefault(v => v != this && v._entry.Path == entry.Path);
+        if (opened != null && opened.SelectTab())
+        {
+            opened.OpenFrom(this, function);
+            return;
+        }
+        if (!cue4Parse.TabControl.CanAddTabs)
+        {
+            Notice = $"Too many tabs are open: close one to go to {function} in {entry.NameWithoutExtension}";
+            return;
+        }
+        await ApplicationService.ThreadWorkerView.Begin(token => cue4Parse.ShowBlueprintGraph(token, entry, function, this));
+    }
+
+    private void OpenFrom(BlueprintGraphViewerViewModel from, string function)
+    {
+        if (_document == null) _startFunction = function; // still loading
+        else if (!TryGoTo(function)) Notice = $"{function} wasn't found in this Blueprint";
+        Remember(new Place(null, null, new WeakReference<BlueprintGraphViewerViewModel>(from)));
+    }
+
+    private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    private string _notice;
+    /// <summary>A short message over the graph that goes away by itself; it doesn't move the graph as a banner would.</summary>
+    public string Notice
+    {
+        get => _notice;
+        private set
+        {
+            SetProperty(ref _notice, value);
+            _noticeTimer.Stop();
+            if (value != null) _noticeTimer.Start();
+        }
     }
 
     // ---- the Blueprint's own members ----
@@ -340,6 +555,9 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
         SetGraph(null);
         Pages = [];
         _selectedPage = null;
+        _arrival = default;
+        _history.RemoveAll(p => p.Page != null); // of the pages as they were
+        RaisePropertyChanged(nameof(CanGoBack));
         RaisePropertyChanged(nameof(SelectedPage));
         ErrorMessage = null;
         ProblemsMessage = null;
@@ -387,6 +605,10 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             IsWithoutJmap = !_jmap.HasFunctions;
             _scene.Document = _document;
             Pages = _document.Pages;
+            var start = _startFunction;
+            _startFunction = null;
+            if (start != null && TryGoTo(start)) return;
+            if (start != null) Notice = $"{start} wasn't found in this Blueprint";
             SelectedPage = _document.Pages[0];
         }), TaskScheduler.Default);
     }
@@ -394,6 +616,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
     private void ShowPage(BlueprintPage page)
     {
         CopyMessage = null;
+        Notice = null;
         if (_document == null) return;
         if (_results.TryGetValue(page, out var cached))
         {
@@ -456,7 +679,10 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
 
         ErrorMessage = null;
         SetGraph(result.Graph);
-        if (fit) View.RequestFit();
+        var arrival = ReferenceEquals(_arrival.Page, page) ? _arrival.Action : null;
+        _arrival = default;
+        if (arrival != null) arrival();
+        else if (fit) View.RequestFit();
 
         var problems = result.Problems;
         if (problems.Count > 0)

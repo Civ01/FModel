@@ -12,6 +12,7 @@ Ideas not scheduled yet: `specs/proposals.md` and §8. Workspace, builds, test c
 | BP graph: view, hover, copy to UE, drag nodes | Done, in use; decompiler gaps being closed with user samples (§5.9) |
 | BP graph: search | Done 2026-12-25 (§5.6) |
 | BP graph: without a `.jmap` | Done 2026-12-29 (§5.12) |
+| BP graph: Go to Definition, Back | Done 2026-12-29 (§5.13) |
 | BP graph: owner on hover, member list | Done 2026-12-27, confirmed by user 2026-12-28 (§5.4, §5.11) |
 | String table and data table viewer | Done 2026-12-25, in use (§9) |
 | Struct and enum layout | Done 2026-12-25, confirmed by user 2026-12-28 (§10) |
@@ -243,15 +244,20 @@ first export that isn't inside another one.
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
-- Skipped in The Isle: 28 casts whose class isn't loaded, 14 legacy Input Actions.
+- Skipped in The Isle: ability task nodes (141: Wait Delay 94, Wait Gameplay Event 12, …), 29 casts whose class isn't loaded, 14 legacy Input Actions, 7 Create Event. The first and the last have no editor sample yet.
 
-### 5.8 Results (2026-12-28)
+### 5.8 Results (2026-12-29)
 - Editor samples v12: 320 of 336 nodes match in 4.27, 319 in 5.6. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle with the jmap of 2026-12-28: 717 graphs, 702 clean, 15 with warnings, 0 failed, all complete and rendered. 31,397 nodes and 34,018 links exported.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,952 nodes and 75,358 links exported. Sandfox: 1,506 graphs, all clean.
+- **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
+  - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
+  - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).
+  - SET by reference on a Select (5): only array elements were known as such a target.
+- Also fixed then: the text for the editor was broken if two nodes bound the same event, and a **binding to another object's function** was shown as this Blueprint's own. It's a Create Event node with that object now, as in the editor.
 - Without a jmap: §5.12.
 
 ### 5.9 Known decompiler gaps
-10 different graphs in The Isle still have warnings (30 before the v7 samples). All of them are complete:
+The graphs in The Isle that still have warnings are all complete. Among BP_, WBP_ and ABP_ Blueprints it's 10 (30 before the v7 samples):
 
 | Cause | Graphs |
 |---|---|
@@ -266,6 +272,8 @@ first export that isn't inside another one.
   - **Placed or the compiler's?** The compiler makes such variables too, and those are folded away: read by a Select, or passed by reference right after being set (or never set). That covers all 304 in The Isle; every
     other reader means a real node. Variables that aren't connected to anything still give a warning, as something wasn't understood then.
   - A by-ref SET on a plain variable, and an Assign to one, compile to the same as SET and are shown as that.
+- **Shown as what the compiler makes of them**, complete but longer than in the editor: a call whose Target is an array (the compiler's loop over it; about 18 graphs of Ultra Dynamic Sky) and Add Component by Class (Add Component plus
+  Finish Add Component). Both have Local and Assign nodes left over, which is how the test finds them (`bp-locals.txt`, 23 graphs).
 
 ### 5.10 Code
 `FModel/Viewers/BlueprintGraph` (no WPF): `BlueprintDecompiler` (open, decompile, isolation, problems), `BlueprintGraphScene`,
@@ -334,9 +342,27 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - The widget preview still needs a jmap: the default values it's made of are only there.
 - Code: `JmapData` has a second constructor for other mappings (`HasFunctions` is false then), chosen by `BlueprintDecompiler.GetClassData`.
 
+### 5.13 Go to Definition
+**Double-click a node**, or **Go to Definition** in its menu, as in the editor:
+
+| Node | Leads to |
+|---|---|
+| Call of this Blueprint's function or custom event | that graph, centered on its first node, which is selected |
+| Call of another Blueprint's, also one inherited from a parent | the same in a new tab, or in the tab that already shows that Blueprint |
+| Bind Event, Unbind, Create Event | the event or function that's bound |
+| Event or function that overrides a parent Blueprint's | the parent's |
+| C++ function, function of an interface, class that isn't in the archives, 25 tabs open | nowhere; a line at the bottom of the graph says why, for 5 seconds |
+
+- The hover card says where a double-click leads ("Double-click: go to Fire").
+- **Back** (toolbar arrow, Alt+Left, the mouse's back button) returns to the graph, position and zoom from before, also in another tab; up to 50 steps, until the tab is closed. Without steps, or without the focus in the graph, those keys
+  go to FModel's explorer as before.
+- Double-click on empty space still fits the view. Nothing is saved.
+- Checked for every node of both games: The Isle 3,065 definitions in Blueprints, all found; the rest is 24,069 in C++, 129 of interfaces and 74 of missing classes. Sandfox 917 found, 1 not: the game binds an event that it doesn't have.
+- Code: `BlueprintNavigation` (what a node leads to, no WPF), `BlueprintGraphViewerViewModel` (history, tabs, messages).
+
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 320/336, 5.6 319/336, 5.8 263/276); the Isle run has 0 failed graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 320/336, 5.6 319/336, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -373,6 +399,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-29: Ref-graph "Hide filtered" next to Type (user's name for it). Wider layout for big event graphs to the backburner (user).
 - 2026-12-29: Widget preview gets more screen sizes and the first frame of animations; list entries and materials stay on the backburner (user). The last frame came along: it's the same code, and an animation that
   fades something in has nothing to see in its first.
+- 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -389,6 +416,9 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-22: `feature/bp-graph` replaces the two older branches (user). This spec moved into the repo.
 
 ## 8. Backburner
+- **BP graph: ability tasks and Create Event in the clipboard text.** Need an editor sample first.
+- **BP graph: call on an array of targets, Add Component by Class** as one node (§5.9).
+- **Go to Definition: interfaces and variables.** For an interface's function, a list of the Blueprints that implement it (each has to be read); for a RepNotify variable its OnRep function, as the editor does.
 - **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
 - **Paste helper plugin for the UE editor**: postponed by the user 2026-12-18 until the plain clipboard proves insufficient.

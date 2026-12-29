@@ -18,6 +18,14 @@ public partial class BlueprintGraphViewerView : UserControl
     {
         InitializeComponent();
         MembersArea.IsVisibleChanged += OnMembersVisibleChanged;
+        DataContextChanged += (_, _) => TakeFocus();
+        Loaded += (_, _) => TakeFocus();
+        // Alt+Left and the mouse's back button. Without anything to go back to, the window's own handler gets it (FModel's explorer).
+        CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack, (_, _) => ViewModel?.GoBack(), (_, e) =>
+        {
+            e.CanExecute = ViewModel?.CanGoBack == true;
+            e.ContinueRouting = !e.CanExecute;
+        }));
     }
 
     private BlueprintGraphViewerViewModel ViewModel => DataContext as BlueprintGraphViewerViewModel;
@@ -25,9 +33,30 @@ public partial class BlueprintGraphViewerView : UserControl
     private void OnCanvasContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         _menuNode = GraphCanvas.ContextItem as BPNode;
+        if (_menuNode != null) ViewModel?.SetMenuNode(_menuNode);
         var menu = (ContextMenu) FindResource(_menuNode != null ? "NodeMenu" : "CanvasMenu");
         menu.DataContext = DataContext;
         GraphCanvas.ContextMenu = menu;
+    }
+
+    private void OnNodeActivated(object sender, object item)
+    {
+        if (item is BPNode node) ViewModel?.GoToDefinition(node);
+    }
+
+    private void OnGoToDefinitionClick(object sender, RoutedEventArgs e)
+    {
+        if (_menuNode != null) ViewModel?.GoToDefinition(_menuNode);
+    }
+
+    private void OnBackClick(object sender, RoutedEventArgs e) => ViewModel?.GoBack();
+
+    /// <summary>After a jump from another tab the keyboard belongs to the graph, or Alt+Left would be the window's.</summary>
+    private void TakeFocus()
+    {
+        if (!IsLoaded || ViewModel is not { TakesFocus: true } viewer) return;
+        viewer.TakesFocus = false;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => GraphCanvas.Focus());
     }
 
     private void OnCopyNodeName(object sender, RoutedEventArgs e)

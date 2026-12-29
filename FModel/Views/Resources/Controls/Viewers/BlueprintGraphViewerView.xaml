@@ -15,6 +15,11 @@
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.35" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="ViewerToolIcon" TargetType="Path">
             <Setter Property="Stretch" Value="Uniform" />
@@ -35,6 +40,9 @@
         </Style>
 
         <ContextMenu x:Key="NodeMenu">
+            <MenuItem Header="Go to Definition" InputGestureText="Double-click" Click="OnGoToDefinitionClick" IsEnabled="{Binding HasDefinition}"
+                      ToolTip="{Binding DefinitionHint}" ToolTipService.ShowOnDisabled="True" />
+            <Separator />
             <MenuItem Header="Copy Opened Graph" Click="OnCopyGraphClick" IsEnabled="{Binding HasGraph}"
                       ToolTip="Copies the whole graph as Unreal Editor nodes: paste into a Blueprint graph with Ctrl+V" />
             <MenuItem Header="Copy Selected Nodes" InputGestureText="Ctrl+C" Click="OnCopySelectionClick" IsEnabled="{Binding HasSelection}"
@@ -121,6 +129,10 @@
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="0 0 4 0" Text="Blueprint:" />
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 14 0" Text="{Binding PackageName}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                    <Button Style="{StaticResource ViewerToolButton}" Margin="-6 0 6 0" ToolTip="Back to the graph before (Alt+Left)" ToolTipService.ShowOnDisabled="True"
+                            Click="OnBackClick" IsEnabled="{Binding CanGoBack}">
+                        <Path Style="{StaticResource ViewerToolIcon}" Data="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" />
+                    </Button>
                     <TextBlock VerticalAlignment="Center" FontSize="11" Margin="0 0 4 0" Text="Graph"
                                Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
                                Visibility="{Binding HasPages, Converter={StaticResource BoolToVisibilityConverter}}" />
@@ -183,8 +195,14 @@
 
         <Grid>
             <viewers:SkiaCanvasView x:Name="GraphCanvas" Scene="{Binding Scene}" View="{Binding View}" KeyDown="OnCanvasKeyDown"
-                                    ContextMenuOpening="OnCanvasContextMenuOpening"
+                                    ItemActivated="OnNodeActivated" ContextMenuOpening="OnCanvasContextMenuOpening"
                                     ContextMenu="{StaticResource CanvasMenu}" />
+            <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="12 0 12 14" Padding="10 5" CornerRadius="3" BorderThickness="1" IsHitTestVisible="False"
+                    Background="{DynamicResource {x:Static adonisUi:Brushes.Layer2BackgroundBrush}}"
+                    BorderBrush="{DynamicResource {x:Static adonisUi:Brushes.Layer2BorderBrush}}"
+                    Visibility="{Binding Notice, Converter={x:Static converters:StringToVisibilityConverter.Instance}, FallbackValue=Collapsed}">
+                <TextBlock FontSize="12" Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource {x:Static adonisUi:Brushes.ForegroundBrush}}" />
+            </Border>
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12" Text="{Binding Status}"
                        Foreground="{DynamicResource {x:Static adonisUi:Brushes.DisabledForegroundBrush}}"
                        Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibilityConverter}}" IsHitTestVisible="False" />

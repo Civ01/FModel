@@ -258,6 +258,18 @@ public sealed class BlueprintGraphScene : IViewerScene, IInteractiveScene, ISele
         return true;
     }
 
+    /// <summary>Draws again, after the view was moved from outside.</summary>
+    public void Redraw() => Changed?.Invoke();
+
+    /// <summary>Selects one node instead of what's selected.</summary>
+    public void Select(BPNode node)
+    {
+        _selected.Clear();
+        _selected.Add(node);
+        SelectionChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
     public bool ClearSelection()
     {
         if (_selected.Count == 0) return false;

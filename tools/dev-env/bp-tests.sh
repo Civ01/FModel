@@ -68,7 +68,7 @@ game() {
     BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run_members
   fi
   BPGRAPH_PAKS=$ISLE_PAKS BPGRAPH_JMAP=$ISLE_JMAP BPGRAPH_AES=$ISLE_AES_KEY run BlueprintGraphGameTests |
-    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|pages:|problems:|locals:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
+    sed 's/.*\[OUTPUT\] //' | grep -E '^FAILED|^INCOMPLETE|pages:|problems:|locals:|definitions:|flags:|search:|macros:|clipboard:|\[FAIL\]|Exception'
 }
 
 dump() {

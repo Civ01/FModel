@@ -178,10 +178,9 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
         var filled = (Values: 0, Left: 0);
         var wrongRoots = new List<string>();
         var times = new List<(double Milliseconds, string Name)>();
-        foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && !f.Path.StartsWith("Engine/") &&
-                     (f.Name.StartsWith("BP") || f.Name.StartsWith("WBP_") || f.Name.StartsWith("ABP_") || f.Name.StartsWith("WGT_") || f.NameWithoutExtension.EndsWith("BP"))).OrderBy(f => f.Path))
+        foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset").OrderBy(f => f.Path))
         {
-            if (BlueprintMembers.ClassOf(provider.LoadPackage(file)) is not { } type) continue;
+            if (!provider.TryLoadPackage(file, out var package) || BlueprintMembers.ClassOf(package) is not { } type) continue;
             classes++;
             if (!BlueprintMembers.HasGraphs(type)) withoutGraph++;
             var time = Stopwatch.StartNew();

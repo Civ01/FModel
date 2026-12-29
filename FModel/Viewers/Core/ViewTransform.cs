@@ -131,6 +131,9 @@ public sealed class ViewTransform
         OriginX = cx - plotW * 0.5 / ScaleX;
         OriginY = cy - plotH * 0.5 / ScaleY;
         HasBeenFitted = FollowsFit = true;
+        var then = _afterFit;
+        _afterFit = null;
+        then?.Invoke();
     }
 
     /// <summary>
@@ -146,8 +149,20 @@ public sealed class ViewTransform
         OriginY = target.Height > height ? target.MinY : target.MinY + (target.Height - height) / 2;
     }
 
-    /// <summary>Makes the next paint fit the content again (e.g. after the scene got new content).</summary>
-    public void RequestFit() => HasBeenFitted = false;
+    private Action _afterFit;
+
+    /// <summary>
+    /// Makes the next paint fit the content again (e.g. after the scene got new content), and then runs <paramref name="then"/>: moving to a part
+    /// of it needs the size of the view, which a new one gets with its first paint.
+    /// </summary>
+    public void RequestFit(Action then = null) => (HasBeenFitted, _afterFit) = (false, then);
+
+    /// <summary>Goes back to a place kept with <see cref="Clone"/>. If it was just fitted then, it stays fitted now.</summary>
+    public void Restore(ViewTransform place)
+    {
+        if (place.FollowsFit) return;
+        (OriginX, OriginY, ScaleX, ScaleY, FollowsFit) = (place.OriginX, place.OriginY, place.ScaleX, place.ScaleY, false);
+    }
 
     public ViewTransform Clone() => (ViewTransform) MemberwiseClone();
 }

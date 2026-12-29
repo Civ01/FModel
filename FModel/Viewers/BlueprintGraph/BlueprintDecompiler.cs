@@ -46,6 +46,9 @@ public sealed class BlueprintDocument
     /// </summary>
     public IReadOnlyDictionary<string, string> OriginalFunctions { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>Functions that are events: shown in the event graph instead of on a page of their own.</summary>
+    public IReadOnlyCollection<string> Events { get; init; } = [];
+
     /// <summary>Path of the Blueprint's own class, as decompiled nodes name it.</summary>
     public string ClassPath { get; init; }
 
@@ -243,6 +246,7 @@ public static class BlueprintDecompiler
                     PackagePath = package.Name,
                     OverriddenFunctions = overridden,
                     OriginalFunctions = originals,
+                    Events = asset.SortedEvents.Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     ClassPath = asset.GeneratedClass?.GetPathName(),
                 };
             }

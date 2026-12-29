@@ -108,12 +108,12 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 328 passed, 11 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 331 passed, 11 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 320/336, 5.6 319/336, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
-| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~2 min, ~1 GB RAM) | same, and after an upstream sync | 717 graphs: 702 clean, 15 with warnings, **0 failed**, no "error" in `bp-problems.txt`; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
+| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 incomplete, 0 failed**, no `INCOMPLETE` line; definitions: 0 "not found"; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
-| **Members** | `tools/dev-env/bp-tests.sh members` (~15 s; The Isle runs with `game`) | member list changed, and after an upstream sync | 282 (Wild Omission), 154 (Sandfox) and 736 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 663, 2,334; C++ defaults 17,725, 11,862, 79,053 |
+| **Members** | `tools/dev-env/bp-tests.sh members` (~1 min; The Isle runs with `game`) | member list changed, and after an upstream sync | 293 (Wild Omission), 485 (Sandfox) and 1,299 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 2,087, 2,342; C++ defaults 17,770, 31,328, 107,506 |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
 covered by any of them: check that in FModel itself (§5).
@@ -122,14 +122,14 @@ covered by any of them: check that in FModel itself (§5).
 
 | File | Tests | Covers |
 |---|---|---|
-| `ViewerCoreTests` | 8 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion |
+| `ViewerCoreTests` | 9 | axis ticks, fit, zoom around the cursor, pan, world/screen conversion, a kept place |
 | `CurveEvaluationTests` | 56 | curve values before, between, on and after keys as in UE (linear, constant, cubic, weighted, cycle, oscillate). "Engine" tests: values from the engine's own code, compiled for 4.23 to 5.8 outside the repo. "Editor" tests: the user's 4.27 assets, cooked ones and editor pictures in `/home/claude/samples/curves427` (not in the repo) |
 | `CurveSceneTests` | 7 | curve rendering and PNG export, hover on keys, what Fit frames |
 | `RefGraphTests` | 47 | traversal by direction and depth, node cap, cycles, Expand, unresolved imports, column layout and its speed, hover and clicks, hover card and its line breaks, assets in several archives, type filter and Hide filtered, selection, full dependency chain and its question, what the export queue logs |
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 67 | pin/node colors, hover text, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 69 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 21 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
@@ -169,18 +169,19 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   - 17 in 5.6 and 5.8: `==` on ints kept its 4.27 node class through the engine upgrade; we write what 5.x creates.
 
 **The Isle** (`BlueprintGraphGameTests`)
-- Opens every `BP_/WBP_/ABP_` package (433), decompiles, lays out and renders all graphs, builds every hover text and the clipboard
-  text, and checks that text (balanced blocks, unique names, every link on both pins).
-- Prints `FAILED <package> / <graph>` per failure, macro counts, how often each readable flag shows, and node types the clipboard
-  export skipped. Dec 28 2026: `++` 15, `--` 7, Do Once 11, Flip Flop 4, For Each Loop 109, with Break 7, For Loop 17, Is Valid 384,
-  While Loop 7; skipped 28 casts, 14 Input Actions.
-- `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 15 graphs with warnings are 10 different ones.
+- Opens every package that has a Blueprint (485; until 2026-12-29 only the ones called BP_, WBP_ or ABP_, which hid 11 broken graphs), decompiles, lays out and renders all graphs, builds every hover text and the
+  clipboard text, and checks that text (balanced blocks, unique names, every link on both pins). Looks for the definition behind every node; "not found" in our own output means that the node says something wrong.
+- Prints `FAILED <package> / <graph>` per failure, `INCOMPLETE …` for a graph that broke off partway or whose copied text is broken (both must be 0), macro counts, how often each readable flag shows, and node types the clipboard
+  export skipped. Dec 29 2026: `++` 24, `--` 9, Compare Int 2, Do Once 15, Flip Flop 5, For Each Loop 250, with Break 13, Reverse 1,
+  For Loop 71, with Break 4, Foreach Enum 2, Is Valid 742, While Loop 13; skipped 141 ability tasks, 29 casts, 14 Input Actions, 7 Create Event.
+- `TestResults/bp-problems.txt` has the full detail of every warning. The archives hold some packages twice, so 18 graphs with warnings are fewer different ones.
 - `TestResults/bp-locals.txt` lists the graphs with Local variable or Assign nodes, with their event, values and readers. They're no problem by themselves, but **an engine macro or node we don't know yet would only
-  show up there**: 2 graphs now, both a macro of the game. If the number grows, look.
+  show up there**: 23 graphs now: 2 with a macro of the game, the rest is explained in the spec, §5.9. If the number grows, look.
   `BPGRAPH_LIMIT=N` caps the package count.
-- **Without a jmap:** `ISLE_JMAP=/home/claude/jmapz/usmap/TheIsle.usmap tools/dev-env/bp-tests.sh game` (the user's usmap, 2026-12-29; not in the repo). 708 clean, 9 with warnings, 0 failed, same macros.
+- **Without a jmap:** `ISLE_JMAP=/home/claude/jmapz/usmap/TheIsle.usmap tools/dev-env/bp-tests.sh game` (the user's usmap, 2026-12-29; not in the repo). 2,269 clean, 11 with warnings, 0 incomplete, 0 failed.
 - **Comparing two versions of the decompiler:** `/home/claude/work/gdump` (not in the repo) writes every graph with nodes, pins, types and wires to a text file; `run.sh isle|sf|wo <out> [mappings]`, `NOJMAP=1` cuts a jmap
   down to what a usmap has, `cmp.py` counts the graphs with the same nodes.
+- **The user's client files** (`/home/claude/samples/isle-client`, 2026-12-29, not in the repo): Ultra_Dynamic_Sky and Ultra_Dynamic_Weather as FModel's JSON. Same functions and instruction counts as in the server's archives.
 - A timed-out graph keeps running and holds the decompiler lock, so the next one can time out too while it waits.
 
 **Widgets** (`WidgetSampleTests`)

@@ -37,6 +37,8 @@ public static class BlueprintGraphTooltips
 
         if (node.FunctionFlags is { } functionFlags) AddFlags(lines, functionFlags, verboseFlags);
         else if (property != null) AddFlags(lines, property.Flags, verboseFlags);
+        if (document != null && BlueprintNavigation.LinkOf(node, document) is { IsBlueprint: true } link)
+            lines.Add(new TooltipLine($"Double-click: go to {(node is K2Node_FunctionEntry ? "the parent's " : "")}{link.Function}", TooltipLineKind.Dim));
         return lines;
     }
 

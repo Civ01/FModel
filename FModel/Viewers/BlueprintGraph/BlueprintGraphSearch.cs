@@ -69,6 +69,8 @@ public sealed partial class BlueprintGraphSearch
                 return [(events, add.Name), (events, BoundEvent(add))];
             case K2Node_RemoveDelegate remove:
                 return [(events, remove.Name), (events, BoundEvent(remove))];
+            case K2Node_CreateDelegate create:
+                return [(events, "Create Event"), (events, create.FunctionName)];
             case K2Node_CallDelegate or K2Node_ClearDelegate:
                 return [(events, node.Name)];
 
