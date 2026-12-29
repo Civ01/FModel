@@ -25,6 +25,8 @@ internal sealed class ClipNode
     {
         get
         {
+            // Its function's name ends in a number that can change when it's cooked.
+            if (Props.TryGetValue("AnimationPropertyName", out var animation)) return $"{Class}|{animation} {Props.GetValueOrDefault("Action", "Started")}";
             foreach (var p in new[] { "FunctionReference", "VariableReference", "CustomFunctionName", "EventReference", "MacroGraphReference", "TargetType", "StructType", "Enum", "InputKey", "DelegateReference", "TimelineName", "ComponentPropertyName", "InputAction", "InputAxisName" })
                 if (Props.TryGetValue(p, out var v)) return $"{Class}|{p}={ClipText.Normalize(v)}";
             return Class;

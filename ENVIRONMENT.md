@@ -108,8 +108,8 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Six kinds:
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 336 passed, 11 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 419/438, 5.6 414/431, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 342 passed, 11 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 433/452, 5.6 428/445, 5.8 263/276; tables: 1792/1792 cells in 4.27 and 5.6 |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 incomplete, 0 failed**, no `INCOMPLETE` line; definitions: 0 "not found"; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations), 0 different (USD 1: `M_CowSkin`, texture not selected) |
@@ -129,9 +129,9 @@ covered by any of them: check that in FModel itself (§5).
 | `SelectedOnlyExporterTests` | 2 | "Selected Only": what an exporter adds is ignored, which asset types need it |
 | `RefGraphRadialTests` | 6 | radial layout: no overlaps, order, speed |
 | `RefGraphCircularTests` | 10 | circular references, direct and full chain, counts for nodes that aren't drawn |
-| `BlueprintGraphTests` | 69 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, errors/timeouts/deep recursion caught |
+| `BlueprintGraphTests` | 77 | pin/node colors, hover text, Go to Definition, class data from other mappings than a jmap, pure or impure without flags, owners and flags, problem reports, selection and dragging, clipboard text per UE version, names of enum values, errors/timeouts/deep recursion caught |
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
-| `BlueprintNodeExpansionTests` | 21 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
+| `BlueprintNodeExpansionTests` | 24 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 40 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale rule and curve, values of an animation and taking them back, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
@@ -141,7 +141,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprints (`Actor`, `Widget`, `GA_Test`), exports them, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v13, upload `*-BP_tests_v13.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v13/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v14, upload `*-BP_tests_v14.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v14/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -154,11 +154,15 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   20 nodes from macros placed in the graph: Local variable, Assign, SET by-ref, 21 the same with the variable read twice.
   From v13 (4.27 and 5.6): 14 widget: bound text, mouse and drag overrides, Create Drag & Drop, animation calls; 22 ability tasks, 23 Create Event, 24 interface calls, messages, event and function, 25 construction script.
   `14_*` and `24_interface_calls` belong to `Widget`, `22_*` to `GA_Test`, the rest to `Actor`. In 4.27 `14_widget_anim.txt` also has the interface calls, which were moved to a function afterwards.
-- **Not in the samples:** Animation Started/Finished *event nodes* and Play Animation with Finished event. `Widget` has no animation in it, only the calls, so it's no test for the preview's animations.
+  From v14: `14_widget_anim_events`: Animation Started/Finished event nodes, Play Animation with Finished event ("(legacy)" since 5.6), an event called by the animation itself. The number in such an event's function name can
+  differ from the editor's text: it's renamed when cooked.
+- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v14/5.6/Paks`). The button is plain white there
+  because the jmap is a dedicated server's, which leaves the engine's default widget styles empty.
+- **Not in the samples:** a Select over an enum, Equal (Enum), the Play Animation nodes new in 5.6 and those with a time range (written from the engine source).
 - **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v13/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v14/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and

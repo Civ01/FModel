@@ -14,6 +14,8 @@ using CUE4Parse.UE4.Versions;
 using FModel.Viewers.BlueprintGraph;
 using FModel.Viewers.Core;
 using SkiaSharp;
+using UEBlueprintGraphViewer;
+using UEBlueprintGraphViewer.Decompiler;
 using UEBlueprintGraphViewer.Engine;
 using UEBlueprintGraphViewer.Nodes;
 using Xunit;
@@ -521,6 +523,60 @@ public class BlueprintClipboardTests
         Assert.Contains("Class=/Script/GameplayAbilitiesEditor.K2Node_LatentAbilityCall ", Copy("/Script/GameplayAbilities.AbilityTask_WaitDelay", Context(EGame.GAME_UE5_6))); // the engine's, without a jmap
         Assert.Contains("Class=/Script/GameplayTasksEditor.K2Node_LatentGameplayTaskCall ", Copy("/Script/AIModule.AITask_MoveTo", context));
         Assert.Equal("", Copy("/Script/Game.SomethingElse", context)); // unknown: left out
+    }
+
+    [Fact]
+    public void WidgetAnimationNodes_AreCopiedAsSuch()
+    {
+        var text = BlueprintClipboardExporter.Export([new K2Node_WidgetAnimationEvent("Evt_1", WidgetAnimationEventType.Finished, "FadeIn", "Menu", null)], Context(EGame.GAME_UE4_27)).Text;
+        Assert.Contains("Class=/Script/UMGEditor.K2Node_WidgetAnimationEvent ", text);
+        Assert.Contains("Action=Finished", text);
+        Assert.Contains("AnimationPropertyName=\"FadeIn\"", text);
+        Assert.Contains("UserTag=\"Menu\"", text);
+        Assert.Contains("EventReference=(MemberParent=Package'\"/Script/UMG\"')", text);
+        text = BlueprintClipboardExporter.Export([new K2Node_WidgetAnimationEvent("Evt_1", WidgetAnimationEventType.Started, "FadeIn", "None", null)], Context(EGame.GAME_UE4_27)).Text;
+        Assert.DoesNotContain("Action=", text);
+        Assert.DoesNotContain("UserTag", text);
+    }
+
+    [Theory]
+    [InlineData("CreatePlayAnimationProxyObject", "K2Node_PlayAnimation")]
+    [InlineData("CreatePlayAnimationTimeRangeProxyObject", "K2Node_PlayAnimationTimeRange")]
+    [InlineData("NewPlayAnimationProxyObject", "K2Node_PlayAnimation2")]
+    [InlineData("NewPlayAnimationTimeRangeProxyObject", "K2Node_PlayAnimationTimeRange2")]
+    public void PlayAnimationWithFinishedEvent_HasAClassPerFunction(string factory, string type)
+    {
+        const string proxy = "/Script/UMG.WidgetAnimationPlayCallbackProxy";
+        var node = new K2Node_AsyncTask("Play Animation", factory, proxy, [], null) { ProxyClass = proxy };
+        Assert.Contains($"Class=/Script/UMGEditor.{type} ", BlueprintClipboardExporter.Export([node], Context(EGame.GAME_UE5_6)).Text);
+    }
+
+    [Fact]
+    public void EnumValues_AreShownAndCopiedByName()
+    {
+        var mappings = new TypeMappings();
+        mappings.Enums["EMode"] = new Dictionary<long, string> { [0] = "Forward", [1] = "Reverse" };
+        var values = new EnumValues(null, new GameSettings { Jmap = BlueprintDecompiler.GetClassData(null, mappings, null, out _) });
+        const string path = "/Script/Game.EMode";
+        GraphPin Pin(string name, string value, string type = "") => new(name, value, EEdGraphPinDirection.EGPD_Input, T(PinType.Byte, type));
+
+        var (typed, unknown, plain) = (Pin("Mode", "1", path), Pin("Other", "7", path), Pin("Byte", "1"));
+        var (a, b) = (Pin("A", "", path), Pin("B", "1"));
+        var source = new GraphPin("Mode", EEdGraphPinDirection.EGPD_Output, T(PinType.Byte, path));
+        Utils.Connect(source, a);
+        var call = new K2Node_CallFunction("Play", "/Script/Game.Player", [typed, unknown, plain], null, false);
+        var equal = new K2Node_CallFunction("EqualEqual_ByteByte", "/Script/Engine.KismetMathLibrary", [a, b], null, true);
+        values.Apply([call, equal]);
+
+        Assert.Equal(["Reverse", "7", "1"], new[] { typed, unknown, plain }.Select(p => p.Value));
+        Assert.Contains("DefaultValue=\"Reverse\"", BlueprintClipboardExporter.Export([call], Context(EGame.GAME_UE5_6)).Text);
+        Assert.Equal(("Reverse", "1"), (b.Value, b.StoredValue)); // the pin is a plain byte, which only takes a number
+        Assert.Equal("", b.PinType.PinSubCategoryObject);
+
+        // A Blueprint's enum: what's shown isn't what's copied.
+        var own = new EnumData("/Game/E_Mode.E_Mode") { Elements = { ["E_Mode::NewEnumerator1"] = 1 }, DisplayNames = { ["NewEnumerator1"] = "Very Fast" } };
+        Assert.Equal("Very Fast", own.DisplayName(own.EntryOf(1)!));
+        Assert.Null(own.EntryOf(2));
     }
 
     [Fact]

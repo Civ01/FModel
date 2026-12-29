@@ -439,7 +439,7 @@ public static class BlueprintClipboardExporter
                     Prop("DefaultTextValue", $"INVTEXT({Quote(pin.Value)})");
                     break;
                 default:
-                    Prop("DefaultValue", Quote(pin.Value));
+                    Prop("DefaultValue", Quote(pin.StoredValue ?? pin.Value));
                     break;
             }
         }
@@ -932,8 +932,25 @@ public static class BlueprintClipboardExporter
                         },
                     };
 
+                case K2Node_WidgetAnimationEvent animation:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_WidgetAnimationEvent",
+                        Module = "UMGEditor",
+                        Properties = () => new[]
+                        {
+                            animation.Action == WidgetAnimationEventType.Finished ? "Action=Finished" : null, // Started is the default
+                            $"AnimationPropertyName={Quote(animation.AnimationPropertyName)}",
+                            string.IsNullOrEmpty(animation.UserTag) ? null : $"UserTag={Quote(animation.UserTag)}",
+                            $"SourceWidgetBlueprint={ObjectRef("/Script/UMGEditor.WidgetBlueprint", context.ObjectPath, format)}",
+                            $"EventReference=(MemberParent={ObjectRef("/Script/CoreUObject.Package", "/Script/UMG", format)})",
+                            $"CustomFunctionName={Quote(animation.FunctionName)}",
+                        }.Where(p => p != null).ToList(),
+                        PinName = EventPinName,
+                    };
+
                 case K2Node_ComponentBoundEvent or K2Node_InputAction or K2Node_EnhancedInputAction or K2Node_InputAxisEvent
-                    or K2Node_InputAxisKey or K2Node_WidgetAnimationEvent:
+                    or K2Node_InputAxisKey:
                     return null; // binding not resolved (component or delegate not in the mappings, no input asset), or not supported yet
 
                 case K2Node_Event evt:
@@ -1105,6 +1122,10 @@ public static class BlueprintClipboardExporter
 
                 case K2Node_AsyncTask { FactoryFunction: "CreateMoveToProxyObject", FactoryClass: "/Script/AIModule.AIBlueprintHelperLibrary" }:
                     return new NodeWriter { ClassName = "K2Node_AIMoveTo", Module = "AIGraph" };
+
+                // Play Animation with Finished event: a class per factory function, the ones without "New" are "(legacy)" since 5.6.
+                case K2Node_AsyncTask { FactoryClass: "/Script/UMG.WidgetAnimationPlayCallbackProxy" } play when PlayAnimationClass(play.FactoryFunction) is { } playClass:
+                    return new NodeWriter { ClassName = playClass, Module = "UMGEditor" };
 
                 // Nodes for UBlueprintAsyncActionBase factories (Download Image, …), AI tasks and gameplay abilities' tasks.
                 // Others (online calls) have node classes of their own that the call doesn't tell.
@@ -1290,6 +1311,15 @@ public static class BlueprintClipboardExporter
         ["IncrementInt"] = ("ABF609A74436C3ED7357E59E21A41B9A", [" ", "Value"], ["  ", "Result"]),
         ["DecrementInt"] = ("313497C74768FD0B41B3D18DA5D1DAA4", [" ", "Value"], ["  ", "Result"]),
         ["CompareInt"] = ("8C6421D24FF3518D73B9DBA737995BC4", ["Exec", "Input", "CompareWith"], [">", "==", "<"]),
+    };
+
+    private static string PlayAnimationClass(string factory) => factory switch
+    {
+        "CreatePlayAnimationProxyObject" => "K2Node_PlayAnimation",
+        "CreatePlayAnimationTimeRangeProxyObject" => "K2Node_PlayAnimationTimeRange",
+        "NewPlayAnimationProxyObject" => "K2Node_PlayAnimation2",
+        "NewPlayAnimationTimeRangeProxyObject" => "K2Node_PlayAnimationTimeRange2",
+        _ => null,
     };
 
     /// <summary>

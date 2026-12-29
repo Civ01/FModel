@@ -173,6 +173,8 @@ first export that isn't inside another one.
     shape becomes one node. A cast that leads elsewhere when it fails was placed by hand and stays.
   - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
     and lost its Self when copied (about 260 calls in The Isle).
+- **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum. C++ enums are in the mappings; a Blueprint
+  enum is loaded for it and shows the names given in the editor. A number without a name stays one. Until 2026-12-29 nearly all were numbers (1,863 inputs in The Isle, now 46).
 - **Problems** carry details: unconnected `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
   line to the log pane, and the banner's Copy button copies the same report.
@@ -244,16 +246,19 @@ first export that isn't inside another one.
   events, component-bound, key, axis and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Enum to String/Name, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
+  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros. All confirmed with editor samples.
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
 - Events and functions that implement an interface's name the interface as their parent; until 2026-12-29 they were copied as custom events.
+- **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). In a comparison of bytes, which is what
+  Equal (Enum) compiles to, the number is right and stays.
+- Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` and `…TimeRange` (called "(legacy)" since 5.6, confirmed by sample), and `…2` of both since 5.6 (from the engine source).
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
-- Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay. Animation Started/Finished event nodes are skipped too: no editor sample yet.
+- Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
 
 ### 5.8 Results (2026-12-29)
-- Editor samples v13: 419 of 438 nodes match in 4.27, 414 of 431 in 5.6; everything new in v13 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v14: 433 of 452 nodes match in 4.27, 428 of 445 in 5.6; everything new in v13 and v14 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 70,091 nodes and 75,530 links exported. Sandfox: 1,506 graphs, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
@@ -374,7 +379,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 419/438, 5.6 414/431, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 433/452, 5.6 428/445, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -431,7 +436,8 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 ## 8. Backburner
 - **BP graph: call on an array of targets, Add Component by Class** as one node (§5.9).
 - **Go to Definition: RepNotify variables** to their OnRep function, as the editor does.
-- **Copying widget nodes:** Animation Started/Finished event nodes are skipped, Play Animation with Finished event isn't recognised. Not in the v13 samples; wait for an editor sample.
+- **Equal (Enum) and Not Equal (Enum)** are copied as the comparison of bytes they compile to: works, but has no dropdown for the value. **Select over an enum** is copied with "Option 0, 1, …" instead of the enum's entries, so its
+  values are probably lost when pasted. Both need an editor sample.
 - **Plugin that pastes our copied graphs into the editor, compiles them and lists what broke:** only if testing by hand keeps finding problems (2026-12-29; the user pasted several in 4.27 without any).
 - **Ref-graph: "Open Copy From ▸ pakchunk1 / pakchunk2"** in the node menu for assets in several archives (user, 2026-12-29). Open Asset always opens the copy the game reads.
 - **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
@@ -538,8 +544,8 @@ Compared by eye with the user's game screenshots. Everything not listed under "W
 
 The Isle's `WBP_Title` came out black (user, 2026-12-26): its `FullscreenFade` is a black image over everything, visible by default, that the script hides and the quit
 animation uses. Led to the curtain rule above; checked by rebuilding the widget from the JSON the user sent.
-Animations (2026-12-29): all 94 in 44 of Sandfox's Blueprints at both ends, no failures; 11 have tracks for widgets that no longer exist, and there was no other kind of track it can't show. The other two games have none, so
-**animations in a UE5 game are untested**; their tracks for double and enum values are from the engine source only. Road Nations (4.26, no jmap of its own): 3 Blueprints with 21 widgets, no failures. Lotto 6/49 (4.26) has no widgets.
+Animations (2026-12-29): all 94 in 44 of Sandfox's Blueprints at both ends, no failures; 11 have tracks for widgets that no longer exist, and there was no other kind of track it can't show. The other two games have none.
+The user's 5.6 sample (v14) fades a button out: first and last frame are right. In UE5 tracks for double and enum values are from the engine source only. Road Nations (4.26, no jmap of its own): 3 Blueprints with 21 widgets, no failures. Lotto 6/49 (4.26) has no widgets.
 Known difference: Sandfox's navigation map is yellow/green instead of its region colors, which a script gives the material.
 Memory: replacing the preview of that map ten times stays level.
 
