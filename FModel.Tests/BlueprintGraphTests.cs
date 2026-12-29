@@ -552,6 +552,53 @@ public class BlueprintClipboardTests
     }
 
     [Fact]
+    public void Numbers_HaveADecimalPoint_WhateverWindowsUses()
+    {
+        var before = Thread.CurrentThread.CurrentCulture;
+        try
+        {
+            Thread.CurrentThread.CurrentCulture = new System.Globalization.CultureInfo("tr-TR");
+            Assert.Equal("0.75", BlueprintDecompiler.Isolated(() => 0.75f.ToString(), TimeSpan.FromSeconds(10), out _, out _));
+        }
+        finally { Thread.CurrentThread.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public void Layout_KeepsWhatNothingLeadsTo()
+    {
+        static K2Node_CallFunction Call(string name) => new(name, "/Script/Game.Player", [], null, false);
+        var (entry, a, b, unread) = (new K2Node_FunctionEntry("Run", [], null), Call("A"), Call("B"), new K2Node_CallFunction("Get", "/Script/Game.Player", [new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, T(PinType.Int))], null, true));
+        var timeline = new K2Node_Timeline("Never Played", [], null);
+        // A loop without a way in used to be impossible: such nodes weren't laid out at all.
+        Utils.Connect(a.ExecOutPin, b.ExecPin);
+        Utils.Connect(b.ExecOutPin, a.ExecPin);
+        var graph = new BPGraph { Nodes = [entry, a, b, unread, timeline] };
+        graph.LayoutNodesMsagl(null);
+
+        Assert.Equivalent(new HashSet<BPNode> { entry, a, b, timeline }, graph.Nodes.ToHashSet());
+        Assert.Equal([unread], graph.Unused);
+        Assert.Equal(4, graph.Nodes.Select(n => (n.X, n.Y)).Distinct().Count());
+    }
+
+    [Fact]
+    public void UnreadNodes_GoWithWhatWasOnlyThereForThem()
+    {
+        static GraphPin Pin(string name, EEdGraphPinDirection direction) => new(name, direction, T(PinType.Int));
+        K2Node_CallFunction Pure(string name, params GraphPin[] pins) => new(name, "/Script/Game.Player", [.. pins, Pin("ReturnValue", EEdGraphPinDirection.EGPD_Output)], null, true);
+        var (shared, single) = (Pure("Shared"), Pure("Single"));
+        var unread = Pure("Unread", Pin("A", EEdGraphPinDirection.EGPD_Input), Pin("B", EEdGraphPinDirection.EGPD_Input));
+        var other = Pure("Other", Pin("A", EEdGraphPinDirection.EGPD_Input));
+        Utils.Connect(shared.Output[0], unread.Input[0]);
+        Utils.Connect(single.Output[0], unread.Input[1]);
+        Utils.Connect(shared.Output[0], other.Input[0]);
+        var graph = new BPGraph { Nodes = [shared, single, unread, other] };
+        graph.RemoveUnread(shared); // read by two
+        Assert.Equal(4, graph.Nodes.Count);
+        graph.RemoveUnread(unread);
+        Assert.Equal([shared, other], graph.Nodes);
+    }
+
+    [Fact]
     public void EnumValues_AreShownAndCopiedByName()
     {
         var mappings = new TypeMappings();
@@ -878,14 +925,16 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         var paks = Environment.GetEnvironmentVariable("BPGRAPH_PAKS");
         var jmapPath = Environment.GetEnvironmentVariable("BPGRAPH_JMAP");
         if (string.IsNullOrEmpty(paks) || string.IsNullOrEmpty(jmapPath))
-            Assert.Skip("Set BPGRAPH_PAKS and BPGRAPH_JMAP to run against a game.");
+            Assert.Skip("Set BPGRAPH_PAKS and BPGRAPH_JMAP (\"none\" for a game that loads without mappings) to run against a game.");
+        CUE4Parse.Globals.FatalObjectSerializationErrors = true; // else a class or function that's only half read is just a line in the log
+        if (jmapPath == "none") jmapPath = null;
 
         var game = Enum.Parse<EGame>(Environment.GetEnvironmentVariable("BPGRAPH_GAME") ?? "GAME_UE5_6");
         var aes = Environment.GetEnvironmentVariable("BPGRAPH_AES");
         var limit = int.TryParse(Environment.GetEnvironmentVariable("BPGRAPH_LIMIT"), out var l) ? l : int.MaxValue;
 
         var provider = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly, new VersionContainer(game));
-        provider.MappingsContainer = BlueprintDecompiler.IsJmapPath(jmapPath) ? new JmapTypeMappingsProvider(jmapPath) : new FileUsmapTypeMappingsProvider(jmapPath);
+        if (jmapPath != null) provider.MappingsContainer = BlueprintDecompiler.IsJmapPath(jmapPath) ? new JmapTypeMappingsProvider(jmapPath) : new FileUsmapTypeMappingsProvider(jmapPath);
         provider.Initialize();
         if (!string.IsNullOrEmpty(aes)) provider.SubmitKey(new FGuid(), new FAesKey(aes));
         provider.Mount();
@@ -901,6 +950,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         int documents = 0, notBlueprint = 0, unopened = 0, unreadable = 0, incomplete = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
         int copiedNodes = 0, copiedLinks = 0;
+        var wrong = new List<string>();
         var skippedTypes = new Dictionary<string, int>();
         var clipboardDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-clipboard");
         Directory.CreateDirectory(clipboardDir);
@@ -961,6 +1011,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             catch (NoBlueprintGraphException)
             {
                 notBlueprint++;
+                foreach (var line in BlueprintGraphChecks.OfPackage(package, null)) Wrong($"{file.Path}: {line}");
                 continue;
             }
             catch (Exception e)
@@ -970,6 +1021,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                 continue;
             }
             documents++;
+            foreach (var line in BlueprintGraphChecks.OfPackage(package, document)) Wrong($"{file.Path}: {line}");
 
             foreach (var page in document.Pages)
             {
@@ -983,6 +1035,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
                     output.WriteLine($"FAILED {file.Path} / {page.Name}: {key}");
                     continue;
                 }
+                foreach (var line in BlueprintGraphChecks.OfPage(document, page, result)) Wrong($"{file.Path} / {page}: {line}");
                 if (result.HasCritical)
                 {
                     incomplete++;
@@ -1065,7 +1118,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             }
         }
 
-        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} without a graph, {unopened} unopened, {unreadable} unreadable; {pages} pages: {clean} clean, {warnings} with warnings, {incomplete} incomplete, {failed} failed; {rendered} rendered");
+        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} without a graph, {unopened} unopened, {unreadable} unreadable; {pages} pages: {clean} clean, {warnings} with warnings, {incomplete} incomplete, {failed} failed, {wrong.Count} wrong; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
         var problemPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-problems.txt");
         File.WriteAllLines(problemPath, problemReport);
@@ -1089,7 +1142,18 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         }
 
         Assert.True(documents > 0);
-        Assert.Equal((0, 0, 0, 0), (unopened, unreadable, failed, incomplete));
+        // A leftover in Sandfox: it binds an event that its class doesn't have.
+        // And only a jmap knows the C++ functions of the parent classes.
+        var hasFunctions = BlueprintDecompiler.IsJmapPath(jmapPath);
+        missingDefinitions.RemoveAll(m => !hasFunctions || m.StartsWith("FinishAttractMode of /Game/Blueprints/Core/GM_MainMenu.", StringComparison.Ordinal));
+        Assert.Equal((0, 0, 0, 0, 0, 0), (unopened, unreadable, failed, incomplete, wrong.Count, missingDefinitions.Count));
+        return;
+
+        void Wrong(string line)
+        {
+            if (wrong.Count < 50) output.WriteLine($"WRONG {line.ReplaceLineEndings(" ")}");
+            wrong.Add(line);
+        }
     }
 }
 

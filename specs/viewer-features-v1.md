@@ -175,9 +175,15 @@ first export that isn't inside another one.
     and lost its Self when copied (about 260 calls in The Isle).
 - **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum. C++ enums are in the mappings; a Blueprint
   enum is loaded for it and shows the names given in the editor. A number without a name stays one. Until 2026-12-29 nearly all were numbers (1,863 inputs in The Isle, now 46).
+- **Ways that join**: when a second path runs into code that already has its node, it's wired to exactly the pin that led there first (`GlobalDecompilerContext.ExecBefore`), after all nodes exist. Until 2026-12-29 it took the nearest
+  node, which lost or misplaced wires in 41 graphs of The Isle and 9 of Sandfox (a Branch leading to itself, for example).
+- **Nothing is dropped silently**: a Timeline that's never played, or nodes behind an output that doesn't exist, are drawn on their own. The layout used to delete them. Only pure nodes that nobody reads are left out.
+- **Make Struct in UE5**: conversions between float and double come between the members' values; the node ended at the first one and lost the rest (106 members in 32 graphs of The Isle, Make LinearColor among them).
+- **Input events**: Debug Key is known since 2026-12-29. A kind of binding we don't know becomes an ordinary event with a warning; before, the whole Blueprint couldn't be opened (`SFPlayerControllerBP`).
+- Numbers are written with a decimal point whatever Windows uses. On a PC set to a decimal comma they had one, in the copied text too.
 - **Problems** carry details: unconnected `Temp_*` variables with their event, what sets them and to what, and what reads them;
   unreached instructions with their type; stack traces. Full text goes to FModel's log file (up to 60 lines per problem), one
-  line to the log pane, and the banner's Copy button copies the same report.
+  line to the log pane, and the banner's Copy button copies the same report. The same goes for Blueprints that can't be opened and graphs that fail, since 2026-12-29; before, those reached only the log file.
 
 ### 5.3 Drawing
 - Colors follow the UE editor: pins from `GraphEditorSettings.cpp`, node titles from each node's `GetNodeTitleColor`. **Pure and
@@ -255,11 +261,12 @@ first export that isn't inside another one.
   Equal (Enum) compiles to, the number is right and stays.
 - Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. All but the first are from the engine source.
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
+- Skipped in Sandfox: 28 of the game's own async montage node, 2 legacy Input Actions, 2 events of a component, 1 Debug Key.
 - Skipped in The Isle: 29 casts whose class isn't loaded, 14 legacy Input Actions, 2 Foreach Enum, 1 Task Wait Delay.
 
 ### 5.8 Results (2026-12-29)
 - Editor samples v14: 433 of 452 nodes match in 4.27, 428 of 445 in 5.6; everything new in v13 and v14 matches, except ability tasks in 4.27, whose jmap doesn't have them. 5.8 (groups 01-17): 263 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 70,091 nodes and 75,530 links exported. Sandfox: 1,506 graphs, all clean.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,886 nodes and 75,392 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
   - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).
@@ -379,7 +386,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
-- BP graph: samples don't score lower (4.27 433/452, 5.6 428/445, 5.8 263/276); the Isle run has 0 failed and 0 incomplete graphs and no fewer clean ones; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 433/452, 5.6 428/445, 5.8 263/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
@@ -418,6 +425,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
   fades something in has nothing to see in its first.
 - 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
 - 2026-12-29: Go to Definition for interfaces: straight to the only Blueprint, a list if there are several (user).
+- 2026-12-29: The decompiler's tests fail on lost content, not only on exceptions, and run on all five games (user, after `SFPlayerControllerBP`). A list of simple rules (`BlueprintGraphChecks`), no stored graphs to compare with.
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).

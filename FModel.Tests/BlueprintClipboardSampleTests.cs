@@ -159,6 +159,15 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
     private static readonly HashSet<string> IgnoredNodeProps = ["NodePosX", "NodePosY", "NodeGuid", "ExportPath", "bCommentBubblePinned", "NodeComment", "bCommentBubbleVisible"];
     private static readonly HashSet<string> IgnoredPinFields = ["PinId", "LinkedTo", "PersistentGuid"];
 
+    /// <summary>
+    /// For the samples v14. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
+    /// get worse; when one gets better, put the new number here.
+    /// </summary>
+    private static readonly Dictionary<string, (int Matched, int Differences, int MissingLinks)> Expected = new()
+    {
+        ["4.27"] = (433, 2943, 63), ["5.6"] = (428, 2481, 53), ["5.8"] = (263, 1423, 47),
+    };
+
     [Fact]
     public void ExportMatchesEditorSamples()
     {
@@ -186,11 +195,13 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         var outDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-samples", version);
         Directory.CreateDirectory(outDir);
         var ours = new List<ClipNode>();
+        var wrong = new List<string>();
         foreach (var (asset, document) in documents)
         foreach (var page in document.Pages)
         {
             var graph = asset == "Actor" ? page.Name : $"{asset}.{page.Name}";
             var result = BlueprintDecompiler.Decompile(document, page, jmap);
+            wrong.AddRange(BlueprintGraphChecks.OfPage(document, page, result).Select(line => $"{graph}: {line}"));
             if (result.Error != null) { report.AppendLine($"page {graph}: ERROR {result.Error}"); continue; }
             var clip = BlueprintClipboardExporter.Export(result.Graph.Nodes, document.ClipboardContext(page, new BlueprintClipboardFormat(game), jmap));
             File.WriteAllText(Path.Combine(outDir, $"ours.{graph}.txt"), clip.Text);
@@ -278,7 +289,12 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
             report.AppendLine($"{n,5}  {k}\n      e.g. {examples[k]}");
         var reportPath = Path.Combine(outDir, "report.txt");
         File.WriteAllText(reportPath, report.ToString());
-        output.WriteLine($"{matched}/{sampleNodes} matched; report: {reportPath}");
+        var score = (Matched: matched, Differences: totals.Values.Sum(), MissingLinks: totals.GetValueOrDefault("link missing"));
+        output.WriteLine($"{matched}/{sampleNodes} matched, {score.Differences} differences, {score.MissingLinks} missing links; report: {reportPath}");
+        foreach (var line in wrong) output.WriteLine($"WRONG {line.ReplaceLineEndings(" ")}");
+        Assert.Empty(wrong);
+        if (Expected.TryGetValue(version, out var expected))
+            Assert.True(score.Matched >= expected.Matched && score.Differences <= expected.Differences && score.MissingLinks <= expected.MissingLinks, $"worse than before: {score}, was {expected}");
         return;
 
         void Count(string k, string example)
