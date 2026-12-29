@@ -130,7 +130,10 @@ public sealed class BlueprintPageResult
 }
 
 /// <summary>Thrown by <see cref="BlueprintDecompiler"/> for expected, user-facing failures (not a bug).</summary>
-public sealed class BlueprintGraphException(string message, Exception inner = null) : Exception(message, inner);
+public class BlueprintGraphException(string message, Exception inner = null) : Exception(message, inner);
+
+/// <summary>There's nothing to decompile: not a Blueprint, or one without a graph. Everything else is a failure.</summary>
+public sealed class NoBlueprintGraphException(string message) : BlueprintGraphException(message);
 
 /// <summary>
 /// Runs UEBlueprintGraphViewer's decompiler for FModel. Every call is isolated so a bad Blueprint can't take FModel
@@ -277,9 +280,9 @@ public static class BlueprintDecompiler
         if (exception != null || error != null)
             throw new BlueprintGraphException($"Couldn't read the Blueprint ({error})", exception);
         if (document == null)
-            throw new BlueprintGraphException("This package has no Blueprint class (BlueprintGeneratedClass) to decompile.");
+            throw new NoBlueprintGraphException("This package has no Blueprint class (BlueprintGeneratedClass) to decompile.");
         if (document.Pages.Count == 0)
-            throw new BlueprintGraphException("This Blueprint has no event graph or functions with bytecode.");
+            throw new NoBlueprintGraphException("This Blueprint has no event graph or functions with bytecode.");
         return document;
     }
 

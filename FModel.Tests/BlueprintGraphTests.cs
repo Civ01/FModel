@@ -899,7 +899,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             .Where(f => f.Extension is "uasset" or "umap") // a Blueprint can have any name: GA_, AC_, none at all
             .OrderBy(f => f.Path).Take(limit).ToList();
 
-        int documents = 0, notBlueprint = 0, unreadable = 0, incomplete = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
+        int documents = 0, notBlueprint = 0, unopened = 0, unreadable = 0, incomplete = 0, pages = 0, clean = 0, warnings = 0, failed = 0, rendered = 0;
         int copiedNodes = 0, copiedLinks = 0;
         var skippedTypes = new Dictionary<string, int>();
         var clipboardDir = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-clipboard");
@@ -948,19 +948,25 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
 
         foreach (var file in candidates)
         {
-            BlueprintDocument document;
-            try
+            CUE4Parse.UE4.Assets.IPackage package;
+            try { package = provider.LoadPackage(file); }
+            catch (Exception e)
             {
-                document = BlueprintDecompiler.Open(provider.LoadPackage(file), file.NameWithoutExtension);
+                unreadable++; // the package itself, before the decompiler sees it
+                output.WriteLine($"UNREADABLE {file.Path}: {e.Message}");
+                continue;
             }
-            catch (BlueprintGraphException)
+            BlueprintDocument document;
+            try { document = BlueprintDecompiler.Open(package, file.NameWithoutExtension); }
+            catch (NoBlueprintGraphException)
             {
                 notBlueprint++;
                 continue;
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                unreadable++; // the package itself, before the decompiler sees it
+                unopened++;
+                output.WriteLine($"UNOPENED {file.Path}: {e.Message}");
                 continue;
             }
             documents++;
@@ -1059,7 +1065,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
             }
         }
 
-        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} not BP, {unreadable} unreadable; {pages} pages: {clean} clean, {warnings} with warnings, {incomplete} incomplete, {failed} failed; {rendered} rendered");
+        output.WriteLine($"{candidates.Count} candidates, {documents} Blueprints, {notBlueprint} without a graph, {unopened} unopened, {unreadable} unreadable; {pages} pages: {clean} clean, {warnings} with warnings, {incomplete} incomplete, {failed} failed; {rendered} rendered");
         foreach (var (error, count) in errors.OrderByDescending(e => e.Value)) output.WriteLine($"  {count}× {error}");
         var problemPath = Path.Combine(AppContext.BaseDirectory, "TestResults", "bp-problems.txt");
         File.WriteAllLines(problemPath, problemReport);
@@ -1083,8 +1089,7 @@ public class BlueprintGraphGameTests(ITestOutputHelper output)
         }
 
         Assert.True(documents > 0);
-        Assert.True(clean > failed, "most pages should decompile");
-        Assert.Equal(0, incomplete);
+        Assert.Equal((0, 0, 0, 0), (unopened, unreadable, failed, incomplete));
     }
 }
 

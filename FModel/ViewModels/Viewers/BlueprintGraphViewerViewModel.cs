@@ -634,11 +634,11 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             {
                 var error = task.Exception?.GetBaseException();
                 CanEnableScriptData = error is ScriptDataDisabledException;
-                if (error is BlueprintGraphException or ScriptDataDisabledException)
-                    Log.Warning("Blueprint graph: {Package}: {Message}", entry.Path, error.Message);
-                else
-                    Log.Error(error, "Blueprint graph failed for {Package}", entry.Path);
+                var isExpected = error is NoBlueprintGraphException or ScriptDataDisabledException;
+                if (isExpected) Log.Warning("Blueprint graph: {Package}: {Message}", entry.Path, error.Message);
+                else Log.Error(error, "Blueprint graph failed for {Package}", entry.Path);
                 ErrorMessage = error?.Message ?? "Couldn't open the Blueprint.";
+                LogLine(isExpected ? ELog.Warning : ELog.Error, $"Blueprint graph {entry.NameWithoutExtension}: {ErrorMessage}{(isExpected ? "" : "; details in the log file")}");
                 Status = null;
                 return;
             }
@@ -698,20 +698,27 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
     /// <summary>Once per decompile (not when a cached graph is shown again): full detail to the log file, one line to FModel's log pane.</summary>
     private void LogProblems(BlueprintPage page, BlueprintPageResult result)
     {
-        if (result.Error != null || result.Problems.Count == 0) return; // Apply logs errors
+        var name = $"Blueprint graph {_entry.NameWithoutExtension} / {page}";
+        if (result.Error != null)
+        {
+            Log.Error(result.Exception, "Blueprint graph: decompiling {Package}.{Page} failed: {Error}", _entry.Path, page.Name, result.Error);
+            LogLine(ELog.Error, $"{name} couldn't be decompiled: {result.Error}; details in the log file");
+            return;
+        }
+        if (result.Problems.Count == 0) return;
         var count = result.Problems.Count;
         Log.Warning("Blueprint graph: {Count} problem(s) in {Report:l}", count, Report(page, result));
-        FLogger.Append(ELog.Warning, () => FLogger.Text(
-            $"Blueprint graph {_entry.NameWithoutExtension} / {page}: {count} problem{(count == 1 ? "" : "s")} while decompiling, details in the log file", Constants.WHITE, true));
+        LogLine(result.HasCritical ? ELog.Error : ELog.Warning, 
+            $"{name}: {(result.Problems.FirstOrDefault(p => p.IsCritical) ?? result.Problems[0]).Message}{(count == 1 ? "" : $" (+{count - 1} more)")}; details in the log file");
     }
+
+    private static void LogLine(ELog type, string text) => FLogger.Append(type, () => FLogger.Text(text, Constants.WHITE, true));
 
     private void Apply(BlueprintPage page, BlueprintPageResult result, bool fit)
     {
         IsBusy = false;
         if (result.Error != null)
         {
-            if (result.Exception != null) Log.Error(result.Exception, "Blueprint graph: decompiling {Package}.{Page} failed", _entry.Path, page.Name);
-            else Log.Warning("Blueprint graph: decompiling {Package}.{Page} failed: {Error}", _entry.Path, page.Name, result.Error);
             SetGraph(null);
             ErrorMessage = $"Couldn't decompile {page}: {result.Error}";
             ProblemsMessage = null;
