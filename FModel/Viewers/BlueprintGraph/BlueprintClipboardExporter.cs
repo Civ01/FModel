@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse.UE4.Versions;
 using UEBlueprintGraphViewer.Nodes;
 using UEBlueprintGraphViewer.Engine;
@@ -51,6 +52,21 @@ public sealed record BlueprintClipboardFormat(EGame Game)
 
     /// <summary>Pure calls are flagged <c>bDefaultsToPureFunc</c> from 5.5; <c>bIsPureFunc</c> before.</summary>
     public string PureFuncFlag => Game >= EGame.GAME_UE5_5 ? "bDefaultsToPureFunc" : "bIsPureFunc";
+
+    /// <summary>
+    /// What a custom event's node keeps of its function's flags: replication ("Run on Server", "Reliable") and access. Null if there's nothing to say.
+    /// Since 5.3 a new node starts out as public and callable, which is part of the number then.
+    /// </summary>
+    public uint? EventFlags(EFunctionFlags? function)
+    {
+        const EFunctionFlags net = EFunctionFlags.FUNC_Net | EFunctionFlags.FUNC_NetReliable | EFunctionFlags.FUNC_NetServer | EFunctionFlags.FUNC_NetClient | EFunctionFlags.FUNC_NetMulticast;
+        if (function is not { } flags) return null;
+        var kept = flags & (net | EFunctionFlags.FUNC_Private | EFunctionFlags.FUNC_Protected);
+        if (kept == 0) return null;
+        if (Game >= EGame.GAME_UE5_3)
+            kept |= EFunctionFlags.FUNC_BlueprintCallable | EFunctionFlags.FUNC_BlueprintEvent | (kept & (EFunctionFlags.FUNC_Private | EFunctionFlags.FUNC_Protected)) switch { 0 => EFunctionFlags.FUNC_Public, _ => 0 };
+        return (uint) kept;
+    }
 
     /// <summary>
     /// Casts carry <c>PureState</c> (5.8+). Before that only <c>bIsPureCast</c> exists, and 5.6/5.7 editors leave out both,
@@ -660,8 +676,8 @@ public static class BlueprintClipboardExporter
             bool AbilityTask(K2Node_AsyncTask t) => context.IsAbilityTask(t.FactoryClass) || t.FactoryClass.StartsWith("/Script/GameplayAbilities.AbilityTask_", StringComparison.Ordinal);
             switch (node)
             {
-                // "Equal (Enum)": takes the entry's name, where the comparison of bytes it compiles to takes a number.
-                case K2Node_PromotableOperator { FunctionName: "EqualEqual_ByteByte" or "NotEqual_ByteByte" } compare when compare.Input.All(p => p.PinType.PinSubCategoryObject is { Length: > 0 } o && o != None):
+                // "Equal (Enum)": takes the entry's name, where the comparison of bytes it compiles to takes a number. It can't compare two different enums; that was made with the one for bytes.
+                case K2Node_PromotableOperator { FunctionName: "EqualEqual_ByteByte" or "NotEqual_ByteByte" } compare when compare.Input.Select(p => p.PinType.PinSubCategoryObject).Distinct().ToList() is [{ Length: > 0 } o] && o != None:
                     return new NodeWriter { ClassName = compare.FunctionName == "EqualEqual_ByteByte" ? "K2Node_EnumEquality" : "K2Node_EnumInequality" };
 
                 case K2Node_PromotableOperator op:
@@ -1024,7 +1040,7 @@ public static class BlueprintClipboardExporter
                         return new NodeWriter
                         {
                             ClassName = "K2Node_CustomEvent",
-                            Properties = () => [$"CustomFunctionName={Quote(evt.FunctionName)}"],
+                            Properties = () => new[] { $"CustomFunctionName={Quote(evt.FunctionName)}", format.EventFlags(evt.FunctionFlags) is { } flags ? $"FunctionFlags={flags}" : null }.Where(p => p != null).ToList(),
                             PinName = EventPinName,
                         };
                     }

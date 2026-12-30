@@ -165,12 +165,12 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
     private static readonly HashSet<string> IgnoredPinFields = ["PinId", "LinkedTo", "PersistentGuid"];
 
     /// <summary>
-    /// For the samples v17. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
+    /// For the samples v18. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
     /// get worse; when one gets better, put the new number here.
     /// </summary>
     private static readonly Dictionary<string, (int Matched, int Differences, int MissingLinks)> Expected = new()
     {
-        ["4.27"] = (560, 3666, 87), ["5.6"] = (556, 3093, 83), ["5.8"] = (264, 1437, 49),
+        ["4.27"] = (589, 3759, 87), ["5.6"] = (605, 3248, 85), ["5.8"] = (264, 1437, 49),
     };
 
     [Fact]
@@ -192,7 +192,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
         provider.ReadScriptData = true;
 
         var jmap = BlueprintDecompiler.GetJmap(jmapPath, out _);
-        var documents = new[] { "Actor", "Widget", "GA_Test" }.Where(name => version != "5.8" || name == "Actor").Select(name => (Name: name, File: provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith($"{folder["/Game".Length..]}/{name}", StringComparison.OrdinalIgnoreCase))))
+        var documents = new[] { "Actor", "Actor2", "Widget", "Widget2", "GA_Test" }.Where(name => version != "5.8" || name == "Actor").Select(name => (Name: name, File: provider.Files.Values.FirstOrDefault(f => f.Extension == "uasset" && ("/" + f.PathWithoutExtension).EndsWith($"{folder["/Game".Length..]}/{name}", StringComparison.OrdinalIgnoreCase))))
             .Where(d => d.File != null).Select(d => (d.Name, Document: BlueprintDecompiler.Open(provider.LoadPackage(d.File), d.Name))).ToList(); // 5.8 only has the first
         Assert.NotEmpty(documents);
 
@@ -233,7 +233,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
             var sample = ClipText.Parse(File.ReadAllText(sampleFile));
             if (sample.Count == 0) continue;
             var number = Path.GetFileName(sampleFile)[..2];
-            var from = number == "14" || sampleFile.EndsWith("24_interface_calls.txt", StringComparison.Ordinal) ? "Widget:" : number == "22" ? "GA_Test:" : "Actor:"; // which Blueprint the graph is of
+            var from = sampleFile.EndsWith("_56.txt", StringComparison.Ordinal) ? "Widget2:" : number == "14" || sampleFile.EndsWith("24_interface_calls.txt", StringComparison.Ordinal) ? "Widget:" : number == "22" ? "GA_Test:" : number is "31" or "32" or "33" ? "Actor2:" : "Actor:"; // which Blueprint the graph is of
             var pairs = Pair(sample, ours.Where(n => n.Name.StartsWith(from, StringComparison.Ordinal)).ToList());
             sampleNodes += sample.Count;
             matched += pairs.Count;

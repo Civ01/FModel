@@ -598,6 +598,21 @@ public class BlueprintClipboardTests
         Assert.Equal([shared, other], graph.Nodes);
     }
 
+    /// <summary>Numbers from sample 33: "Run on Server" with Reliable, and "Multicast".</summary>
+    [Theory]
+    [InlineData(EGame.GAME_UE4_27, 0x0C2200C0u, "FunctionFlags=2097344")]
+    [InlineData(EGame.GAME_UE4_27, 0x0C024040u, "FunctionFlags=16448")]
+    [InlineData(EGame.GAME_UE5_6, 0x0C2200C0u, "FunctionFlags=203555008")]
+    [InlineData(EGame.GAME_UE5_6, 0x0C024040u, "FunctionFlags=201474112")]
+    [InlineData(EGame.GAME_UE4_27, 0x0C020000u, null)]
+    [InlineData(EGame.GAME_UE5_6, 0x0C020000u, null)]
+    public void CustomEvents_KeepTheirReplication(EGame game, uint flags, string expected)
+    {
+        var copied = BlueprintClipboardExporter.Export([new K2Node_Event("Fire", [], null) { FunctionFlags = (CUE4Parse.UE4.Objects.UObject.EFunctionFlags) flags }], Context(game)).Text;
+        if (expected == null) Assert.DoesNotContain("FunctionFlags", copied);
+        else Assert.Contains($"   {expected}\r\n", copied);
+    }
+
     [Fact]
     public void EnumValues_AreShownAndCopiedByName()
     {
@@ -621,6 +636,11 @@ public class BlueprintClipboardTests
         var copied = BlueprintClipboardExporter.Export([equal], Context(EGame.GAME_UE4_27)).Text;
         Assert.Contains("Class=/Script/BlueprintGraph.K2Node_EnumEquality ", copied);
         Assert.Contains("DefaultValue=\"Reverse\"", copied);
+
+        // Two different enums can only have been compared as bytes (sample 31).
+        var (one, other) = (Pin("A", "", path), Pin("B", "", "/Script/Game.EOther"));
+        var unequal = new K2Node_PromotableOperator("NotEqual_ByteByte", [one, other, new GraphPin("ReturnValue", EEdGraphPinDirection.EGPD_Output, T(PinType.Bool))], null);
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_CallFunction ", BlueprintClipboardExporter.Export([unequal], Context(EGame.GAME_UE4_27)).Text);
 
         // A Select over an enum has a pin per entry.
         var index = Pin("Index", "");
@@ -1267,4 +1287,3 @@ internal static class BlueprintClipboardCheck
         return nodes;
     }
 }
-

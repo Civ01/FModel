@@ -4,11 +4,9 @@ Everything that's open, in one place; replaces the old Backburner list in `viewe
 update the copy. Finished items are removed here and described in the spec.
 
 ## Waiting for samples from the editor
-Written from the engine source, not confirmed yet. Needed: the copied text and freshly cooked paks, 5.6 unless noted. The user is preparing the first four (2026-12-30).
-- [ ] **Not Equal (Enum).**
-- [ ] **Play Animation nodes** (the ones with a *Finished* pin), in the widget Blueprint: "Play Animation with Finished event" and "Play Animation Time Range with Finished event", both without "(legacy)", and the Time Range one with "(legacy)". In 4.27 the Time Range one.
-- [ ] **Key event with modifiers**, such as Ctrl F, if possible also one with Consume Input off and Execute when Paused on.
-- [ ] **Get Input Axis Value**: the green getter of an axis from the project settings.
+Written from the engine source, not confirmed yet. Needed: the copied text and freshly cooked paks, 5.6 unless noted. v18 (2026-12-30) confirmed the rest. The first two differ from a confirmed node only in their class name, so there's no hurry.
+- [ ] **Not Equal (Enum).** v18 has Equal (Enum) in 5.6 and Not Equal of bytes in 4.27.
+- [ ] **Play Animation with Finished event** in a 5.6 widget, the one without "(legacy)" and without Time Range.
 - [ ] **Add Component by Class** as one node. Shown as the compiler's Add Component plus Finish Add Component until then.
 
 ## Waiting for something else
@@ -44,8 +42,10 @@ To come back to, not scheduled.
 - [ ] **Curves of a Blueprint's timelines** without turning "Preview Worlds" off: FModel's 3D view of the Blueprint comes first and the curves don't show then. For example opened from the Timeline node in the Blueprint graph.
 
 **Tables and member list**
-- [ ] **Maps with structs as values in UE4 Blueprints** can't be read by CUE4Parse (4 in Sandfox, e.g. `TimeOfDayColorOld`); the cell says so. The asset doesn't say which struct it is, but the Blueprint's own class does, so it could be looked up there.
-- [ ] **Changed component values** show what the class stores, also inside structs, sets and maps, so only the difference. Changed Inherited shows whole values since 2026-12-30.
+- [ ] **Maps with structs as values in UE4 Blueprints** can't be read by CUE4Parse (Sandfox: `TimeOfDayColor` and two like it, 4 Blueprints and 3 lights placed in levels); the cell says so. Before 5.4 the asset only says "a struct", and CUE4Parse has to know which
+  for those stored as plain bytes, such as colors. The Blueprint's own class says which. Tried on 2026-12-30: with 48 lines in CUE4Parse that read such a map again with that type, all 10 come out, and nothing else changes. Waiting for the user's OK.
+- [ ] **Changed component values** show only what differs inside a struct, such as `LightingChannels (bChannel0=False)` without the other two channels. A set or map with entries removed would look too short, but no component in our games has one
+  (27,970 looked at). Whole structs would be longer and hide what was changed, so probably best as it is.
 
 **Widget preview**
 - [ ] **Materials** beyond their main texture and color.
