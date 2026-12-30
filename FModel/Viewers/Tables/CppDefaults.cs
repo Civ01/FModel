@@ -12,10 +12,10 @@ using CUE4Parse.UE4.Objects.UObject;
 
 namespace FModel.Viewers.Tables;
 
-/// <summary>A C++ struct from a .jmap: its members in order.</summary>
+/// <summary>A C++ struct from a .jmap, or one put together from what several classes store: its members in order.</summary>
 public sealed record JmapStruct((string Name, object Value)[] Members) : IUStruct;
 
-/// <summary>A C++ map from a .jmap.</summary>
+/// <summary>A C++ map from a .jmap, or one put together from what several classes store.</summary>
 public sealed record JmapMap((object Key, object Value)[] Pairs);
 
 /// <summary>

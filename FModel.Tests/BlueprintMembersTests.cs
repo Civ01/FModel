@@ -206,11 +206,12 @@ public class BlueprintMembersGameTests(ITestOutputHelper output)
             // Every actor has exactly one root, in one of the lists of components.
             if (all[1].Table.Rows.Count(r => r.IsRoot) is var roots && roots != (all[0].Table.Rows.Any(r => r.Name == "RootComponent") && all[1].Table.Rows.Count > 0 ? 1 : 0)) wrongRoots.Add($"{file.Name} ({roots})");
             inherited = (inherited.Properties + all[0].Table.Rows.Count(r => r.IsFaint), inherited.Components + all[1].Table.Rows.Count(r => r.IsFaint));
-            problems.AddRange(members.Problems.Concat(inheritedProblems).Select(p => $"{file.Name}: {p}"));
+            // What CUE4Parse can't read is reported, and the cell says so: TableGameTests counts it.
+            problems.AddRange(members.Problems.Concat(inheritedProblems).Where(p => !p.Contains("Property) in")).Select(p => $"{file.Name}: {p}"));
             foreach (var list in members.Lists.Concat(all.Take(2)))
             {
                 if (!list.IsAll) counts[list.Kind] = counts.GetValueOrDefault(list.Kind) + list.Table.Rows.Count;
-                unreadable += list.Table.Rows.Sum(r => Enumerable.Range(0, list.Table.Columns.Count).Count(i => r[i].Text.Contains("can't be read")));
+                unreadable += list.Table.Rows.Sum(r => Enumerable.Range(0, list.Table.Columns.Count).Count(i => r[i].Text.Contains("can't be read") && !r[i].Text.EndsWith("Property)")));
             }
             // What the split and the zero defaults rely on.
             var own = type.ChildProperties.OfType<FProperty>().ToDictionary(p => p.Name.Text, StringComparer.OrdinalIgnoreCase);

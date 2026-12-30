@@ -29,15 +29,33 @@ public enum TableValueKind
 /// <summary>One value of a table. Made on demand and not kept: it only points at the parsed property.</summary>
 public readonly struct TableValue(object raw, TableFormat format)
 {
-    private readonly object _value = TableFormat.Unwrap(raw);
+    private readonly object _value = Read(raw);
 
-    public TableValueKind Kind => _value switch
+    // Looking up what a reference points at can fail.
+    private static object Read(object raw)
+    {
+        try
+        {
+            return TableFormat.Unwrap(raw);
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Warning(e, "Table: a value can't be read");
+            return new UnreadValue(e.Message);
+        }
+    }
+
+    // What a partial value has can be looked into like a whole one.
+    private object Inner => _value is PartialValue part ? TableFormat.Unwrap(part.Stored) : _value;
+
+    public TableValueKind Kind => Inner switch
     {
         TableLink link => link.Load != null ? TableValueKind.Details : CanOpen ? TableValueKind.Reference : TableValueKind.Text,
         TableReference reference => reference.IsNone ? TableValueKind.Text : TableValueKind.Reference,
         StaticArray => TableValueKind.Details,
         UScriptArray array => DetailsIf(array.Properties.Count > 0),
         UScriptSet set => DetailsIf(set.Properties.Count > 0),
+        ValueSet set => DetailsIf(set.Items.Length > 0),
         UScriptMap map => DetailsIf(map.Properties.Count > 0),
         Array array => DetailsIf(array.Length > 0),
         FStructFallback fallback => DetailsIf(fallback.Properties.Count > 0),
@@ -45,7 +63,7 @@ public readonly struct TableValue(object raw, TableFormat format)
         JmapStruct { Members.Length: > 4 } => TableValueKind.Details,
         FText or FGuid or FDateTime => TableValueKind.Text,
         // Vectors, colors, … are short enough to read as text.
-        IUStruct => DetailsIf(TableFormat.Members(_value).Any(m => TableFormat.Unwrap(m.Value) is TableReference { IsNone: false } or IUStruct and not FText or Array { Length: > 0 })),
+        IUStruct => DetailsIf(TableFormat.Members(Inner).Any(m => TableFormat.Unwrap(m.Value) is TableReference { IsNone: false } or IUStruct and not FText or Array { Length: > 0 })),
         _ => TableValueKind.Text,
     };
 
@@ -68,9 +86,9 @@ public readonly struct TableValue(object raw, TableFormat format)
     {
         get
         {
-            if (_value is not FStructFallback { Properties.Count: 2 } handle) return null;
-            var members = TableFormat.Members(handle).ToDictionary(m => m.Name, m => TableFormat.Unwrap(m.Value));
-            return members.GetValueOrDefault("DataTable") is TableReference { IsNone: false } table && members.GetValueOrDefault("RowName") is FName { IsNone: false } row
+            if (Inner is not (FStructFallback { Properties.Count: 2 } or JmapStruct { Members.Length: 2 })) return null;
+            var members = TableFormat.Members(Inner).ToLookup(m => m.Name, m => new TableValue(m.Value, null)._value);
+            return members["DataTable"].FirstOrDefault() is TableReference { IsNone: false } table && members["RowName"].FirstOrDefault() is FName { IsNone: false } row
                 ? (table, row.Text) : null;
         }
     }
@@ -82,14 +100,15 @@ public readonly struct TableValue(object raw, TableFormat format)
     public TableModel Details(string name)
     {
         if (_value is TableLink { Load: { } load }) return load();
-        var value = _value;
+        var value = Inner;
         var f = format;
         TableRow Row(string key, object item) => new(key, [new TableValue(item, f)]);
         var (header, rows) = value switch
         {
-            StaticArray array => ("Index", List(array.Values)),
+            StaticArray array => ("Index", array.Values.Select((item, i) => Row($"[{array.Indices[i]}]", item)).ToList()),
             UScriptArray array => ("Index", List(array.Properties)),
             UScriptSet set => ("Index", List(set.Properties)),
+            ValueSet set => ("Index", List(set.Items)),
             Array array => ("Index", List(array.Cast<object>())),
             UScriptMap map => ("Key", map.Properties.Select(p => Row(f.Display(p.Key), p.Value)).ToList()),
             JmapMap map => ("Key", map.Pairs.Select(p => Row(f.Display(p.Key), p.Value)).ToList()),
@@ -102,11 +121,13 @@ public readonly struct TableValue(object raw, TableFormat format)
     }
 
     /// <summary>Numbers sort as numbers, everything else as shown.</summary>
-    internal (double? Number, string Text) SortKey => _value switch
+    internal (double? Number, decimal Whole, string Text) SortKey => _value switch
     {
-        bool b => (null, b ? "True" : "False"),
-        IConvertible number and not (string or char) => (number.ToDouble(CultureInfo.InvariantCulture), null),
-        _ => (null, Text),
+        bool b => (null, 0, b ? "True" : "False"),
+        // Those of 64 bits don't fit into a double.
+        long or ulong => (((IConvertible) _value).ToDouble(CultureInfo.InvariantCulture), ((IConvertible) _value).ToDecimal(CultureInfo.InvariantCulture), null),
+        IConvertible number and not (string or char) => (number.ToDouble(CultureInfo.InvariantCulture), 0, null),
+        _ => (null, 0, Text),
     };
 }
 
@@ -164,6 +185,8 @@ public sealed class TableModel
     /// <summary>Rows have an editor CSV form (not the inside of a struct).</summary>
     public bool HasCsv { get; private init; }
     private bool IsStringTable { get; init; }
+    /// <summary>What couldn't be read, or null: the table shows the rest.</summary>
+    public string Problem { get; internal init; }
 
     internal TableModel(string name, string description, string nameHeader, IReadOnlyList<string> columns, IReadOnlyList<TableRow> rows, TableFormat format, string[] properties = null)
     {
@@ -175,8 +198,12 @@ public sealed class TableModel
     {
         UStringTable { StringTable.KeysToEntries: not null } table => FromStringTable(table, new TableFormat(game)),
         UDataTable { RowMap: not null } table => FromDataTable(table, new TableFormat(game) { PackageExists = packageExists }),
+        UStringTable or UDataTable => throw new InvalidOperationException(export.ReadError?.GetBaseException().Message.Split('\n')[0].Trim() ?? "the type of its rows is unknown"),
         _ => null,
     };
+
+    private static string ReadProblem(UObject table, int rows) => table.ReadError is { } error
+        ? $"only {rows} {(rows == 1 ? "row" : "rows")} could be read, then: {error.GetBaseException().Message.Split('\n')[0].Trim()}" : null;
 
     private static TableModel FromStringTable(UStringTable table, TableFormat format)
     {
@@ -192,7 +219,8 @@ public sealed class TableModel
                 values[i + 1] = new TableValue(notes?.FirstOrDefault(n => n.Key.Text == extra[i]).Value ?? "", format);
             return new TableRow(entry.Key, values);
         }).ToList();
-        return new TableModel(table.Name, $"String table · {strings.TableNamespace}", "Key", ["Source String", ..extra], rows, format) { HasCsv = true, IsStringTable = true };
+        return new TableModel(table.Name, $"String table · {strings.TableNamespace}", "Key", ["Source String", ..extra], rows, format)
+            { HasCsv = true, IsStringTable = true, Problem = ReadProblem(table, rows.Count) };
     }
 
     private static TableModel FromDataTable(UDataTable table, TableFormat format)
@@ -213,7 +241,12 @@ public sealed class TableModel
         }
         var columns = properties.Select(TableFormat.MemberName).ToArray();
         var kind = table is UCompositeDataTable ? "Composite data table" : "Data table";
-        var model = new TableModel(table.Name, $"{kind} · {table.RowStructName}", "Row Name", columns, null, format, properties.ToArray()) { HasCsv = true };
+        var model = new TableModel(table.Name, $"{kind} · {table.RowStructName}", "Row Name", columns, null, format, properties.ToArray())
+        {
+            HasCsv = true,
+            Problem = ReadProblem(table, table.RowMap.Count) ?? (table.RowMap.Values.SelectMany(r => r.Properties).Where(p => p.Tag == null).ToList() is { Count: > 0 } unread
+                ? $"{unread.Count} {(unread.Count == 1 ? "value" : "values")} can't be read ({string.Join(", ", unread.Select(p => p.Name.Text).Distinct().Take(5))})" : null),
+        };
         model.Rows = table.RowMap.Select(r => new TableRow(r.Key.Text, r.Value, model)).ToList();
         try
         {
@@ -290,10 +323,7 @@ public sealed class TableModel
         var properties = row.Properties;
         // Usually at the column's own position.
         var at = column < properties.Count && properties[column].Name.Text == name ? column : properties.FindIndex(p => p.Name.Text == name);
-        if (at < 0) return default;
-        var end = at + 1;
-        while (end < properties.Count && properties[end].ArrayIndex > 0 && properties[end].Name.Text == name) end++;
-        return new TableValue(end == at + 1 ? properties[at].Tag : new StaticArray(properties.GetRange(at, end - at).Select(p => (object) p.Tag).ToArray()), _format);
+        return at < 0 ? default : new TableValue(TableFormat.ValueAt(properties, ref at), _format);
     }
 
     // ---- CSV ----
@@ -343,20 +373,20 @@ public sealed class TableModel
         var keyed = rows.Select(row =>
         {
             token.ThrowIfCancellationRequested();
-            return (Row: row, Key: column < 0 ? (null, row.Name) : row[column].SortKey);
+            return (Row: row, Key: column < 0 ? (null, 0, row.Name) : row[column].SortKey);
         }).ToList();
         var order = descending ? keyed.OrderByDescending(x => x.Key, KeyComparer.Instance) : keyed.OrderBy(x => x.Key, KeyComparer.Instance);
         return order.Select(x => x.Row).ToList(); // both are stable
     }
 
     /// <summary>Numbers first, then text; digits inside text compare as numbers ("Row_2" before "Row_10").</summary>
-    private sealed class KeyComparer : IComparer<(double? Number, string Text)>
+    private sealed class KeyComparer : IComparer<(double? Number, decimal Whole, string Text)>
     {
         public static readonly KeyComparer Instance = new();
 
-        public int Compare((double? Number, string Text) a, (double? Number, string Text) b)
+        public int Compare((double? Number, decimal Whole, string Text) a, (double? Number, decimal Whole, string Text) b)
         {
-            if (a.Number is { } x && b.Number is { } y) return x.CompareTo(y);
+            if (a.Number is { } x && b.Number is { } y) return x != y ? x.CompareTo(y) : a.Whole.CompareTo(b.Whole);
             if (a.Number != null || b.Number != null) return a.Number != null ? -1 : 1;
             return Natural(a.Text ?? "", b.Text ?? "");
         }

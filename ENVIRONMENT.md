@@ -104,18 +104,19 @@ its own new, empty folder.
 
 ### Tests
 
-All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Nine kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
+All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Ten kinds. `bp-tests.sh` ends with "all passed", or with a list of what failed and exit code 1; a test skipped because its data is missing counts as failed.
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 448 passed, 14 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 556/574, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6 |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 476 passed, 14 skipped (the opt-in ones) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 560/581, 5.6 556/574, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6, checked since 2026-12-30 (before, the count was only printed) |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
-| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong**; 154 tables, 0 unreadable cells; 44 struct/enum layouts |
+| **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong** |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations; the test insists on both, and on 25 assets per kind), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 | **References** | `tools/dev-env/bp-tests.sh refs` (~10 s; The Isle runs with `game`, 25 s) | ref-graph data, class reading or CUE4Parse's reader changed, and after an upstream sync | Wild Omission 4,812 packages with 3,240 imports, sample 5.6 18 and 31, 5.8 5 and 5, The Isle 55,435 and 269,664; **0 problems** |
 | **Curves** | `tools/dev-env/bp-tests.sh curves` (~20 s; The Isle runs with `game`, 1 min) | curve viewer changed, and after an upstream sync | curves: Wild Omission 5, Sandfox 35, Road Nations 4, Lotto 4, 4.27 samples 6, The Isle 774; **0 problems** |
+| **Tables** | `tools/dev-env/bp-tests.sh tables` (~30 s; The Isle runs with `game`, 1 min) | table viewer, layouts or member list changed, and after an upstream sync | tables, structs and enums / Blueprints: samples 10 / 6 and 10 / 5, Wild Omission 59 / 296, Sandfox 103 / 536, Road Nations 0 / 22, Lotto 0 / 21, The Isle 305 / 1,303; 4 values in Sandfox that CUE4Parse can't read; **0 problems** |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~1 min; The Isle runs with `game`) | member list changed, and after an upstream sync | 293 (Wild Omission), 485 (Sandfox) and 1,299 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 2,087, 2,342; C++ defaults 17,770, 31,328, 107,506 |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -138,6 +139,7 @@ covered by any of them: check that in FModel itself (§5).
 | `BlueprintGraphSearchTests` | 26 | what a search term finds per filter, whole names in quotes, order of matches, moving the view to a match, outlines |
 | `BlueprintNodeExpansionTests` | 27 | putting back nodes the compiler splits up: shared Select, `++`/`--`, Compare Int, Do Once, Do N, a call on an array of targets, Async Load Asset, Play Montage, Format Text, Get Data Table Row; the compiler's temporaries told from placed Local variables; types for unknown variables; and cases that must be left alone |
 | `BlueprintMembersTests` | 13 | member list: defaults that aren't stored, user variables and the compiler's, "Show all", C++ types, C++ defaults from a jmap (also .gz), unreadable parts |
+| `TableRulesTests` | 28 | rules for any table, on made-up ones: every kind of value reads as in the editor, all columns are there, sorting and filtering any of them, what can't be read says so, what a class stores on top of its parent's value |
 | `TableModelTests` | 20 | table viewer: CSV text per UE version (texts, references, numbers, escaping), cell text, enum names, what has details or can be opened, row handles, sorting, filter |
 | `WidgetTests` | 40 | widget preview: canvas, boxes, grid, scale and size box, hidden widgets, render transform, wrapping, merged defaults, UI scale rule and curve, values of an animation and taking them back, own size or full screen, slot text on hover, brush color and opacity, curtains left out, faint covers and transparent widgets with "Hidden widgets", what the log says about missing images; fitting again after a resize |
 | `TypeLayoutTests` | 5 | layout of Blueprint structs and enums: names, types, defaults, left-out `_MAX`, nested types loaded only when opened |
@@ -228,6 +230,15 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Curves** (`CurveGameTests`, 2026-12-30, after a review as for the ref-graph): every curve asset of a game, also those inside Blueprints: all are offered in the viewer, no channel is missing, the keys are the asset's, and the rules
 of `CurveChecks` hold for each (drawn pixel by pixel at three zooms, hovered key by key).
+
+**Tables** (`TableGameTests`, 2026-12-30, after a review as for the ref-graph; it replaces a test that picked The Isle's tables by their file names and missed 47 of 201): every string and data table, struct, enum and
+Blueprint of a game, found by class, compared with the JSON FModel shows for it.
+- Rows, columns, members, entries and components are exactly the asset's. Everything the JSON says about a value is in its cell and its popup, also for the nearest parent's value.
+- The CSV of a row reads back to its cells, sorting keeps all rows and orders numbers, the filter finds a row by any cell.
+- What a class stores is only the difference to its parent, also inside structs, sets and maps: the parent's part has to be in the cell too. The JSON doesn't show that either.
+- An asset read only in part is a problem. A value CUE4Parse can't read is counted, and its cell has to say so (Sandfox: 4 maps with colors as values; before 5.4 the asset doesn't say what struct is in a map).
+- Checked with 39 deliberate mistakes, one at a time: all are caught, one of them (names of enum entries stored in a byte) only by The Isle. The tests from before caught 5 of 30.
+- Not covered: the views and view models (WPF).
 
 **Finding out why a graph is wrong**
 1. `bp-problems.txt` or `bp-locals.txt` (or FModel's log) gives the event and bytecode offsets (`@123`).

@@ -92,7 +92,7 @@ public sealed class BlueprintMembers
             var components = (Try("the components", () => ReadComponents(type, (_, template) => Values(template()))) ?? []).Select(r => With(r, false, IsRoot(r.Name))).ToList();
             var componentNames = components.Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            var stored = Stored(defaults);
+            var stored = Levels[0];
             var properties = (type.ChildProperties ?? []).OfType<FProperty>().Where(p => !componentNames.Contains(p.Name.Text)).ToList();
             if (type.ChildProperties is not { Length: > 0 } && format.IsBeforeFieldProperties) _problems.Add("variables of games before UE 4.25 can't be listed");
             var own = (type.ChildProperties ?? []).Select(p => p.Name.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -104,7 +104,10 @@ public sealed class BlueprintMembers
                 new(BlueprintMemberKind.Components, new TableModel(type.Name, "Components", "Component", ComponentColumns, components, format)),
                 new(BlueprintMemberKind.Inherited, new TableModel(type.Name, "Changed inherited values", "Name", ["Value", "Parent's Value", "Declared In"], inherited, format)),
             ];
-            if (properties.Exists(p => !IsUserVariable(p))) lists.Add(new BlueprintMemberList(BlueprintMemberKind.Generated, Variables(properties.Where(p => !IsUserVariable(p)))));
+            var generated = Variables(properties.Where(p => !IsUserVariable(p)));
+            if ((Try("the sparse class data", () => SparseData(defaults)) ?? []) is { Count: > 0 } sparse)
+                generated = new TableModel(type.Name, generated.Description, generated.NameHeader, generated.Columns, [..generated.Rows, ..sparse], format);
+            if (generated.Rows.Count > 0) lists.Add(new BlueprintMemberList(BlueprintMemberKind.Generated, generated));
 
             return new BlueprintMembers { Name = WithoutSuffix(type.Name), Parent = WithoutSuffix(type.SuperStruct?.Name ?? "None"), Lists = lists, Problems = _problems.ToList(), _reader = this };
 
@@ -121,7 +124,51 @@ public sealed class BlueprintMembers
             new TableValue(string.Join(" · ", BlueprintGraphFlags.Describe(property.PropertyFlags)), format),
         ];
 
+        /// <summary>Values the class keeps apart from its default object, as all of its objects share them: the nodes' settings of an animation Blueprint.</summary>
+        private List<TableRow> SparseData(UObject defaults)
+        {
+            var types = (defaults?.SerializedSparseClassDataStruct?.ChildProperties ?? []).OfType<FProperty>().ToLookup(p => p.Name.Text);
+            return TableFormat.Group(defaults?.SerializedSparseClassData?.Properties ?? []).Select(p => new TableRow(TableFormat.MemberName(p.Name),
+                [types[p.Name].FirstOrDefault() is { } property ? new TableValue(TypeLayout.Link(property, format), format) : default, new TableValue(p.Value, format), new TableValue("Sparse Class Data", format)])).ToList();
+        }
+
         private UObject Defaults(UClass owner) => Try($"the default values of {owner.Name}", () => owner.ClassDefaultObject?.Load());
+
+        private HashSet<string> _blueprintNames;
+        private List<ILookup<string, object>> _levels;
+        /// <summary>What each class stores itself: this one, then its parents.</summary>
+        private List<ILookup<string, object>> Levels => _levels ??= ParentDefaults.Select(Stored).Prepend(Stored(Defaults(type))).ToList();
+
+        /// <summary>
+        /// A property's value in the class at a level (0 = this one), put together if the classes store only what they changed about it. Null
+        /// if none stores one; a <see cref="PartialValue"/> if the rest is a C++ default.
+        /// </summary>
+        private object ValueAt(string name, int level)
+        {
+            object result = null;
+            var parts = new Stack<object>();
+            for (var i = level; i < Levels.Count; i++)
+            {
+                if (Levels[i][name].FirstOrDefault() is not { } stored) continue;
+                parts.Push(stored);
+                if (!StoredDifference.IsPart(stored)) break;
+            }
+            if (parts.Count == 0) return null;
+            // A Blueprint that declares it starts from nothing, so there the value is whole.
+            _blueprintNames ??= Parents.Blueprints.SelectMany(b => b.ChildProperties ?? []).Select(p => p.Name.Text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var isWhole = !StoredDifference.IsPart(parts.Peek()) || _blueprintNames.Contains(name);
+            while (parts.TryPop(out var part)) result = result == null ? part : StoredDifference.Apply(part, result, format);
+            return isWhole ? result : new PartialValue(result);
+        }
+
+        /// <summary>A cell that has to wait for the C++ default, whole or in part.</summary>
+        private void AwaitCppDefault(PropertyInfo property, TableValue[] cells, int column, object value)
+        {
+            cells[column] = new TableValue(value ?? CppDefault, format);
+            lock (_cppDefaults) _cppDefaults.Add((property.Name, property.MappingType, whole => cells[column] = new TableValue(value is PartialValue part ? StoredDifference.Apply(part.Stored, whole, format) : whole, format)));
+        }
+
+        private PropertyInfo NativeProperty(string name) => Parents.Native.SelectMany(n => n.Properties.Values).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
         private static ILookup<string, object> Stored(UObject defaults) =>
             TableFormat.Group(defaults?.Properties ?? []).ToLookup(p => p.Name, p => p.Value, StringComparer.OrdinalIgnoreCase);
@@ -226,14 +273,15 @@ public sealed class BlueprintMembers
             TableRow WithParentValue(string name, TableValue value)
             {
                 TableValue[] cells = [value, default, declared.GetValueOrDefault(name)];
-                var (blueprints, native) = Parents;
-                if (ParentDefaults.Select(d => Stored(d)[name].FirstOrDefault()).FirstOrDefault(v => v != null) is { } stored) cells[1] = new TableValue(stored, format);
-                else if (blueprints.SelectMany(b => b.ChildProperties ?? []).OfType<FProperty>().FirstOrDefault(p => p.Name.Text.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } property)
-                    cells[1] = new TableValue(ZeroValue(property), format);
-                else if (native.SelectMany(n => n.Properties.Values).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } member)
+                var member = NativeProperty(name);
+                for (var level = 0; level < 2; level++)
                 {
-                    cells[1] = new TableValue(CppDefault, format);
-                    lock (_cppDefaults) _cppDefaults.Add((member.Name, member.MappingType, cells));
+                    var known = ValueAt(name, level);
+                    if (known is not (null or PartialValue)) cells[level] = new TableValue(known, format);
+                    else if (known == null && Parents.Blueprints.SelectMany(b => b.ChildProperties ?? []).OfType<FProperty>().FirstOrDefault(p => p.Name.Text.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } property)
+                        cells[level] = new TableValue(ZeroValue(property), format);
+                    else if (member != null) AwaitCppDefault(member, cells, level, known);
+                    else if (known != null) cells[level] = new TableValue(known, format);
                 }
                 return new TableRow(TableFormat.MemberName(name), cells);
             }
@@ -398,14 +446,14 @@ public sealed class BlueprintMembers
 
         private const string CppDefault = "(C++ default)";
 
-        /// <summary>Cells (always the second) that say so, until <see cref="FillCppDefaults"/>. Locked: "Show all" can come while they're being filled.</summary>
-        private readonly List<(string Name, PropertyType Type, TableValue[] Cells)> _cppDefaults = [];
+        /// <summary>Cells that say so, until <see cref="FillCppDefaults"/>. Locked: "Show all" can come while they're being filled.</summary>
+        private readonly List<(string Name, PropertyType Type, Action<object> Fill)> _cppDefaults = [];
 
         public bool NeedsCppDefaults => _cppDefaults.Count > 0;
 
         public string FillCppDefaults(CppDefaults defaults)
         {
-            List<(string Name, PropertyType Type, TableValue[] Cells)> missing;
+            List<(string Name, PropertyType Type, Action<object> Fill)> missing;
             lock (_cppDefaults)
             {
                 missing = [.._cppDefaults];
@@ -414,8 +462,8 @@ public sealed class BlueprintMembers
             if (missing.Count == 0) return null;
             var values = defaults.Read(_nativeParent, missing.DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(d => d.Name, d => d.Type, StringComparer.OrdinalIgnoreCase), mappings);
             if (values == null) return $"the .jmap has no default values of {_nativeParent}";
-            foreach (var (name, _, cells) in missing)
-                if (values.TryGetValue(name, out var value)) cells[1] = new TableValue(value, format);
+            foreach (var (name, _, fill) in missing)
+                if (values.TryGetValue(name, out var value)) fill(value);
             return null;
         }
 
@@ -438,24 +486,23 @@ public sealed class BlueprintMembers
                     if (componentNames.Add(row.Name)) components.Add(With(row, true, IsRoot(row.Name), Origin(parent)));
             if (Defaults(type) is { } defaults) components.AddRange(Try("the components made by C++", () => NativeComponents(defaults, declared, componentNames)) ?? []);
 
-            var values = ParentDefaults.Select(Stored).Prepend(Stored(Defaults(type))).ToList();
             var properties = new List<TableRow>();
             var seen = new HashSet<string>(ownNames, StringComparer.OrdinalIgnoreCase);
             seen.UnionWith(componentNames);
             foreach (var parent in blueprints)
                 foreach (var property in (parent.ChildProperties ?? []).OfType<FProperty>())
                     if (seen.Add(property.Name.Text) && IsUserVariable(property))
-                        properties.Add(Faint(property.Name.Text, [..Variable(property, StoredValue(property.Name.Text)), Origin(parent)]));
+                        properties.Add(Faint(property.Name.Text, [..Variable(property, ValueAt(property.Name.Text, 0)), Origin(parent)]));
             foreach (var parent in native)
                 foreach (var property in parent.Properties.OrderBy(p => p.Key).Select(p => p.Value))
                 {
                     if (!seen.Add(property.Name)) continue;
                     // Stored as "BP_Hero.Default__BP_Hero_C:CollisionCylinder", or not at all if a Blueprint makes the root.
-                    var value = property.Name == RootProperty && Root.Length > 0 ? Root : StoredValue(property.Name);
+                    var value = property.Name == RootProperty && Root.Length > 0 ? Root : ValueAt(property.Name, 0);
                     var isEvent = property.MappingType?.Type?.EndsWith("DelegateProperty", StringComparison.Ordinal) == true; // empty, as in the own ones
                     TableValue[] cells = [new TableValue(TypeLayout.Describe(property.MappingType) + (property.ArraySize > 1 ? $" [{property.ArraySize}]" : ""), format),
-                        new TableValue(value ?? (isEvent ? null : CppDefault), format), default, declared.GetValueOrDefault(property.Name)];
-                    if (value == null && !isEvent) lock (_cppDefaults) _cppDefaults.Add((property.Name, property.MappingType, cells));
+                        new TableValue(value, format), default, declared.GetValueOrDefault(property.Name)];
+                    if (value is PartialValue || value == null && !isEvent) AwaitCppDefault(property, cells, 1, value);
                     properties.Add(Faint(property.Name, cells));
                 }
 
@@ -466,8 +513,6 @@ public sealed class BlueprintMembers
                 _ => list,
             }).ToList(), _problems.Skip(before).ToList());
 
-            // The nearest class that changed it decides.
-            object StoredValue(string name) => values.Select(v => v[name].FirstOrDefault()).FirstOrDefault(v => v != null);
             TableRow Faint(string name, TableValue[] cells) => new(TableFormat.MemberName(name), cells) { IsFaint = true };
             BlueprintMemberList All(BlueprintMemberList list, string[] columns, List<TableRow> inherited) => new(list.Kind,
                 new TableModel(type.Name, list.Table.Description, list.Table.NameHeader, [..columns, "Declared In"], [..list.Table.Rows.Select(r => With(r, false, r.IsRoot, self)), ..inherited], format)) { IsAll = true };
@@ -518,12 +563,21 @@ public sealed class BlueprintMembers
 
         private static string WithoutSuffix(string name) => name.EndsWith("_C", StringComparison.Ordinal) ? name[..^2] : name;
 
+        private readonly HashSet<UObject> _checked = new(ReferenceEqualityComparer.Instance);
+
         /// <summary>One unreadable object costs only its own row.</summary>
         private T Try<T>(string what, Func<T> read) where T : class
         {
             try
             {
-                return read();
+                var result = read();
+                // CUE4Parse keeps what it got if it can't read on.
+                if (result is UObject half && _checked.Add(half))
+                {
+                    if (half.ReadError is { } error) _problems.Add($"{what} can only be read in part: {error.GetBaseException().Message.Split('\n')[0].Trim()}");
+                    foreach (var unread in half.Properties.Where(p => p.Tag == null)) _problems.Add($"{unread.Name.Text} ({unread.PropertyType.Text}) in {what} can't be read");
+                }
+                return result;
             }
             catch (Exception e)
             {

@@ -195,6 +195,7 @@ public class BlueprintMembersPage(string title, Action<Exception> onError, Actio
         {
             if (value == null || !SetProperty(ref _selected, value)) return;
             (SortColumn, SortDescending) = (null, false); // other columns
+            _update?.Cancel(); // it's about the list shown before
             Rows = value.Table.Rows;
             if (Filter.Length > 0) Update(delay: false);
         }

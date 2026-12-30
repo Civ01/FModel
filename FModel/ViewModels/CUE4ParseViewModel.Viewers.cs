@@ -99,14 +99,15 @@ public partial class CUE4ParseViewModel
         try
         {
             var packagePath = TableReference.Soft(pkg.Name).Path;
-            if (TableModel.TryCreate(table, Provider.Versions.Game, Exists) is { } model)
-                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(model, packagePath)));
-            else if (TypeLayout.TryCreate(table, Provider.Versions.Game, Exists) is { } layout)
-                Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TypeLayoutViewModel(layout, packagePath)));
+            var shown = TableModel.TryCreate(table, Provider.Versions.Game, Exists);
+            if (shown != null) Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TableViewerViewModel(shown, packagePath)));
+            else if ((shown = TypeLayout.TryCreate(table, Provider.Versions.Game, Exists)) != null) Application.Current.Dispatcher.Invoke(() => TabControl.SelectedTab.SetViewer(new TypeLayoutViewModel(shown, packagePath)));
+            if (shown?.Problem != null) FLogger.Append(ELog.Warning, () => FLogger.Text($"{table.Name} is incomplete: {shown.Problem}. Outdated mappings are the usual reason; the log file may say more", Constants.WHITE, true));
         }
         catch (Exception e)
         {
             Log.Error(e, "Table: couldn't show {Table}", table.Name);
+            FLogger.Append(ELog.Error, () => FLogger.Text($"{table.Name} can't be shown as a table: {e.GetBaseException().Message.Split('\n')[0]}", Constants.WHITE, true));
         }
 
         bool Exists(string path) => Provider.TryGetGameFile(path, out _);

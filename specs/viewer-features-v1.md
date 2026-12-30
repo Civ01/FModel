@@ -49,6 +49,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
   `Views/Resources/Viewers.xaml` has our icons and the view of each viewer. Still in upstream's files: the menu items (3 XAML files) with their commands, and a few calls.
 - `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
 - **CUE4Parse:** the curve fixes (§3, already in upstream's `master`), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
+  Since 2026-12-30 also 9 lines that keep what it used to drop: why reading an object stopped (`UObject.ReadError`), and which keys a map or set removes from its parent's.
 
 ## 2. Shared foundation
 
@@ -327,7 +328,10 @@ the graph itself fails (no jmap, bytecode off). **"Show Blueprint Graph" on a Bl
   - **Parent's Value** (user, 2026-12-29): from the nearest parent Blueprint that stores one, else the C++ default (only with a jmap, else "(C++ default)"). For a component: what the parents have for the members changed
     here; those only C++ sets aren't listed.
   - Known for 21,689 of 23,033 values in The Isle, and different from the own one in all but 33 (references that show as None on both sides). The rest are components whose changed members only C++ sets.
-- **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some.
+  - **Values are whole** since 2026-12-30. A class stores only what differs from its parent, also inside structs, sets and maps: `ABP_Carnotaurus` removes one of seven entries from a set, which is stored as an empty set plus the
+    entry to remove, and was shown as empty. Now the classes' parts are put together (`StoredDifference`), down to the C++ default. Without a jmap that one isn't known: "(C++ default) + (…)".
+    Some read the same as the parent's (135 in Sandfox): the class stores them, but without anything that differs.
+- **Generated:** what the compiler adds (animation nodes, `UberGraphFrame`), only if there is some. With the class's *Sparse Class Data* since 2026-12-30: values all its objects share, in animation Blueprints the nodes' settings.
 - **Show all** (off by default, not saved) adds what's inherited to the first two lists, fainter and after the own ones, with a *Declared In* column. The lists are then called All Properties / All Components.
   - Components made by C++ are named as in the editor: "HealthComponent (SCHealth)", variable and object. *Changed Values* is only what this Blueprint changes.
   - Defaults come from the nearest class that stores one. If no Blueprint does, it's the C++ default, which is only in a jmap: with a usmap the cell says "(C++ default)". The same for
@@ -348,7 +352,7 @@ How it's told apart, checked in three games (1,172 Blueprints, `ENVIRONMENT.md` 
 - Compared with the jmaps: the root is right for all 777 Blueprints whose root is made by C++, and so are all 89,394 C++ defaults that are plain values.
 - Not in cooked games: categories, tooltips. Before UE 4.25 variables can't be listed, and the popup says so.
 
-Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The jmap is gone through once per session (0.1-0.3 s for 120 MB), in the background: the list shows first, the values follow. Only where each default object is stays in memory (1 MB). The rows only point at the parsed class. One unreadable object costs its own row and is logged.
+Read in the background when first opened: 0.2-0.9 ms typically, 0.9 s for the largest (1,692 components). "Show all" is read when first ticked: 0.1-0.2 ms typically, 0.15 s at most. The jmap is gone through once per session (0.1-0.3 s for 120 MB), in the background: the list shows first, the values follow. Only where each default object is stays in memory (1 MB). The rows only point at the parsed class. One unreadable object costs its own row and is logged. A value CUE4Parse can't read says "(can't be read: MapProperty)", here and in tables (2026-12-30; before, the cell was empty).
 Code: `Viewers/Tables/BlueprintMembers` and `CppDefaults` (the jmap; both no WPF), `BlueprintMembersViewModel`.
 
 ### 5.12 Without a .jmap
@@ -405,6 +409,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
+- Tables and member list: `bp-tests.sh tables` ends with "all passed".
 - BP graph: samples don't score lower (4.27 560/581, 5.6 556/574, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: `bp-tests.sh refs` ends with "all passed"; depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
@@ -445,7 +450,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 - 2026-12-29: Go to Definition by double-click, as in the editor, with Back and Alt+Left; into other Blueprints in a new tab (user).
 - 2026-12-29: Go to Definition for interfaces: straight to the only Blueprint, a list if there are several (user).
 - 2026-12-29: The decompiler's tests fail on lost content, not only on exceptions, and run on all five games (user, after `SFPlayerControllerBP`). A list of simple rules (`BlueprintGraphChecks`), no stored graphs to compare with.
-- 2026-12-30: The tests of the ref-graph and the curve viewer were reviewed for blind spots like the decompiler's (user). Same approach: a few general rules and a check of whole games.
+- 2026-12-30: The tests of the ref-graph, the curve viewer and the tables were reviewed for blind spots like the decompiler's (user). Same approach: a few general rules and a check of whole games.
 - 2026-12-28: Curve fixes have to hold for UE4 as well (user: at least 4.23 and 4.27) before they're offered upstream. The boundary rule from 5.8 was removed.
 - 2026-12-28: Text size of the BP graph's hover card as a box in the toolbar, kept until FModel closes (user).
 - 2026-12-28: Unknown variables no longer stop a graph, Circular gets Full chain (user). Widget curtain rule: left as a known gap until a real widget has the problem, since it could only be tested on a made-up one (user).
@@ -485,7 +490,10 @@ lose their `_12_<guid>` suffix.
   channels; Play hands it to FModel's audio player. Soft references don't say their class, so those are tried, and the popup says if there's no preview.
 - **Sorting:** header click ascending, again descending, third time the table's own order. Numbers as numbers, `Row_2` before `Row_10`. **Filter** (Ctrl+F):
   row name or any cell's text. Both run in the background.
-- **Errors** show in the cell, popup or toolbar and go to the log. If the table can't be built at all, only the JSON shows.
+- **Errors** show in the cell, popup or toolbar and go to the log. If the table can't be built at all, only the JSON shows, and the log says why.
+- **A table cut short says so** (2026-12-30), in the toolbar and the log: "only 39 rows could be read, then: Missing prop mappings for type ItemStat". With outdated mappings CUE4Parse stops at the first row it can't read, and
+  the table looked complete. The same for structs and enums (`UObject.ReadError` in our CUE4Parse).
+- **Static arrays inside structs** are written like the editor does, one member per element: `A[0]=7,A[1]=8`.
 
 **Memory.** The table only points at the already parsed asset: a cell's text is made when it comes into view and not kept (huge structs: just the start).
 Only rows on screen have controls, for all columns up to 40 of them; in wider tables only for the columns on screen. (Measured

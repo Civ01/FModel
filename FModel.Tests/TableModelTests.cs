@@ -133,11 +133,11 @@ public class TableModelTests
     }
 
     [Fact]
-    public void StaticArrays_AreOneMember()
+    public void StaticArrays_AreAMemberPerElement()
     {
         FPropertyTag Element(int index, int value) => new() { Name = new FName("Slots"), ArrayIndex = index, Tag = new IntProperty(value) };
         var data = new FStructFallback([Element(0, 7), Element(1, 8), new FPropertyTag { Name = new FName("After"), Tag = new IntProperty(9) }]);
-        Assert.Equal("(Slots=(7,8),After=9)", new TableFormat(EGame.GAME_UE5_6).Export(Tag(data)));
+        Assert.Equal("(Slots[0]=7,Slots[1]=8,After=9)", new TableFormat(EGame.GAME_UE5_6).Export(Tag(data)));
     }
 
     [Fact]

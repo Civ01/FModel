@@ -40,7 +40,7 @@ public static class TypeLayout
         var values = defaults.ToLookup(d => d.Name, d => d.Value);
         var rows = members.Select(m => new TableRow(TableFormat.MemberName(m.Name),
             [m.Type == null ? default : new TableValue(m.Type, format), values[m.Name].FirstOrDefault() is { } value ? new TableValue(value, format) : default])).ToList();
-        return new TableModel(type.Name, $"Blueprint struct · {Count(rows.Count, "member", "members")}", "Name", ["Type", "Default"], rows, format);
+        return new TableModel(type.Name, $"Blueprint struct · {Count(rows.Count, "member", "members")}", "Name", ["Type", "Default"], rows, format) { Problem = Problem(type) };
     }
 
     private static TableModel FromEnum(UUserDefinedEnum type, TableFormat format)
@@ -51,8 +51,10 @@ public static class TypeLayout
         if (entries.Count > 0 && entries[^1].Entry.EndsWith("MAX", StringComparison.Ordinal)) entries.RemoveAt(entries.Count - 1);
         var rows = entries.Select(e => new TableRow(format.EnumDisplayName(new EnumValue(type.Name, e.Entry)),
             [new TableValue(e.Value, format), new TableValue(e.Entry, format)])).ToList();
-        return new TableModel(type.Name, $"Blueprint enum · {Count(rows.Count, "entry", "entries")}", "Name", ["Value", "Internal Name"], rows, format);
+        return new TableModel(type.Name, $"Blueprint enum · {Count(rows.Count, "entry", "entries")}", "Name", ["Value", "Internal Name"], rows, format) { Problem = Problem(type) };
     }
+
+    private static string Problem(UObject type) => type.ReadError is { } error ? $"could only be read in part: {error.GetBaseException().Message.Split('\n')[0].Trim()}" : null;
 
     private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 

@@ -36,6 +36,7 @@ public class TableSampleTests(ITestOutputHelper output)
 
         var report = new StringBuilder();
         TableModel sample = null;
+        var (cells, same) = (0, 0);
         foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset").OrderBy(f => f.Path))
         foreach (var export in provider.LoadPackage(file).GetExports())
         {
@@ -65,7 +66,6 @@ public class TableSampleTests(ITestOutputHelper output)
         if (sample != null && File.Exists(csv))
         {
             var lines = File.ReadAllLines(csv);
-            var (cells, same) = (0, 0);
             var differences = new Dictionary<string, int>();
             Assert.Equal(lines[0], sample.CsvHeader);
             Assert.Equal(lines.Length - 1, sample.Rows.Count);
@@ -87,71 +87,18 @@ public class TableSampleTests(ITestOutputHelper output)
             output.WriteLine($"TOTAL: {same}/{cells} cells as in the editor's CSV");
             report.AppendLine().AppendLine($"TOTAL: {same}/{cells} cells as in the editor's CSV");
             foreach (var (key, count) in differences) report.AppendLine($"{count}x {key}");
+            if (differences.Count > 0) output.WriteLine($"  WRONG {differences.First().Value}x {differences.First().Key}");
         }
 
         var dir = Path.Combine(AppContext.BaseDirectory, "TestResults", "tables");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, version + ".txt"), report.ToString());
-    }
-
-    /// <summary>All tables of The Isle (same variables as <see cref="BlueprintGraphGameTests"/>), found by their names.</summary>
-    [Fact]
-    public void Tables_OfAGame_Read()
-    {
-        var paks = Environment.GetEnvironmentVariable("BPGRAPH_PAKS");
-        if (string.IsNullOrEmpty(paks)) Assert.Skip("Set BPGRAPH_PAKS, BPGRAPH_JMAP and BPGRAPH_AES.");
-        const EGame game = EGame.GAME_UE5_6;
-        var provider = new DefaultFileProvider(paks, SearchOption.TopDirectoryOnly, new VersionContainer(game));
-        provider.MappingsContainer = new JmapTypeMappingsProvider(Environment.GetEnvironmentVariable("BPGRAPH_JMAP"));
-        provider.Initialize();
-        provider.SubmitKey(new FGuid(), new FAesKey(Environment.GetEnvironmentVariable("BPGRAPH_AES")));
-        provider.Mount();
-
-        var (tables, rows, unreadable) = (0, 0, 0);
-        var layouts = 0;
-        var types = new SortedSet<string>();
-        var (enums, slowest) = (new HashSet<string>(), (Name: "", Milliseconds: 0L));
-        foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && Regex.IsMatch(f.Name, "DT_|ST_|Table", RegexOptions.IgnoreCase)))
-        foreach (var export in provider.LoadPackage(file).GetExports())
-        {
-            var time = System.Diagnostics.Stopwatch.StartNew();
-            if (TableModel.TryCreate(export, game, path => provider.TryGetGameFile(path, out _)) is not { } table) continue;
-            Walk(table, 0);
-            foreach (var row in table.Rows) table.ToCsv(row);
-            if (time.ElapsedMilliseconds > slowest.Milliseconds) slowest = (table.Name, time.ElapsedMilliseconds);
-            tables++;
-            rows += table.Rows.Count;
-            foreach (var row in table.Rows)
-            for (var i = 0; i < table.Columns.Count; i++)
-            {
-                if (row[i].Text.Contains("can't be read")) unreadable++;
-                if (row[i].Note is { } note) enums.Add($"{table.Name}.{table.Columns[i]}: {row[i].Text} = {note}");
-            }
-        }
-        foreach (var file in provider.Files.Values.Where(f => f.Extension == "uasset" && Regex.IsMatch(f.Name, "^(E_|S_|F_|ST_|Struct|Enum|BP_?S|E[A-Z])|Struct|Enum|Data|Info", RegexOptions.None)))
-        {
-            if (!provider.TryLoadPackage(file, out var package)) continue;
-            foreach (var export in package.GetExports())
-            {
-                if (TypeLayout.TryCreate(export, game, path => provider.TryGetGameFile(path, out _)) is not { } layout) continue;
-                layouts++;
-                Walk(layout, 0);
-                foreach (var row in layout.Rows)
-                {
-                    if (layout.Columns[0] == "Type") types.Add(row[0].Text);
-                    Assert.NotEqual("", row[0].Text);
-                }
-            }
-        }
-        output.WriteLine($"layouts: {layouts} structs and enums, {types.Count} different member types");
-        output.WriteLine($"  Types: {string.Join(", ", types)}");
-        output.WriteLine($"tables: {tables} with {rows} rows, {unreadable} unreadable cells, {enums.Count} renamed enum entries, everything of the slowest read in {slowest.Milliseconds} ms ({slowest.Name})");
-        foreach (var name in enums.Take(5)) output.WriteLine($"  {name}");
-        Assert.Equal(0, unreadable);
+        Assert.True(cells > 0, "DT_With_Struct or the editor's CSV is missing");
+        Assert.Equal(cells, same);
     }
 
     /// <summary>Everything a user could open or see in a table; must not throw.</summary>
-    internal static (int Tables, int Depth) Walk(TableModel table, int depth)
+    private static (int Tables, int Depth) Walk(TableModel table, int depth)
     {
         var (count, deepest) = (0, depth);
         foreach (var row in table.Rows)

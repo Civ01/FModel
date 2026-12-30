@@ -9,6 +9,7 @@
 #   tools/dev-env/bp-tests.sh refs               # the ref-graph's data against the packages, in one game and two samples
 #   tools/dev-env/bp-tests.sh curves             # every curve asset of the four small games and the 4.27 samples
 #   tools/dev-env/bp-tests.sh members            # member lists of all Blueprints of two games
+#   tools/dev-env/bp-tests.sh tables             # every table, struct, enum and Blueprint of the four small games and two samples: is everything in the viewer?
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh game   # references, curves, tables, member lists and graphs of The Isle. ISLE_JMAP=….usmap: the graphs without a .jmap
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
@@ -108,6 +109,19 @@ members() {
 }
 MEMBER_LINES="members:|can't be read|Assert"
 
+tables() {
+  local games=("samples 4.27|$SAMPLES/4.27/Paks|$(sample_jmap 4.27)|GAME_UE4_27" "samples 5.6|$SAMPLES/5.6/Paks|$(sample_jmap 5.6)|GAME_UE5_6"
+    "Wild Omission|$WIDGETS/WildOmission/Paks|$WIDGETS/WildOmission/Wild.jmap|GAME_UE5_3" "Sandfox|$WIDGETS/Sandfox-WindowsNoEditor/Paks|$(sample_jmap 4.27)|GAME_UE4_27"
+    "Road Nations|$(paks_of RoadNations)|none|GAME_UE4_26" "Lotto|$(paks_of Lotto)|none|GAME_UE4_26")
+  local entry name paks jmap game
+  for entry in "${games[@]}"; do
+    IFS='|' read -r name paks jmap game <<< "$entry"
+    echo "== tables: $name"
+    BPGRAPH_PAKS=$paks BPGRAPH_JMAP=$jmap BPGRAPH_GAME=$game check "tables: $name" TableGameTests "$TABLE_LINES"
+  done
+}
+TABLE_LINES='viewer:|Assert'
+
 game() {
   : "${ISLE_AES_KEY:?The Isle needs ISLE_AES_KEY}"
   echo "== The Isle (~10 min)"
@@ -115,7 +129,7 @@ game() {
   if [[ $ISLE_JMAP == *.jmap ]]; then # with a .usmap: only the graphs
     REFS_PAKS=$ISLE_PAKS REFS_JMAP=$ISLE_JMAP REFS_GAME=GAME_UE5_6 REFS_AES=$ISLE_AES_KEY check "The Isle: references" RefIndexGameTests.Index_IsWhatThePackagesImport "$REF_LINES"
     CURVES_PAKS=$ISLE_PAKS CURVES_JMAP=$ISLE_JMAP CURVES_GAME=GAME_UE5_6 CURVES_AES=$ISLE_AES_KEY check "The Isle: curves" CurveGameTests "$CURVE_LINES"
-    check "The Isle: tables" TableSampleTests.Tables_OfAGame_Read '^   tables:|^   layouts:|^     [A-Z]'
+    check "The Isle: tables" TableGameTests "$TABLE_LINES"
     check "The Isle: members" BlueprintMembersGameTests "$MEMBER_LINES"
   fi
   check "The Isle: graphs" BlueprintGraphGameTests "$GRAPH_LINES"
@@ -146,7 +160,8 @@ case ${1:-all} in
   refs) refs ;;
   curves) curves ;;
   members) members ;;
-  all) samples; graphs; widgets; exports; refs; curves; members; game ;;
-  *) echo "unknown: $1 (samples, graphs, widgets, exports, refs, curves, members, game or dump)" >&2; exit 1 ;;
+  tables) tables ;;
+  all) samples; graphs; widgets; exports; refs; curves; members; tables; game ;;
+  *) echo "unknown: $1 (samples, graphs, widgets, exports, refs, curves, members, tables, game or dump)" >&2; exit 1 ;;
 esac
 if [[ ${#FAILED[@]} == 0 ]]; then echo "== all passed"; else printf '== FAILED: %s\n' "${FAILED[@]}"; exit 1; fi

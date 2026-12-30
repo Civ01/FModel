@@ -62,6 +62,7 @@ public class TableViewerViewModel : TableHostViewModel
     {
         Table = table;
         _rows = table.Rows;
+        if (table.Problem != null) Message = $"Incomplete: {table.Problem}";
     }
 
     /// <summary>Ascending, descending, then back to the table's own order.</summary>

@@ -43,6 +43,10 @@ To come back to, not scheduled.
 **Curve viewer**
 - [ ] **Curves of a Blueprint's timelines** without turning "Preview Worlds" off: FModel's 3D view of the Blueprint comes first and the curves don't show then. For example opened from the Timeline node in the Blueprint graph.
 
+**Tables and member list**
+- [ ] **Maps with structs as values in UE4 Blueprints** can't be read by CUE4Parse (4 in Sandfox, e.g. `TimeOfDayColorOld`); the cell says so. The asset doesn't say which struct it is, but the Blueprint's own class does, so it could be looked up there.
+- [ ] **Changed component values** show what the class stores, also inside structs, sets and maps, so only the difference. Changed Inherited shows whole values since 2026-12-30.
+
 **Widget preview**
 - [ ] **Materials** beyond their main texture and color.
 - [ ] **List entries:** the entry class drawn a few times.
@@ -51,6 +55,9 @@ To come back to, not scheduled.
 Worth a look when one turns up.
 - [ ] **Ref-graph with UE4 and 5.0 to 5.2 IoStore games:** the index is only checked against the packages from 5.3 on (`bp-tests.sh refs`).
 - [ ] **Color curves with adjustments** (`AdjustHue` and others): the strip follows the engine's formula, but none of our games has such a curve.
+- [ ] **Two tables in one package:** a link to the second one opens the first.
+- [ ] **Timespan values** read as dates ("0001.01.01-00.05.00" for 5 minutes): CUE4Parse has one type for both.
+- [ ] **CSV of a string table in 5.8:** the editor's has a `DevNotes` column more, going by the source.
 - [ ] **Curve classes made by a game itself:** without mappings they're unknown to CUE4Parse and don't open in the curve viewer, without a message.
 - [ ] **Curves with thousands of keys** get slow to draw (made-up ones: 0.2 s per frame at 10,000 keys). The most seen in the smaller games is 53.
 - [ ] **Converting an asset that can be opened but whose contents are damaged:** probably counted as queued, and only the export says what's wrong.

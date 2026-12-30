@@ -587,11 +587,15 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
 
     public void Reload() => Load();
 
+    /// <summary>The member list can have a preview open.</summary>
+    public override void Release() => Members?.Release();
+
     private void Load()
     {
         var generation = ++_generation;
         _results.Clear();
         _document = null;
+        Release();
         Members = null;
         IsMembersOpen = false;
         SetGraph(null);

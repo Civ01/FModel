@@ -114,6 +114,9 @@ public abstract class TableHostViewModel : ViewerViewModel
         else Popup.Clear();
     }
 
+    /// <summary>Lets go of a texture or sound that's shown.</summary>
+    public override void Release() => Popup.Clear();
+
     /// <summary>Whether the rows of a table are members that can be looked for in an open Blueprint graph.</summary>
     public virtual bool CanFind(TableModel table) => false;
     public virtual void FindInGraph(TableRow row) { }
@@ -151,8 +154,11 @@ public class TypeLayoutViewModel : TableHostViewModel
     public override string Title => "Layout";
     public override bool IsOverlay => true;
 
-    public TypeLayoutViewModel(TableModel layout, string packagePath) : base(packagePath) =>
+    public TypeLayoutViewModel(TableModel layout, string packagePath) : base(packagePath)
+    {
         Popup.Open(new TableDetailsPage($"{layout.Name} · {layout.Description}", layout));
+        if (layout.Problem != null) Message = $"Incomplete: {layout.Problem}";
+    }
 }
 
 /// <summary>The popup over the table: a path of pages, of which the last is shown.</summary>

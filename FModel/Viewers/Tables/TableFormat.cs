@@ -63,9 +63,13 @@ public sealed partial class TableFormat(EGame game)
         }
         catch (Exception e)
         {
+            // Once per reason: a cell is written again whenever it comes into view.
+            if (_logged.TryAdd(e.Message, true)) Serilog.Log.Warning(e, "Table: a value can't be read");
             return $"(can't be read: {e.Message})";
         }
     }
+
+    private readonly ConcurrentDictionary<string, bool> _logged = new();
 
     /// <summary>The name typed in the editor for a Blueprint enum's entry, or its internal name if there's none.</summary>
     public string EnumDisplayName(EnumValue value) =>
@@ -89,22 +93,26 @@ public sealed partial class TableFormat(EGame game)
             case string s: Quote(sb, s, nested); break;
             case FName name: Quote(sb, name.IsNone && nested ? "" : name.Text, nested); break;
             case EnumValue entry: sb.Append(display ? EnumDisplayName(entry) : entry.Entry); break;
+            // Its table isn't loaded, or has no such key.
+            case FText { TextHistory: FTextHistory.StringTableEntry, Text: null or "" } text: WriteText(sb, text, nested); break;
             case FText text when display: Quote(sb, text.Text ?? "", nested); break;
             case FText text: WriteText(sb, text, nested); break;
             case FGuid guid: sb.Append(guid.ToString(EGuidFormats.Digits)); break;
             case FDateTime date: sb.Append(Date(date)); break;
             case TableReference reference when display: sb.Append(reference.IsNone ? "None" : reference.Path); break;
             case TableReference reference: WriteReference(sb, reference, nested); break;
-            case StaticArray array: WriteList(sb, array.Values, limit, depth); break;
+            case StaticArray array: WriteList(sb, array.Values, limit, depth, array.IsComplete ? null : array.Indices); break;
             case UScriptArray array: WriteList(sb, array.Properties, limit, depth); break;
             case UScriptSet { Properties.Count: 0 } or UScriptMap { Properties.Count: 0 }: sb.Append("()"); break;
+            case ValueSet { Items.Length: 0 }: sb.Append("()"); break;
             case UScriptSet set: WriteList(sb, set.Properties, limit, depth); break;
+            case ValueSet set: WriteList(sb, set.Items, limit, depth); break;
             case UScriptMap map: WriteMap(sb, map.Properties.Select(p => ((object) p.Key, (object) p.Value)), limit, depth); break;
             case JmapMap map: WriteMap(sb, map.Pairs, limit, depth); break;
             case IUStruct:
                 sb.Append('(');
                 var any = false;
-                foreach (var (name, member) in Members(value))
+                foreach (var (name, member) in Members(value).SelectMany(Elements))
                 {
                     if (display && sb.Length > limit) break;
                     if (any) sb.Append(',');
@@ -115,7 +123,14 @@ public sealed partial class TableFormat(EGame game)
                 sb.Append(')');
                 break;
             case FMulticastScriptDelegate events: WriteList(sb, events.InvocationList ?? [], limit, depth); break;
+            case FScriptDelegate { FunctionName.IsNone: true }: sb.Append(display ? "None" : "(null).None"); break;
             case FScriptDelegate bound: sb.Append(TableReference.To(bound.Object).ObjectName).Append('.').Append(bound.FunctionName.Text); break;
+            case FFieldPath field: sb.Append(FieldPath(field)); break;
+            case PartialValue part:
+                sb.Append("(C++ default) + ");
+                Write(sb, part.Stored, nested, limit, depth);
+                break;
+            case UnreadValue unread: sb.Append("(can't be read: ").Append(unread.Type).Append(')'); break;
             case Array list: WriteList(sb, list, limit, depth); break;
             case IFormattable number: sb.Append(number.ToString(null, CultureInfo.InvariantCulture)); break;
             default: Quote(sb, value.ToString() ?? "", nested); break;
@@ -123,17 +138,30 @@ public sealed partial class TableFormat(EGame game)
     }
 
     // An empty array is no text at all in the editor; empty sets and maps are "()".
-    private void WriteList(StringBuilder sb, IEnumerable values, int limit, int depth)
+    private void WriteList(StringBuilder sb, IEnumerable values, int limit, int depth, int[] indices = null)
     {
-        var any = false;
+        var count = 0;
         foreach (var item in values)
         {
             if (limit > 0 && sb.Length > limit) break;
-            sb.Append(any ? ',' : '(');
-            any = true;
+            sb.Append(count > 0 ? ',' : '(');
+            if (indices != null) sb.Append('[').Append(indices[count]).Append("]=");
+            count++;
             Write(sb, item, true, limit, depth + 1);
         }
-        if (any) sb.Append(')');
+        if (count > 0) sb.Append(')');
+    }
+
+    // Inside a struct every element of a static array is a member of its own: "A[0]=7,A[1]=8".
+    private static IEnumerable<(string Name, object Value)> Elements((string Name, object Value) member) =>
+        member.Value is StaticArray array ? array.Values.Select((v, i) => ($"{member.Name}[{array.Indices[i]}]", v)) : [member];
+
+    // FFieldPath::ToString: the names are stored from the inside out.
+    private static string FieldPath(FFieldPath field)
+    {
+        if (field.Path is not { Length: > 0 } names) return "";
+        var path = names[^1].Text + string.Concat(names.Reverse().Skip(1).Select((name, i) => (i == 0 && names[^1].Text.StartsWith('/') ? "." : ":") + name.Text));
+        return TableReference.To(field.ResolvedOwner) is { IsNone: false } owner ? $"{owner.Path}:{path}" : path;
     }
 
     private void WriteMap(StringBuilder sb, IEnumerable<(object Key, object Value)> pairs, int limit, int depth)
@@ -187,7 +215,8 @@ public sealed partial class TableFormat(EGame game)
         var number = Convert.ToDouble(value);
         if (number == 0) return "0.0";
         if (!double.IsFinite(number) || Math.Abs(number) is >= 1e15 or < 1e-6) return ((IFormattable) value).ToString(null, CultureInfo.InvariantCulture);
-        return ((IFormattable) value).ToString("0.0#####", CultureInfo.InvariantCulture);
+        // As a decimal: a number format would cut a float to 7 digits (16777216 → 16777220).
+        return decimal.Parse(((IFormattable) value).ToString("R", CultureInfo.InvariantCulture), NumberStyles.Float, CultureInfo.InvariantCulture).ToString("0.0#####", CultureInfo.InvariantCulture);
     }
 
     private static void Quote(StringBuilder sb, string text, bool quoted)
@@ -224,6 +253,8 @@ public sealed partial class TableFormat(EGame game)
                 case FPropertyTagType tag: value = tag.GenericValue; continue;
                 case FScriptStruct script: value = script.StructType; continue;
                 case FPackageIndex index: return TableReference.To(index);
+                case FScriptInterface target: return TableReference.To(target.Object);
+                case FUniqueObjectGuid lazy: return lazy.Guid;
                 case FSoftObjectPath path: return TableReference.Soft(path.AssetPathName.Text, path.SubPathString);
                 case Enum entry: return new EnumValue(null, entry.ToString());
                 default: return value;
@@ -249,11 +280,21 @@ public sealed partial class TableFormat(EGame game)
         for (var i = 0; i < properties.Count;)
         {
             var name = properties[i].Name.Text;
-            var end = i + 1;
-            while (end < properties.Count && properties[end].ArrayIndex > 0 && properties[end].Name.Text == name) end++;
-            yield return (name, end == i + 1 ? properties[i].Tag : new StaticArray(properties.GetRange(i, end - i).Select(p => (object) p.Tag).ToArray()));
-            i = end;
+            yield return (name, ValueAt(properties, ref i));
         }
+    }
+
+    /// <summary>The property at a position, with the elements that follow if it's a static array. Moves on to the next one.</summary>
+    internal static object ValueAt(List<FPropertyTag> properties, ref int at)
+    {
+        var (start, name) = (at++, properties[at - 1].Name.Text);
+        while (at < properties.Count && properties[at].ArrayIndex > 0 && properties[at].Name.Text == name) at++;
+        // Only those that differ from the parent's may be stored, so also a single one can have an index.
+        return at == start + 1 && properties[start].ArrayIndex <= 0 ? Value(properties[start])
+            : new StaticArray(properties.GetRange(start, at - start).Select(Value).ToArray(), properties.GetRange(start, at - start).Select(p => p.ArrayIndex).ToArray());
+
+        // Without a value CUE4Parse couldn't read it.
+        static object Value(FPropertyTag property) => (object) property.Tag ?? new UnreadValue(property.PropertyType.Text ?? "unknown type");
     }
 
     /// <summary>
@@ -277,8 +318,22 @@ public sealed record EnumValue(string Enum, string Entry)
     }
 }
 
-/// <summary>Elements of a C++ array member (<c>int32 Values[4]</c>).</summary>
-public sealed record StaticArray(object[] Values);
+/// <summary>Elements of a C++ array member (<c>int32 Values[4]</c>), and which ones they are.</summary>
+public sealed record StaticArray(object[] Values, int[] Indices)
+{
+    public StaticArray(object[] values) : this(values, Enumerable.Range(0, values.Length).ToArray()) { }
+
+    public bool IsComplete => Indices.Select((index, i) => index == i).All(same => same);
+}
+
+/// <summary>A property CUE4Parse couldn't read.</summary>
+public sealed record UnreadValue(string Type);
+
+/// <summary>A set put together from what several classes store.</summary>
+public sealed record ValueSet(object[] Items);
+
+/// <summary>What a class stores of a struct, set or map, where the rest is a C++ default that isn't known.</summary>
+public sealed record PartialValue(object Stored);
 
 /// <summary>A reference to an asset or class.</summary>
 public sealed record TableReference(string ClassPath, string Path, bool IsSoft)
