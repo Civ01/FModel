@@ -50,6 +50,8 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
 - **CUE4Parse:** the curve fixes (§3, already in upstream's `master`), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
   Since 2026-12-30 also 9 lines that keep what it used to drop: why reading an object stopped (`UObject.ReadError`), and which keys a map or set removes from its parent's.
+  Since 2027-01-01 `FPropertyTag.StructContainers.cs`, called from `UObject.DeserializePropertiesTagged`: before 5.4 a map or set of structs doesn't say which struct, so one that couldn't be read is read again with the type its
+  class declares (colors in Sandfox's `TimeOfDayColor`). FModel's JSON has those values too. What can be read without it isn't touched.
 
 ## 2. Shared foundation
 

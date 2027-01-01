@@ -42,8 +42,6 @@ To come back to, not scheduled.
 - [ ] **Curves of a Blueprint's timelines** without turning "Preview Worlds" off: FModel's 3D view of the Blueprint comes first and the curves don't show then. For example opened from the Timeline node in the Blueprint graph.
 
 **Tables and member list**
-- [ ] **Maps with structs as values in UE4 Blueprints** can't be read by CUE4Parse (Sandfox: `TimeOfDayColor` and two like it, 4 Blueprints and 3 lights placed in levels); the cell says so. Before 5.4 the asset only says "a struct", and CUE4Parse has to know which
-  for those stored as plain bytes, such as colors. The Blueprint's own class says which. Tried on 2026-12-30: with 48 lines in CUE4Parse that read such a map again with that type, all 10 come out, and nothing else changes. Waiting for the user's OK.
 - [ ] **Changed component values** show only what differs inside a struct, such as `LightingChannels (bChannel0=False)` without the other two channels. A set or map with entries removed would look too short, but no component in our games has one
   (27,970 looked at). Whole structs would be longer and hide what was changed, so probably best as it is.
 

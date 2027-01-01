@@ -116,7 +116,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Ten kinds. `bp-tests.sh`
 | **Exports** | `tools/dev-env/bp-tests.sh exports` (~30 s) | ref-graph export changed, and after an upstream sync | per mesh format 125 selected, 125 exported, normally 157; 0 failed (glTF 25: no animations; the test insists on both, and on 25 assets per kind), 0 different (USD 1: `M_CowSkin`, texture not selected) |
 | **References** | `tools/dev-env/bp-tests.sh refs` (~10 s; The Isle runs with `game`, 25 s) | ref-graph data, class reading or CUE4Parse's reader changed, and after an upstream sync | Wild Omission 4,812 packages with 3,240 imports, sample 5.6 18 and 31, 5.8 5 and 5, The Isle 55,435 and 269,664; **0 problems** |
 | **Curves** | `tools/dev-env/bp-tests.sh curves` (~20 s; The Isle runs with `game`, 1 min) | curve viewer changed, and after an upstream sync | curves: Wild Omission 5, Sandfox 35, Road Nations 4, Lotto 4, 4.27 samples 6, The Isle 774; **0 problems** |
-| **Tables** | `tools/dev-env/bp-tests.sh tables` (~30 s; The Isle runs with `game`, 1 min) | table viewer, layouts or member list changed, and after an upstream sync | tables, structs and enums / Blueprints: samples 10 / 6 and 10 / 5, Wild Omission 59 / 296, Sandfox 103 / 536, Road Nations 0 / 22, Lotto 0 / 21, The Isle 305 / 1,303; 4 values in Sandfox that CUE4Parse can't read; **0 problems** |
+| **Tables** | `tools/dev-env/bp-tests.sh tables` (~30 s; The Isle runs with `game`, 1 min) | table viewer, layouts or member list changed, and after an upstream sync | tables, structs and enums / Blueprints: samples 10 / 6 and 10 / 5, Wild Omission 59 / 296, Sandfox 103 / 536, Road Nations 0 / 22, Lotto 0 / 21, The Isle 305 / 1,303; **0 problems**, 0 values that CUE4Parse can't read |
 | **Members** | `tools/dev-env/bp-tests.sh members` (~1 min; The Isle runs with `game`) | member list changed, and after an upstream sync | 293 (Wild Omission), 485 (Sandfox) and 1,299 (The Isle) Blueprints, **0 problems, 0 unreadable cells**; inherited components with "Show all": 489, 2,087, 2,342; C++ defaults 17,770, 31,328, 107,506 |
 
 The script without arguments runs all opt-in kinds. The unit tests need no game files. UI behavior (mouse, menus, WPF) isn't
@@ -239,7 +239,8 @@ Blueprint of a game, found by class, compared with the JSON FModel shows for it.
 - Rows, columns, members, entries and components are exactly the asset's. Everything the JSON says about a value is in its cell and its popup, also for the nearest parent's value.
 - The CSV of a row reads back to its cells, sorting keeps all rows and orders numbers, the filter finds a row by any cell.
 - What a class stores is only the difference to its parent, also inside structs, sets and maps: the parent's part has to be in the cell too. The JSON doesn't show that either.
-- An asset read only in part is a problem. A value CUE4Parse can't read is counted, and its cell has to say so (Sandfox: 4 maps with colors as values; before 5.4 the asset doesn't say what struct is in a map).
+- An asset read only in part is a problem. A value CUE4Parse can't read is counted, and its cell has to say so. None is left in our games since 2027-01-01; Sandfox had 4, maps of colors (`FPropertyTag.StructContainers.cs`, spec §1). If the number goes up after a merge, look there first.
+  Checked by comparing all properties of every asset with and without the fix: only the 6 assets with those maps differ, out of 31,059 in Sandfox; none in the 4.27 samples, Road Nations, Lotto and Wild Omission.
 - Checked with 39 deliberate mistakes, one at a time: all are caught, one of them (names of enum entries stored in a byte) only by The Isle. The tests from before caught 5 of 30.
 - Not covered: the views and view models (WPF).
 
