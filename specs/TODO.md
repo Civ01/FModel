@@ -4,9 +4,7 @@ Everything that's open, in one place; replaces the old Backburner list in `viewe
 update the copy. Finished items are removed here and described in the spec.
 
 ## Waiting for samples from the editor
-Written from the engine source, not confirmed yet. Needed: the copied text and freshly cooked paks, 5.6 unless noted. v18 (2026-12-30) confirmed the rest. The first two differ from a confirmed node only in their class name, so there's no hurry.
-- [ ] **Not Equal (Enum).** v18 has Equal (Enum) in 5.6 and Not Equal of bytes in 4.27.
-- [ ] **Play Animation with Finished event** in a 5.6 widget, the one without "(legacy)" and without Time Range.
+Needed: the copied text and freshly cooked paks. v19 (2027-01-01) confirmed the last nodes that were written from the engine source only.
 - [ ] **Add Component by Class** as one node. Shown as the compiler's Add Component plus Finish Add Component until then.
 
 ## Waiting for something else

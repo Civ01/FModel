@@ -165,12 +165,12 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
     private static readonly HashSet<string> IgnoredPinFields = ["PinId", "LinkedTo", "PersistentGuid"];
 
     /// <summary>
-    /// For the samples v18. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
+    /// For the samples v19. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
     /// get worse; when one gets better, put the new number here.
     /// </summary>
     private static readonly Dictionary<string, (int Matched, int Differences, int MissingLinks)> Expected = new()
     {
-        ["4.27"] = (589, 3759, 87), ["5.6"] = (605, 3248, 85), ["5.8"] = (264, 1437, 49),
+        ["4.27"] = (589, 3759, 87), ["5.6"] = (601, 3237, 85), ["5.8"] = (264, 1437, 49),
     };
 
     [Fact]

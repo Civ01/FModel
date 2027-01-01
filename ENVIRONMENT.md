@@ -66,7 +66,8 @@ its own new, empty folder.
 - Conflicts in `AbstractVfsFileProvider.ScanForPackageRefs`: take upstream's; ours only gets the ID from the entry instead of loading the package. It has to list an asset once per archive (user).
 - Proof that "Find References" is unchanged: write its result for every package to a file before and after, and compare.
 - The curve fixes are in upstream's `master` since 2026-12-28 (`9963e389`, #517), line for line the same as ours: at the next sync they're no longer a difference.
-- `master` of our CUE4Parse fork is upstream's, only ever fast-forwarded.
+- `master` of our CUE4Parse fork is upstream's, only ever fast-forwarded. Its workflow "NuGet Push" publishes upstream's packages on the 1st of every month and can't log in from a fork (401 on 2027-01-01), so it's turned off in
+  the fork's Actions settings since then (user). "Tests" is still on.
 - Trial merges go in a throwaway `git worktree` first. Remove it after (`git worktree remove --force`, `git worktree prune`).
 
 ## 4. Building and tests
@@ -109,7 +110,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Ten kinds. `bp-tests.sh`
 | Kind | Run | When | Good result |
 |---|---|---|---|
 | **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 482 passed, 14 skipped (the opt-in ones) |
-| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 589/611, 5.6 605/623, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6, checked since 2026-12-30 (before, the count was only printed) |
+| **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 589/611, 5.6 601/619, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6, checked since 2026-12-30 (before, the count was only printed) |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong** |
 | **Widgets** | `tools/dev-env/bp-tests.sh widgets` (~1.5 min) | widget preview changed | 87 (Sandfox), 61 (Wild Omission) and 3 (Road Nations) drawn, 94 animations, **0 failed**; "not shown" only for widgets that aren't in the Blueprint; then look at the pictures |
@@ -148,7 +149,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 
 **Editor samples** (`BlueprintClipboardSampleTests`)
 - Decompiles the user's cooked sample Blueprints (`Actor`, `Actor2`, `Widget`, `Widget2` (5.6 only), `GA_Test`), exports them, and compares it node by node with what the editor's own Ctrl+C
-  gave for the same graphs. Data: v18, upload `*-BP_tests_v18.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v18/{4.27,5.6,5.8}`: `NN_name.txt`, the
+  gave for the same graphs. Data: v19, upload `*-BP_tests_v19.7z` (5.8 is from v8, the CSV from v10: copy them over), in `/home/claude/samples/v19/{4.27,5.6,5.8}`: `NN_name.txt`, the
   cooked `Paks/` (`/Game/Mods/UEGraphExport`) and `jmap/`. Not in the repo.
 - **5.8 is a regression check only; new samples are needed just for 4.27 and 5.6** (5.8 has groups 01-17). Compared 2026-12-22: same decompiled graphs and
   score as 5.6; the only new thing in the editor's text is `PureState` on casts. (Pin tooltips differ too, but the editor writes
@@ -168,13 +169,14 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   From v17: 26 and 27 redone in 5.6; 27 has 14 of UE5's operator nodes (`K2Node_PromotableOperator`), on numbers, vectors, objects and a Slate brush.
   From v18, in `Actor2`: 31 comparisons of enums (4.27: Not Equal of bytes, once with two different enums; 5.6: Equal (Enum)), 32 a key event with modifiers, Consume Input off and Execute when Paused, Get Input Axis Value, 33 replicated custom
   events. `14_widget_anim_events` now has Play Animation Time Range too; `14_widget_anim_events_56` (in `Widget2`) has UE 5.6's new one twice.
-- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v18/5.6/Paks`). The button is plain white there
+  From v19 (only 5.6 changed): 31 is Not Equal (Enum) now, twice; `14_widget_anim_events_56` has the new Play Animation with and without Time Range and the legacy Time Range one. Fewer nodes than in v18, so the total is lower; the same 18 don't match.
+- `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v19/5.6/Paks`). The button is plain white there
   because the jmap is a dedicated server's, which leaves the engine's default widget styles empty.
-- **Not in the samples** (written from the engine source): Not Equal (Enum), and "Play Animation with Finished event" as 5.6 has it (without "(legacy)"). Both differ from a confirmed node only in their class name.
+- **Not in the samples:** setting an array element as `K2Node_VariableSetRef` (the format is from sample 20, where it sets a macro's variable). Everything else the exporter writes on its own rule is confirmed since v19.
 - **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It
-  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v18/DT_with_struct.csv` (from 4.27; the test's `Known`
+  reads everything the viewer can show and compares the CSV with the editor's export, `samples/v19/DT_with_struct.csv` (from 4.27; the test's `Known`
   lists the expected differences). Report: `TestResults/tables/<version>.txt`. In 5.6 `MemberVar_39` reads `None`: the sample's
   `global.utoc` has no Synthesis plugin, so its enum can't be resolved. `BP_Enum`'s entries were never renamed, so display name = internal name.
 - Writes `TestResults/bp-samples/<version>/report.txt` (per group: nodes with no match and missing links; then every property and
@@ -186,6 +188,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
     nothing);
   - 15_mixed: the editor's Assign node (to an ordinary variable) and a function-parameter getter come out as equivalent direct wiring;
   - 31 in 4.27: Not Equal of bytes on two values of the same enum, which compiles to the same as Not Equal (Enum); we write the latter;
+  - 31 in 5.6: one getter wired to both inputs, which compiles to the same as two getters;
   - 20, 21: SET by-ref and Assign on an ordinary variable, with its getter (same bytecode as SET);
   - operators in 5.6 and 5.8 that were placed in 4.27 (such as in 02, 17, 28 and two in 27) keep their old node class through the upgrade, with the same bytecode; we write what 5.x places. They
     count as matched, with "class differs" in the report.

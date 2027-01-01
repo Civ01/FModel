@@ -1,6 +1,6 @@
 # FModel viewer features — spec
 
-Refreshed 2026-12-30. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
+Refreshed 2027-01-01. Describes what's built on `feature/bp-graph` and why. This file lives in Civ01/FModel (`specs/`);
 the claude.ai project holds a copy at the same path. **Edit the repo file first**, then update the copy.
 What's open and ideas for later: `specs/TODO.md`. Workspace, builds, test commands: `ENVIRONMENT.md`.
 
@@ -272,23 +272,23 @@ first export that isn't inside another one.
 - Nodes without a known format are skipped and counted, **never guessed**.
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
   events, component-bound, key, Debug Key, axis, axis key, legacy Input Action and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
-  name, enum), Select (also over an enum), Equal (Enum), Byte to Enum, ForEach over an enum, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
+  name, enum), Select (also over an enum), Equal and Not Equal (Enum), Byte to Enum, ForEach over an enum, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
   Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples".
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
 - Events and functions that implement an interface's name the interface as their parent; until 2026-12-29 they were copied as custom events.
-- **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). A comparison of bytes is copied as Equal (Enum) if everything
+- **Enum values are written by name**, as an enum pin takes nothing else: until 2026-12-29 the copied number pasted, but the Blueprint didn't compile ("'1' is not a valid enumerant"). A comparison of bytes is copied as Equal or Not Equal (Enum) if everything
   wired to it is of the same enum, else with its number. Two different enums stay a comparison of bytes; until 2026-12-30 they were copied as an enum node, which refuses the second one (sample 31).
 - **Custom events keep their replication** (Run on Server, Multicast, Reliable, …) and access since 2026-12-30 (sample 33); before, the copy was an ordinary event, without a word. In 5.3 and later the number also has the flags every new event starts with.
 - **Input events keep their settings**: key and modifiers, Consume Input, Execute when Paused, Override Parent Binding. Until 2026-12-29 "Ctrl E" was copied as a key of that name.
-- Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. Confirmed by samples, except `K2Node_PlayAnimation2`.
+- Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. All four confirmed by samples.
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
 - Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 29 casts whose class isn't loaded, 1 Task Wait Delay.
 
-### 5.8 Results (2026-12-30)
-- Editor samples v18: 589 of 611 nodes match in 4.27, 605 of 623 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+### 5.8 Results (2027-01-01)
+- Editor samples v19: 589 of 611 nodes match in 4.27, 601 of 619 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,654 nodes and 75,019 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
@@ -413,7 +413,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
 - Tables and member list: `bp-tests.sh tables` ends with "all passed".
-- BP graph: samples don't score lower (4.27 589/611, 5.6 605/623, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 589/611, 5.6 601/619, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: `bp-tests.sh refs` ends with "all passed"; depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 
