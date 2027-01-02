@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CUE4Parse.UE4.Objects.UObject;
 using CUE4Parse.UE4.Versions;
+using UEBlueprintGraphViewer.ControlFlow.Statements;
 using UEBlueprintGraphViewer.Nodes;
 using UEBlueprintGraphViewer.Engine;
 using static UEBlueprintGraphViewer.Engine.EngineBPData;
@@ -674,13 +675,40 @@ public static class BlueprintClipboardExporter
         /// <summary>Type that replaces wildcard pins (macros whose wildcards the editor resolved from a connection).</summary>
         public (string Category, string SubCategory, string SubObject)? ResolvedWildcard { get; init; }
 
-        private static readonly HashSet<string> AddComponentPins = ["execute", "Target", "TemplateName", "bManualAttachment", "RelativeTransform", "ComponentTemplateContext", "bDeferredFinish"];
-
         private static string DefaultPinName(GraphPin pin) => pin.PinName switch
         {
             "Target" when !pin.IsOutput && pin.PinType.PinCategory is PinType.Object or PinType.Interface or PinType.Class => "self",
             _ => pin.PinName,
         };
+
+        /// <summary>
+        /// Whether the editor takes a plain call of the function; pasting one of another drops the node with its wires (UK2Node_CallFunction::CanPasteHere). That goes for functions that aren't
+        /// BlueprintCallable and for those only the compiler calls (BlueprintInternalUseOnly, which isn't in the games), as parts of a node that wasn't put back together.
+        /// </summary>
+        internal static bool IsPlaceable(K2Node_CallFunction call)
+        {
+            if (call.FunctionFlags is { } flags && !flags.HasFlag(CUE4Parse.UE4.Objects.UObject.EFunctionFlags.FUNC_BlueprintCallable)) return false;
+            var name = call.FunctionName;
+            var owner = string.IsNullOrEmpty(call.DeclaringClass) ? call.OuterName ?? "" : call.DeclaringClass;
+            return owner[(owner.LastIndexOf('.') + 1)..] switch
+            {
+                "Actor" => name is not ("AddComponent" or "AddComponentByClass" or "FinishAddComponent"),
+                // What the rules of a state machine ask about: the numbers of its states mean nothing elsewhere.
+                "AnimInstance" => !name.StartsWith("GetInstance", StringComparison.Ordinal) && !name.StartsWith("GetRelevantAnim", StringComparison.Ordinal) && !name.StartsWith("WasAnimNotify", StringComparison.Ordinal)
+                                  && name is not ("GetCurrentStateName" or "QueryTransitionEvent" or "QueryAndMarkTransitionEvent"),
+                "KismetSystemLibrary" => !SpawnStatement.IsByNameSetter(name) && name is not ("LoadAsset" or "LoadAssetClass" or "LoadAssets" or "Conv_SoftObjectReferenceToObject"
+                                  or "Conv_SoftClassReferenceToClass" or "Conv_ObjectToSoftObjectReference" or "Conv_ClassToSoftClassReference"),
+                "GameplayStatics" => name is not ("BeginDeferredActorSpawnFromClass" or "BeginSpawningActorFromBlueprint" or "FinishSpawningActor" or "SpawnObject"),
+                "WidgetBlueprintLibrary" => name is not ("Create" or "CreateDragDropOperation"),
+                "KismetTextLibrary" => name != "Format",
+                "AIBlueprintHelperLibrary" => name != "CreateMoveToProxyObject",
+                "DataTableFunctionLibrary" => name != "GetDataTableRowFromName",
+                "BlueprintInstancedStructLibrary" => name is not ("MakeInstancedStruct" or "GetInstancedStructValue" or "SetInstancedStructValue"),
+                "FieldNotificationLibrary" => !name.StartsWith("SetPropertyValue", StringComparison.Ordinal),
+                "KismetNodeHelperLibrary" or "NetPushModelHelpers" or "SubsystemBlueprintLibrary" => false,
+                _ => true,
+            };
+        }
 
         public static NodeWriter For(BPNode node, BlueprintClipboardContext context)
         {
@@ -740,12 +768,48 @@ public static class BlueprintClipboardExporter
                         // The editor makes a new template on paste, of the returned class: as a plain call the node would look for one that doesn't exist and add nothing.
                         Properties = () => add.FunctionName == K2Node_AddComponent.ByClass ? [] : new[]
                         {
-                            add.Input.Any(p => !AddComponentPins.Contains(p.PinName)) ? "bHasExposedVariable=True" : null,
+                            add.Exposed.Count > 0 ? "bHasExposedVariable=True" : null,
                             $"TemplateBlueprint={Quote(NormalizePath(context.ObjectPath))}",
                             add.ComponentClass == null ? null : $"TemplateType={ObjectRef(ClassOfClass(add.ComponentClass), add.ComponentClass, format)}",
                             $"FunctionReference=(MemberName={Quote(add.FunctionName)},bSelfContext=True)",
                         }.Where(p => p != null).ToList(),
                         SelfClass = add.OuterName,
+                        PinName = pin => add.Exposed.Contains(pin) ? pin.PinName : DefaultPinName(pin), // a variable can be called Target, too
+                    };
+
+                // As a plain call it would call this Blueprint's own version, without end.
+                case K2Node_CallParentFunction parent:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_CallParentFunction",
+                        Properties = () => new[]
+                        {
+                            parent.Pure ? $"{format.PureFuncFlag}=True" : null,
+                            $"FunctionReference={MemberReference(parent.OuterName, parent.FunctionName, context)}",
+                        }.Where(p => p != null).ToList(),
+                        SelfClass = parent.OuterName,
+                    };
+
+                case K2Node_ConvertAsset:
+                    return new NodeWriter { ClassName = "K2Node_ConvertAsset" };
+
+                case K2Node_CallFunction { FunctionName: "Ease" or "VEase" or "REase" or "TEase", OuterName: MathLibrary } ease:
+                    return new NodeWriter
+                    {
+                        ClassName = "K2Node_EaseFunction",
+                        Properties = () => [$"EaseFunctionName={Quote(ease.FunctionName)}"],
+                        PinName = pin => pin.PinName switch { "EasingFunc" => "Function", "bShortestPath" => "ShortestPath", "ReturnValue" => "Result", _ => pin.PinName },
+                    };
+
+                case K2Node_CallFunction { OuterName: "/Script/Engine.SubsystemBlueprintLibrary" } getSubsystem when getSubsystem.FunctionName.EndsWith("Subsystem", StringComparison.Ordinal):
+                    var subsystem = getSubsystem.Input.Find(p => p.PinName == "Class") is { LinkedTo.Count: 0, ObjectPath: { Length: > 0 } constant } ? constant : null;
+                    return new NodeWriter
+                    {
+                        ClassName = getSubsystem.FunctionName == "GetEngineSubsystem" ? "K2Node_GetEngineSubsystem" : "K2Node_GetSubsystem",
+                        Properties = () => subsystem == null ? [] : [$"CustomClass={ObjectRef(ClassOfClass(subsystem), subsystem, format)}"],
+                        // The world context only shows in function libraries.
+                        IncludePin = pin => pin.PinName == "ContextObject" ? pin.LinkedTo.Count > 0 : pin.PinName is not ("Target" or "self") && (pin.PinName != "Class" || subsystem == null),
+                        PinName = pin => pin.PinName == "ContextObject" ? "WorldContext" : pin.PinName,
                     };
 
                 // The editor has nodes for these two; the function's Enum input follows from the value's type.
@@ -793,6 +857,7 @@ public static class BlueprintClipboardExporter
                                  && (targetPin == null || targetPin.LinkedTo.Count == 0 && targetPin.Value is null or "" or "self");
                     var promotable = call.Pure && node is not K2Node_CallArrayFunction && format.IsPromotable(call.FunctionName, call.OuterName ?? "", call.Input);
                     var commutative = !promotable && CommutativeOperators.Contains(call.FunctionName);
+                    if (!promotable && !commutative && node is not K2Node_CallArrayFunction && !IsPlaceable(call)) return null;
                     // "Get InputAxis X" has nodes of its own, which also register the axis.
                     var axisProperty = call.OuterName != "/Script/Engine.Actor" ? null : call.FunctionName switch
                     {

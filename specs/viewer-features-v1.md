@@ -50,7 +50,7 @@ Kept small, so that merges stay easy: our code goes into files of its own, upstr
 - `TabItem.SoftReset` and the three ways to close tabs call `ReleaseViewers`. Don't replace that with events: opening the same asset again in a tab doesn't raise any, and its old viewer would stay.
 - **CUE4Parse:** the curve fixes (§3, already in upstream's `master`), the cached `PackageRefIndex` with two lines in `ScanForPackageRefs` (§4), and names for imports that aren't in the archives (`IoPackage.MissingImports.cs`).
   Since 2026-12-30 also 9 lines that keep what it used to drop: why reading an object stopped (`UObject.ReadError`), and which keys a map or set removes from its parent's.
-  Since 2027-01-01 `FPropertyTag.StructContainers.cs`, called from `UObject.DeserializePropertiesTagged`: before 5.4 a map or set of structs doesn't say which struct, so one that couldn't be read is read again with the type its
+  Since 2027-01-01 `FPropertyTag.StructContainers.cs`, called from `UObject.DeserializePropertiesTagged`: from 4.25 to 5.3 a map or set of structs doesn't say which struct, so one that couldn't be read is read again with the type its
   class declares (colors in Sandfox's `TimeOfDayColor`). FModel's JSON has those values too. What can be read without it isn't touched.
 
 ## 2. Shared foundation
@@ -194,6 +194,12 @@ first export that isn't inside another one.
   - **A call on an array of targets** compiles to a loop over it. That exact loop, counted by a temporary of the compiler, becomes one call again, since 2026-12-29: 17 graphs of Ultra Dynamic Sky and Weather (one went from 23 nodes to 7), also in Sandfox and Lotto.
   - **Add Component** (2027-01-02, samples 34 and 36): "Add Component by Class" and the ordinary "Add Static Mesh Component" with its template. Blueprints can't call the functions behind them (`AddComponentByClass`, `AddComponent`) in another way,
     so each call is that node: 10 and 57 in our games. If the component has Expose on Spawn variables, the compiler makes it Add, one "Set … Property by Name" for each, and Finish Add Component; those go back into the node as inputs (2 in The Isle).
+  - **Setting a replicated variable** (2027-01-02): the compiler puts `FlushNetDormancy` before it, and `MarkPropertyDirtyFromRepIndex` (push model) and the call of its OnRep function after it. In the editor that's one node, and here too: "SET w/ Notify" if it
+    has an OnRep function, which the hover card names and Go to Definition leads to. 596 nodes less in The Isle.
+  - **Resolve and Make Soft Reference** (2027-01-02): the library's conversion, with the cast to the reference's own class that comes with it. A cast to another class was placed by hand and stays. 86 in The Isle, 20 in Sandfox.
+- **Calls of the parent's function** ("Parent: ReceiveBeginPlay", 2027-01-02) are a node of their own, in the editor's color for it: a direct call of a function that isn't final, or without a .jmap one on self of a function this Blueprint overrides. Both rules give
+  the same 401 in Sandfox; 350 in The Isle. Before, nothing showed that they aren't calls of this Blueprint's own version.
+- **A Select or constant shared by several nodes** is also recognised if one of them is a macro (Is Valid), or if a pure function takes the constant by reference (Find on a map); and a loop over an array that a Select picks is For Each Loop again (2027-01-02, four graphs).
   - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
     and lost its Self when copied (about 260 calls in The Isle).
 - **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum and the inputs of a Select. C++ enums are in the mappings; a Blueprint
@@ -272,11 +278,15 @@ first export that isn't inside another one.
 - Operators in UE5 follow the editor's own rule (`FTypePromotion`): `Add_`, `Subtract_`, `Multiply_`, `Divide_` and the comparisons of any function library, on any type but text and DateTime, are `K2Node_PromotableOperator`. Graphs upgraded from UE4 keep the older nodes, which the cooked game doesn't show; the copied node does the same.
 - Links are written on both pins and only between copied nodes. GUIDs are deterministic; the editor replaces them on paste.
 - Nodes without a known format are skipped and counted, **never guessed**.
+- **Only calls the editor takes are written as plain calls** since 2027-01-02. It drops a pasted call of a function that isn't BlueprintCallable or that only the compiler calls (BlueprintInternalUseOnly), with its wires and without a word
+  (`UK2Node_CallFunction::CanPasteHere`); our message said all were copied. 367 of 2,274 graphs in The Isle and 276 of 1,506 in Sandfox had one. Now they're either the node they belong to or skipped and counted (`NodeWriter.IsPlaceable`): in The Isle only what the rules of state
+  machines ask the animation ("time remaining"), as the numbers of its states mean nothing elsewhere.
+  - **Parent calls** were the worst: of those, 137 could be pasted but called the Blueprint's own version, without end. They're `K2Node_CallParentFunction` now.
 - Exported: calls (incl. array, parent-class and commutative math), variables get/set (incl. struct members), events, custom
   events, component-bound, key, Debug Key, axis, axis key, legacy Input Action and Enhanced Input events, function entry/result, Branch, Sequence, Switch (int, string,
   name, enum), Select (also over an enum), Equal and Not Equal (Enum), Byte to Enum, ForEach over an enum, casts, Make Struct/Array/Set/Map, Set Members in Struct, array Get, delegates (call, bind, unbind, clear),
   Spawn Actor, Add Component (both kinds), Construct Object, Create Widget, Timeline, Play Montage, AI Move To, async action nodes (Download Image, …), Async Load Asset /
-  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples".
+  Class Asset, AI and ability task nodes, Create Event, interface messages, Create Drag & Drop Operation, Resolve and Make Soft Reference, Ease, Get Subsystem, Animation Started/Finished events, Play Animation with Finished event, Enum to String/Name, Format Text, Get Data Table Row, standard macros, DoOnce MultiInput. Confirmed with editor samples, except what `ENVIRONMENT.md` §4 lists under "Not in the samples".
 - **Local variable and Assign** (`K2Node_TemporaryVariable`, `K2Node_AssignmentStatement`): belong to macros, but the editor lets them be pasted into any graph (sample 20). The variable's comment ("Loop Counter") is part of
   its name in the game, so it's written back too.
 - Setting an array element is written as `K2Node_VariableSetRef` (format from sample 20; no game here has one, so not tried in the editor).
@@ -286,15 +296,15 @@ first export that isn't inside another one.
 - **Custom events keep their replication** (Run on Server, Multicast, Reliable, …) and access since 2026-12-30 (sample 33); before, the copy was an ordinary event, without a word. In 5.3 and later the number also has the flags every new event starts with.
 - **Add Component with a template** is written as that node since 2027-01-02. As a plain call it pasted, but looked for a template that isn't in the new Blueprint and added nothing. The editor makes a new template with the class's defaults; the
   game's settings aren't part of the copied text, which the message after copying says. They're in the asset's JSON under the template's name (on the hover card).
-- **Transform constants** are written as the editor does, location, rotation and scale (2027-01-02). Before, the editor refused them ("Invalid value for an FTransform"), and they were rounded to three decimals, on screen too.
+- **Transform constants** are written as the editor does, location, rotation and scale (2027-01-02), angles to four decimals, as they come from a quaternion (90 would be 89.999992). Before, the editor refused them ("Invalid value for an FTransform"), and they were rounded to three decimals, on screen too.
 - **Input events keep their settings**: key and modifiers, Consume Input, Execute when Paused, Override Parent Binding. Until 2026-12-29 "Ctrl E" was copied as a key of that name.
 - Play Animation with Finished event has a node class per function: `K2Node_PlayAnimation` (confirmed by sample) and `…TimeRange`, both called "(legacy)" since 5.6, and `…2` of each since then. All four confirmed by samples.
 - Ability tasks of the game's own C++ are recognised by their parent class, which only a jmap has; the engine's also without one.
-- Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 29 casts whose class isn't loaded, 1 Task Wait Delay.
+- Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 70 calls that only make sense in a state machine, 29 casts whose class isn't loaded, 1 Task Wait Delay.
 
 ### 5.8 Results (2027-01-02)
 - Editor samples v22: 607 of 629 nodes match in 4.27, 618 of 636 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,589 nodes and 74,944 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 68,541 nodes and 73,880 links exported (1,048 fewer nodes than before the replicated variables and soft references became one each, and 70 skipped: what state machines ask). Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
   - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).
@@ -400,7 +410,8 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 | Call of this Blueprint's function or custom event | that graph, centered on its first node, which is selected |
 | Call of another Blueprint's, also one inherited from a parent | the same in a new tab, or in the tab that already shows that Blueprint |
 | Bind Event, Unbind, Create Event | the event or function that's bound |
-| Event or function that overrides a parent Blueprint's | the parent's |
+| Event or function that overrides a parent Blueprint's, or a "Parent:" call of it | the parent's |
+| Variable with RepNotify | its OnRep function |
 | Function of a Blueprint interface | the Blueprint that implements it; if there are several, a list to pick from |
 | Event or function that implements an interface's | the list of other Blueprints that implement it |
 | C++ function (also of a C++ interface), class that isn't in the archives, 25 tabs open | nowhere; a line at the bottom of the graph says why, for 5 seconds |

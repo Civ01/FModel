@@ -23,17 +23,20 @@ public class BlueprintNodeExpansionTests
     private const string Guid = "6165AA2948D337A37ADE2FA88C479708";
     private readonly BPGraph _graph = new();
 
-    [Fact]
-    public void SharedSelect_BecomesOneSelect_AndKeepsTheFlow()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the second node using it is a macro
+    public void SharedSelect_BecomesOneSelect_AndKeepsTheFlow(bool macro)
     {
-        var (start, first, second) = (Event("Start"), Print(), Print());
+        var (start, first) = (Event("Start"), Print());
+        BPNode second = macro ? Add(new K2Node_MacroInstance([In("Exec", PinType.exec), In("Input Object", PinType.String)], [Out("Is Valid", PinType.exec)], "Is Valid", null)) : Print();
         var (index, option) = (Temp("Temp_bool_Variable", PinType.Bool), Temp("Temp_name_Variable", PinType.Name));
         var end = start.ExecOutPin;
         foreach (var print in new[] { first, second })
         {
             end = Assign(end, option, "TrueName");
             end = Assign(end, index, Get("BoolProp", PinType.Bool));
-            Connect(end, print.ExecPin);
+            Connect(end, print.Input[0]);
             var select = Add(new K2Node_Select(In("Index", PinType.Bool), [In("false", PinType.Name), In("true", PinType.Name)], null));
             Connect(Get("NameProp", PinType.Name), select.Cases[0]);
             Connect(option.VarPin, select.Cases[1]);
@@ -49,8 +52,36 @@ public class BlueprintNodeExpansionTests
         Assert.Equal("TrueName", merged.Cases[1].Value);
         Assert.Equal("BoolProp", ((K2Node_VariableGet) merged.IndexPin.LinkedTo.Single().ParentNode).Property.Name);
         Assert.Equal(first.ExecPin, start.ExecOutPin!.LinkedTo.Single());
-        Assert.Equal(second.ExecPin, first.ExecOutPin!.LinkedTo.Single());
+        Assert.Equal(second.Input[0], first.ExecOutPin!.LinkedTo.Single());
         Assert.Equal(2, _graph.Nodes.OfType<K2Node_VariableGet>().Count()); // the second copy's getters went with it
+        AssertClean();
+    }
+
+    [Theory]
+    [InlineData("Door", true)]
+    [InlineData("Other", false)] // not one constant
+    public void ConstantByReference_OfAPureCallUsedTwice(string secondValue, bool collapses)
+    {
+        var key = Temp("Temp_name_Variable", PinType.Name);
+        var end = Event("Start").ExecOutPin;
+        var finds = new[] { "Door", secondValue }.Select(value =>
+        {
+            var find = Add(new K2Node_CallFunction("Map_Find", "/Script/Engine.BlueprintMapLibrary", [In("Key", PinType.Name), Out("Value", PinType.String)], null, true));
+            find.Input[0].PinType.IsReference = true;
+            var print = Print();
+            Connect(Assign(end, key, value), print.ExecPin);
+            Connect(key.VarPin, find.Input[0]);
+            Connect(find.Output[0], print.Input[1]);
+            end = print.ExecOutPin;
+            return find;
+        }).ToList();
+        if (!collapses) Connect(finds[0].Output[0], _graph.Nodes.OfType<K2Node_CallFunction>().Last().Input[1]); // the second node uses both
+
+        Collapse();
+
+        Assert.Equal(!collapses, _graph.Nodes.Contains(key));
+        if (!collapses) return;
+        Assert.All(finds, f => Assert.Equal("Door", f.Input[0].Value));
         AssertClean();
     }
 
@@ -107,7 +138,7 @@ public class BlueprintNodeExpansionTests
         Connect(c.VarPin, select.Cases[0]);
         Connect(select.Output[0], print.Input[1]);
 
-        NodeExpansions.ClearSingleUseTemps(_graph);
+        NodeExpansions.ClearSingleUseTemps(_graph, message => Assert.Fail(message));
 
         Assert.Equal(print.ExecPin, start.ExecOutPin!.LinkedTo.Single());
         Assert.Equal(start.ExecOutPin, print.ExecPin!.LinkedTo.Single());
@@ -134,7 +165,7 @@ public class BlueprintNodeExpansionTests
         Connect(end, print.ExecPin);
         Connect(temp.VarPin, print.Input[1]);
 
-        NodeExpansions.ClearSingleUseTemps(_graph);
+        NodeExpansions.ClearSingleUseTemps(_graph, message => Assert.Fail(message));
 
         Assert.Equal(stays, _graph.Nodes.Contains(temp));
         Assert.Equal(stays ? 1 : 0, _graph.Nodes.OfType<K2Node_AssignmentStatement>().Count());
@@ -488,7 +519,7 @@ public class BlueprintNodeExpansionTests
         // One value from a variable, one constant through a temporary.
         var owner = Call("SetObjectPropertyByName", system, In("Object", PinType.Object), In("PropertyName", PinType.Name), In("Value", PinType.Object));
         Connect(end, owner.ExecPin);
-        owner.Input[2].Value = "Light Owner";
+        owner.Input[2].Value = "Target"; // as the node's own pin for the actor
         Connect(Get("Door", PinType.Object), owner.Input[3]);
         var size = Call("SetStructurePropertyByName", system, In("Object", PinType.Object), In("PropertyName", PinType.Name), In("Value", PinType.Struct));
         Connect(Assign(owner.ExecOutPin, offset, "(X=1)"), size.ExecPin);
@@ -513,9 +544,9 @@ public class BlueprintNodeExpansionTests
         if (more) return;
         var node = Assert.Single(_graph.Nodes.OfType<K2Node_AddComponent>());
         Assert.Equal("Add BP_Light_C", node.Name);
-        Assert.Equal([byClass ? "Class" : "TemplateName", "bManualAttachment", "RelativeTransform", .. byClass ? Array.Empty<string>() : ["ComponentTemplateContext", "bDeferredFinish"], "Light Owner", "Offset"], node.Input.Skip(1).Select(p => p.PinName));
+        Assert.Equal([byClass ? "Class" : "TemplateName", "bManualAttachment", "RelativeTransform", .. byClass ? Array.Empty<string>() : ["ComponentTemplateContext", "bDeferredFinish"], "Target", "Offset"], node.Input.Skip(1).Select(p => p.PinName));
         Assert.Equal("here", node.Input.First(p => p.PinName == "RelativeTransform").Value);
-        Assert.Equal("Door", ((K2Node_VariableGet) node.Input.First(p => p.PinName == "Light Owner").LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal("Door", ((K2Node_VariableGet) node.Input.First(p => p.PinName == "Target").LinkedTo.Single().ParentNode).Property.Name);
         Assert.Equal("(X=1)", node.Input.Last().Value);
         Assert.Equal((start.ExecOutPin, after.ExecPin), (node.ExecPin!.LinkedTo.Single(), node.ExecOutPin!.LinkedTo.Single()));
         Assert.Equal(after.Input[1], node.Output.Last().LinkedTo.Single());
@@ -523,15 +554,111 @@ public class BlueprintNodeExpansionTests
         AssertClean();
 
         // A plain call would look for a template that isn't there after pasting.
-        var text = BlueprintClipboardExporter.Export([node], new BlueprintClipboardContext { Format = new BlueprintClipboardFormat(CUE4Parse.UE4.Versions.EGame.GAME_UE5_6), PackagePath = "/Game/BP_Door", GraphName = "EventGraph" }).Text;
+        var text = Copy(node).Text;
         Assert.Contains(byClass ? "Class=/Script/BlueprintGraph.K2Node_AddComponentByClass " : "Class=/Script/BlueprintGraph.K2Node_AddComponent ", text);
+        Assert.Contains("PinName=\"Target\"", text);
+        Assert.DoesNotContain("PinName=\"self\"", text);
         Assert.Equal(!byClass, text.Contains("TemplateType=\"/Script/Engine.BlueprintGeneratedClass'/Game/BP_Light.BP_Light_C'\""));
     }
+
+    [Fact]
+    public void AddComponent_BeforeItCouldBeDeferred()
+    {
+        Add(new K2Node_CallFunction("AddComponent", "/Script/Engine.Actor", [In("TemplateName", PinType.Name), In("bManualAttachment", PinType.Bool), In("RelativeTransform", PinType.Transform), Out("ReturnValue", PinType.Object)], null, false));
+        Collapse();
+        Assert.IsType<K2Node_AddComponent>(Assert.Single(_graph.Nodes));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the calls are for another object than the variable: someone placed them
+    public void SettingAReplicatedVariable_IsOneNode(bool sameTarget)
+    {
+        K2Node_CallFunction Call(string name, string outer) => Add(new K2Node_CallFunction(name, outer, [In("Target", PinType.Object)], null, false));
+        var (start, after) = (Event("Start"), Print());
+        var property = Property("Health", PinType.Int);
+        (property.Flags, property.RepNotifyFunction) = (EPropertyFlags.Net | EPropertyFlags.RepNotify, "OnRep_Health");
+        var set = Add(new K2Node_VariableSet(property, In("Health", PinType.Int), In("Target", PinType.Object), null));
+        var (flush, notify) = (Call("FlushNetDormancy", "/Script/Engine.Actor"), Call("OnRep_Health", "/Game/BP_Door.BP_Door_C"));
+        var dirty = Call("MarkPropertyDirtyFromRepIndex", "/Script/Engine.NetPushModelHelpers");
+        BPNode[] row = [start, flush, set, dirty, notify, after];
+        foreach (var (node, next) in row.Zip(row.Skip(1))) Connect(node.ExecOutPin, next.ExecPin);
+        // Each has its own getter for the target.
+        foreach (var node in new BPNode[] { flush, set, dirty, notify })
+            Connect(Get(node == set && !sameTarget ? "OtherDoor" : "Door", PinType.Object), node.Input.First(p => p.PinName == "Target"));
+
+        Collapse();
+
+        HashSet<BPNode> expected = sameTarget ? [start, set, after] : [start, flush, set, notify, after];
+        Assert.Equal(expected, _graph.Nodes.Where(n => n is not K2Node_VariableGet).ToHashSet());
+        Assert.Equal(sameTarget ? "SET w/ Notify" : "SET", set.Name);
+        Assert.Equal("OnRep_Health", BlueprintNavigation.LinkOf(set, null)?.Function);
+        Assert.Equal(sameTarget ? start.ExecOutPin : flush.ExecOutPin, set.ExecPin.LinkedTo.Single());
+        Assert.Equal(sameTarget ? after.ExecPin : notify.ExecPin, set.ExecOutPin.LinkedTo.Single());
+        AssertClean();
+    }
+
+    [Theory]
+    [InlineData("/Script/Engine.Texture", true)] // the class the reference is for: part of the node
+    [InlineData("/Script/Engine.Texture2D", false)] // someone's own cast
+    public void ResolveSoftReference_TakesInItsCast(string castTo, bool takenIn)
+    {
+        GraphPin Typed(GraphPin pin, string path)
+        {
+            pin.PinType = pin.PinType with { PinSubCategoryObject = path };
+            return pin;
+        }
+        var source = Typed(Get("Icon", PinType.SoftObject), "/Script/Engine.Texture");
+        var call = Add(new K2Node_CallFunction("Conv_SoftObjectReferenceToObject", "/Script/Engine.KismetSystemLibrary", [In("SoftObject", PinType.SoftObject), Out("ReturnValue", PinType.Object)], null, true));
+        var cast = Add(new K2Node_DynamicCast(In("Object", PinType.Object), Out("As", PinType.Object), "Texture", null) { Pure = true });
+        (cast.ExecPin, cast.ExecOutPin, cast.ExecFailedPin) = (null, null, null);
+        foreach (var pins in new[] { cast.Input, cast.Output }) pins.RemoveAll(p => p.PinType.PinCategory == PinType.exec);
+        Typed(cast.AsObjectPin, castTo);
+        var user = Print();
+        Connect(source, call.Input[0]);
+        Connect(call.Output[0], cast.ObjectPin);
+        Connect(cast.AsObjectPin, user.Input[1]);
+
+        Collapse();
+
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_ConvertAsset>());
+        Assert.Equal(!takenIn, _graph.Nodes.Contains(cast));
+        Assert.Equal(takenIn ? user.Input[1] : cast.ObjectPin, node.Output.Single().LinkedTo.Single());
+        Assert.Equal(("Output", "/Script/Engine.Texture"), (node.Output.Single().PinName, node.Output.Single().PinType.PinSubCategoryObject));
+        AssertClean();
+    }
+
+    /// <summary>The editor drops a plain call of a function that only the compiler calls, with its wires, and says nothing.</summary>
+    [Theory]
+    [InlineData("Ease", "/Script/Engine.KismetMathLibrary", "K2Node_EaseFunction")]
+    [InlineData("GetWorldSubsystem", "/Script/Engine.SubsystemBlueprintLibrary", "K2Node_GetSubsystem")]
+    [InlineData("GetRelevantAnimTimeRemaining", "/Script/Engine.AnimInstance", null)]
+    [InlineData("FinishAddComponent", "/Script/Engine.Actor", null)]
+    [InlineData("GetAnimInstance", "/Script/Engine.SkeletalMeshComponent", "K2Node_CallFunction")]
+    [InlineData("SomeCppFunction", "/Script/Game.Thing", null, false)]
+    public void Copy_OnlyWritesCallsTheEditorTakes(string function, string owner, string nodeClass, bool isCallable = true)
+    {
+        var call = new K2Node_CallFunction(function, owner, [Out("ReturnValue", PinType.Object)], null, true) { FunctionFlags = isCallable ? EFunctionFlags.FUNC_BlueprintCallable : EFunctionFlags.FUNC_Native };
+        var result = Copy(call);
+        Assert.Equal(nodeClass == null ? 1 : 0, result.Skipped.Count);
+        if (nodeClass != null) Assert.Contains($"Class=/Script/BlueprintGraph.{nodeClass} ", result.Text);
+    }
+
+    [Fact]
+    public void Copy_ParentCall_NamesTheParent()
+    {
+        var text = Copy(new K2Node_CallParentFunction("ReceiveBeginPlay", "/Script/Engine.Actor", [], null, false) { FunctionFlags = EFunctionFlags.FUNC_Event }).Text;
+        Assert.Contains("Class=/Script/BlueprintGraph.K2Node_CallParentFunction ", text);
+        Assert.Contains("FunctionReference=(MemberParent=\"/Script/CoreUObject.Class'/Script/Engine.Actor'\",MemberName=\"ReceiveBeginPlay\")", text);
+    }
+
+    private static BlueprintClipboardResult Copy(BPNode node) => BlueprintClipboardExporter.Export([node],
+        new BlueprintClipboardContext { Format = new BlueprintClipboardFormat(CUE4Parse.UE4.Versions.EGame.GAME_UE5_6), PackagePath = "/Game/BP_Door", GraphName = "EventGraph" });
 
     private void Collapse()
     {
         NodeExpansions.Collapse(_graph, message => Assert.Fail(message));
-        NodeExpansions.ClearSingleUseTemps(_graph);
+        NodeExpansions.ClearSingleUseTemps(_graph, message => Assert.Fail(message));
     }
 
     /// <summary>No temporaries left, and every link is two-way between nodes that are still in the graph.</summary>

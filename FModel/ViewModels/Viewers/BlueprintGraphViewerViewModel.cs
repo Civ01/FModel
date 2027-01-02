@@ -554,7 +554,7 @@ public class BlueprintGraphViewerViewModel : ViewerViewModel
             }
 
             Clipboard.SetText(result.Text);
-            var skipped = result.Skipped.Count == 0 ? "" : $", {result.Skipped.Count} skipped (no editor format yet)";
+            var skipped = result.Skipped.Count == 0 ? "" : $", {result.Skipped.Count} skipped as the editor wouldn't take them (names in FModel's log file)";
             CopyMessage = $"Copied {result.NodeCount} node{(result.NodeCount == 1 ? "" : "s")} for {game}{skipped}. Paste into a Blueprint graph in the editor." +
                           (_jmap.HasFunctions ? "" : " Without a .jmap, wires to inputs called \"Param 1\" and so on have to be connected again.") +
                           (result.WithoutTemplate == 0 ? "" : $" {result.WithoutTemplate} added component{(result.WithoutTemplate == 1 ? " has" : "s have")} default settings: the game's are in the asset's JSON and have to be set again in the Details panel.");

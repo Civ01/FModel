@@ -109,7 +109,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Ten kinds. `bp-tests.sh`
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 486 passed, 14 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 502 passed, 14 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 607/629, 5.6 618/636, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6, checked since 2026-12-30 (before, the count was only printed) |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong** |
@@ -174,7 +174,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
   From v22, also in `Actor3`: 34 has a component with an Expose on Spawn variable too, 35 Flip Flop with Is A wired, 36 the ordinary Add Component (Static Mesh Component).
 - `Widget` has two animations, `Empty` and `TestAnimation` (the button's opacity from 1 to 0): the only UE5 test for the widget preview's animations (`WIDGETS_PAKS=/home/claude/samples/v22/5.6/Paks`). The button is plain white there
   because the jmap is a dedicated server's, which leaves the engine's default widget styles empty.
-- **Not in the samples:** Expose on Spawn variables on the ordinary Add Component node (from the engine source; on Add Component by Class they're confirmed), and setting an array element as `K2Node_VariableSetRef` (the format is from sample 20, where it sets a macro's variable). Everything else the exporter writes on its own rule is confirmed.
+- **Not in the samples:** Expose on Spawn variables on the ordinary Add Component node (from the engine source; on Add Component by Class they're confirmed), and setting an array element as `K2Node_VariableSetRef` (the format is from sample 20, where it sets a macro's variable); "Parent: …" calls, Resolve and Make Soft Reference, Ease and Get Subsystem (from the engine source, 2027-01-02). Everything else the exporter writes on its own rule is confirmed.
 - **4.27's jmap has no Gameplay Abilities** (the game doesn't use them), so ability tasks can't be put back together there: 22 matches 13 of 16. Everything else in 14 and 22-25 matches completely in both versions.
 - The cooks also hold the tables for `TableSampleTests` (run by the same script; no tables in 5.8): `DT_With_Struct`, `DT_With_Struct_V2`, `DT_Composite`
   (64 rows, 27 columns of every kind, structs three deep, texture `TXT` and sound `alarm` with their data), `ST_Test` (3 entries, Cyrillic), `ST_2000`. It

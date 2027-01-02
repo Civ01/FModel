@@ -55,8 +55,11 @@ public static class BlueprintGraphTooltips
                 break;
             case K2Node_VariableGet or K2Node_VariableSet:
                 Add("Declared in", VariableOf(node)?.Owner);
+                if (VariableOf(node)?.RepNotifyFunction is { } notify)
+                    lines.Add(new TooltipLine(node is K2Node_VariableSet ? $"Also calls: {notify}" : $"RepNotify function: {notify}"));
                 break;
             case K2Node_CallFunction call:
+                if (call is K2Node_ConvertAsset convert) lines.Add(new TooltipLine(convert.Title));
                 lines.Add(new TooltipLine($"Function: {call.FunctionName}"));
                 if (call.OuterName is { Length: > 1 } && call.OuterName != call.DeclaringClass) Add("Target", call.OuterName);
                 if (call.DeclaringClass != null) Add("Declared in", call.DeclaringClass);

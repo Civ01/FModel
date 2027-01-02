@@ -83,6 +83,8 @@ public sealed partial class BlueprintGraphSearch
                 return [(functions, entry.FunctionName)];
             case K2Node_AddComponent add:
                 return [(functions, add.Name), (functions, add.FunctionName)];
+            case K2Node_ConvertAsset convert:
+                return [(functions, convert.Title), (functions, convert.FunctionName)];
             case K2Node_CallFunction call:
                 // The title also has the owner's name, which isn't wanted; an operator's title is its symbol, which is.
                 return [(functions, call.FunctionName), (functions, call.ShowNameAsBody ? call.Name : null)];

@@ -9,6 +9,7 @@ using CUE4Parse.FileProvider;
 using CUE4Parse.MappingsProvider;
 using CUE4Parse.MappingsProvider.Jmap;
 using CUE4Parse.MappingsProvider.Usmap;
+using CUE4Parse.UE4.Objects.Core.Math;
 using CUE4Parse.UE4.Objects.Core.Misc;
 using CUE4Parse.UE4.Versions;
 using FModel.Viewers.BlueprintGraph;
@@ -761,6 +762,17 @@ public class BlueprintClipboardTests
     public void StructDefaults_UseEditorText(string type, string value, string expected)
     {
         Assert.Equal(expected, BlueprintClipboardExporter.StructDefault(type, value));
+    }
+
+    [Fact]
+    public void TransformConstant_KeepsRoundAngles()
+    {
+        // 90 degrees of yaw, as stored: turning it back gives 89.999992.
+        var half = MathF.Sqrt(0.5f);
+        var constant = (CUE4Parse.UE4.Kismet.EX_TransformConst) System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(CUE4Parse.UE4.Kismet.EX_TransformConst));
+        constant.Value = new FTransform(new FQuat(0, 0, half, half), new FVector(1f / 3, 0, 0), new FVector(1, 1, 1));
+        Assert.True(Utils.ParseConstExpr(constant, null, out var value, out _));
+        Assert.Equal("0.333333,0.000000,0.000000|0.000000,90.000000,0.000000|1.000000,1.000000,1.000000", BlueprintClipboardExporter.StructDefault("/Script/CoreUObject.Transform", value));
     }
 
     [Fact]

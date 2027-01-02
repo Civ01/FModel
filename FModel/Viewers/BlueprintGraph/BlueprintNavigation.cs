@@ -33,7 +33,7 @@ public static class BlueprintNavigation
 {
     /// <summary>
     /// Calls lead to the class that declares the function, Bind Event to the bound event, and an event or function that overrides a parent's to that
-    /// one. An event or function that implements an interface's leads to the interface. Null for everything else.
+    /// one. A variable with RepNotify leads to its OnRep function. An event or function that implements an interface's leads to the interface. Null for everything else.
     /// </summary>
     public static BlueprintLink LinkOf(BPNode node, BlueprintDocument document)
     {
@@ -45,6 +45,10 @@ public static class BlueprintNavigation
                 return Link(op.DeclaringClass ?? op.OuterName, op.FunctionName);
             case K2Node_AsyncTask task:
                 return Link(task.DeclaringClass, task.FactoryFunction);
+            case K2Node_VariableGet { Property: { RepNotifyFunction: { } notify } property }:
+                return Link(property.Owner, notify);
+            case K2Node_VariableSet { Property: { RepNotifyFunction: { } notify } property }:
+                return Link(property.Owner, notify);
             case K2Node_AddDelegate or K2Node_RemoveDelegate:
                 // Connected: another object's function (Create Event), or the event comes from elsewhere and which one it is isn't known.
                 return node.Input.Find(p => p.PinName == "Event") switch
