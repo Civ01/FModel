@@ -223,7 +223,7 @@ first export that isn't inside another one.
 - Colors follow the UE editor: pins from `GraphEditorSettings.cpp`, node titles from each node's `GetNodeTitleColor`. **Pure and
   impure nodes look different** (user requirement): pure calls green, impure blue.
 - Pin shapes for exec, by-ref, containers and delegates; UE's spline tangents; no text below 0.35× zoom, plain blocks below 0.15×.
-- A pure node is left of everything that uses it (2027-01-02). Before, its column came from the first user found, and 1,929 wires in The Isle ran backwards, across half the graph at times.
+- A pure node is left of everything that uses it (2027-01-02). Before, its column came from the first user found, and about 1,700 wires in The Isle ran backwards, across half the graph at times.
 - Layout is the decompiler's own. Big event graphs come out as one tall column, so fit-to-view gets very small.
 
 ### 5.4 Toolbar and hover
