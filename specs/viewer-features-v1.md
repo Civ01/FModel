@@ -200,6 +200,10 @@ first export that isn't inside another one.
 - **Calls of the parent's function** ("Parent: ReceiveBeginPlay", 2027-01-02) are a node of their own, in the editor's color for it: a direct call of a function that isn't final, or without a .jmap one on self of a function this Blueprint overrides. Both rules give
   the same 401 in Sandfox; 350 in The Isle. Before, nothing showed that they aren't calls of this Blueprint's own version.
 - **A Select or constant shared by several nodes** is also recognised if one of them is a macro (Is Valid), or if a pure function takes the constant by reference (Find on a map); and a loop over an array that a Select picks is For Each Loop again (2027-01-02, four graphs).
+- **A pure node that several nodes use is one node** (user, 2027-01-02). The compiler evaluates it again for each of them, and we drew it once per use. Each time the result goes into the same local variable, and the compiler gives every pin of a placed node a
+  name of its own (`FNetNameMapping::MakeValidName`), so copies with the same variable were one node; two nodes placed by hand have two variables and stay two (`NodeExpansions.MergeCopies`). 3,538 nodes less in The Isle, 394 in Sandfox.
+  - Checked by writing out the full expression behind every input of every executed node, before and after: identical in all 3,826 graphs of three games.
+  - **Getters of variables** have no such variable, so whether one or several were placed isn't known; each use keeps its own, which is also easier to read.
 - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
   and lost its Self when copied (about 260 calls in The Isle).
 - **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum and the inputs of a Select. C++ enums are in the mappings; a Blueprint
@@ -219,6 +223,7 @@ first export that isn't inside another one.
 - Colors follow the UE editor: pins from `GraphEditorSettings.cpp`, node titles from each node's `GetNodeTitleColor`. **Pure and
   impure nodes look different** (user requirement): pure calls green, impure blue.
 - Pin shapes for exec, by-ref, containers and delegates; UE's spline tangents; no text below 0.35× zoom, plain blocks below 0.15×.
+- A pure node is left of everything that uses it (2027-01-02). Before, its column came from the first user found, and 1,929 wires in The Isle ran backwards, across half the graph at times.
 - Layout is the decompiler's own. Big event graphs come out as one tall column, so fit-to-view gets very small.
 
 ### 5.4 Toolbar and hover
@@ -304,7 +309,7 @@ first export that isn't inside another one.
 
 ### 5.8 Results (2027-01-02)
 - Editor samples v22: 607 of 629 nodes match in 4.27, 618 of 636 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
-- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 68,541 nodes and 73,880 links exported (1,048 fewer nodes than before the replicated variables and soft references became one each, and 70 skipped: what state machines ask). Sandfox: 1,512 graphs of 352 Blueprints, all clean.
+- The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 65,000 nodes and 70,453 links exported (69,589 on 2026-12-30, before replicated variables, soft references and pure nodes used several times became one node each). Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
   - A Blueprint function with an output called "ReturnValue" that isn't the last one: arguments were counted wrong (2).

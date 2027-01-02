@@ -57,6 +57,41 @@ public class BlueprintNodeExpansionTests
         AssertClean();
     }
 
+    /// <summary>The compiler evaluates a pure node for every node that uses it, each time into the variable that belongs to the node.</summary>
+    [Theory]
+    [InlineData("CallFunc_Add_IntInt_ReturnValue", "1", true)]
+    [InlineData("CallFunc_Add_IntInt_ReturnValue_1", "1", false)] // placed twice
+    [InlineData("CallFunc_Add_IntInt_ReturnValue", "2", false)]   // can't be, so nothing is lost if it is
+    public void PureNode_UsedTwice_IsOneNode(string secondVariable, string secondValue, bool merges)
+    {
+        var start = Event("Start");
+        var end = start.ExecOutPin;
+        List<BPNode> sums = [], users = [];
+        foreach (var (variable, value) in new[] { ("CallFunc_Add_IntInt_ReturnValue", "1"), (secondVariable, secondValue) })
+        {
+            var sum = Operator("Add_IntInt", Get("Count", PinType.Int), value);
+            sum.Pure = true;
+            new LocalVariablesStorage().Create(variable, sum.Output[0]);
+            var print = Print();
+            Connect(sum.Output[0], print.Input[1]);
+            Connect(end, print.ExecPin);
+            end = print.ExecOutPin;
+            sums.Add(sum);
+            users.Add(print);
+        }
+
+        NodeExpansions.MergeCopies(_graph, message => Assert.Fail(message));
+
+        Assert.Equal(merges ? 1 : 2, _graph.Nodes.OfType<K2Node_PromotableOperator>().Count());
+        Assert.Equal(merges ? 1 : 2, _graph.Nodes.OfType<K2Node_VariableGet>().Count()); // the copy's getter goes with it
+        Assert.Equal(sums[merges ? 0 : 1].Output[0], users[1].Input[1].LinkedTo.Single());
+        AssertClean();
+
+        foreach (var getter in _graph.Nodes.OfType<K2Node_VariableGet>()) getter.Pure = true;
+        _graph.LayoutNodesMsagl(null);
+        Assert.All(_graph.Nodes.Where(n => n.Pure), n => Assert.All(n.Output[0].LinkedTo, user => Assert.True(n.X < user.ParentNode.X)));
+    }
+
     [Theory]
     [InlineData("Door", true)]
     [InlineData("Other", false)] // not one constant

@@ -109,7 +109,7 @@ All in `FModel.Tests` (xunit v3; not in `FModel.slnx`). Ten kinds. `bp-tests.sh`
 
 | Kind | Run | When | Good result |
 |---|---|---|---|
-| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 502 passed, 14 skipped (the opt-in ones) |
+| **Unit tests** | `dotnet test FModel.Tests -c Release` (~35 s with build) | every change; CI runs them on each push | 505 passed, 14 skipped (the opt-in ones) |
 | **Editor samples** | `tools/dev-env/bp-tests.sh samples` (seconds) | decompiler, clipboard export or table text changed | graphs: 4.27 607/629, 5.6 618/636, 5.8 264/276; tables: 1792/1792 cells in 4.27 and 5.6, checked since 2026-12-30 (before, the count was only printed) |
 | **Graphs of the small games** | `tools/dev-env/bp-tests.sh graphs` (~5 min) | decompiler changed | Wild Omission 34, Sandfox 1,512, all clean; Road Nations 28 (14 with warnings) and Lotto 14 (4), both without mappings; **0 of everything else** |
 | **The Isle** | `ISLE_AES_KEY=0x… tools/dev-env/bp-tests.sh game` (~10 min, ~1 GB RAM) | same, and after an upstream sync | 2,280 graphs: 2,262 clean, 18 with warnings, **0 unopened, incomplete, failed or wrong** |
@@ -199,7 +199,7 @@ Renders go to `FModel.Tests/bin/<config>/net10.0/TestResults/*-renders/`.
 - **What makes it fail** (`BlueprintGraphChecks`; since 2026-12-29, after `SFPlayerControllerBP` couldn't be opened and the test had counted it as "not a Blueprint"):
   - a Blueprint that can't be opened, a graph that fails or breaks off, copied text that is broken;
   - a warning other than "it isn't in the archives or mappings";
-  - a node left out of the graph (except leftover getters, casts and empty Make Arrays), one with an exec input that nothing leads to, one whose output nobody reads, one that leads to itself, two wires on one exec output;
+  - a node left out of the graph (except leftover getters, casts and empty Make Arrays), one with an exec input that nothing leads to, one whose output nobody reads, one that leads to itself, two wires on one exec output, a pure node that is there twice or isn't left of everything that uses it;
   - a function with bytecode that is shown nowhere, an event without a node, bytecode that is cut off, an asset CUE4Parse can only read half;
   - a definition that isn't found, with a jmap (nothing else knows C++ functions). One is allowed: Sandfox binds `FinishAttractMode`, which its class doesn't have.
 - Checked against the decompiler from before: it fails in Sandfox, Road Nations, Lotto and The Isle, and names the lost nodes (256 lines in The Isle, on a run that used to pass).

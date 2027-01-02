@@ -39,7 +39,10 @@ internal static partial class BlueprintGraphChecks
             if (node.Output.Any(p => p.LinkedTo.Distinct().Count() < p.LinkedTo.Count)) yield return $"{Name(node)} has the same wire twice";
             if (node is not K2Node_Timeline && node.ExecPin is { LinkedTo.Count: 0 }) yield return $"nothing leads to {Name(node)}";
             if (node.ExecPin == null && execs.Count == 0 && node.Output.Count > 0 && node.Output.All(p => p.LinkedTo.Count == 0)) yield return $"nothing reads {Name(node)}";
+            if (node.Pure && node.Output.SelectMany(p => p.LinkedTo).Any(l => l.ParentNode.X <= node.X)) yield return $"{Name(node)} isn't left of everything that uses it";
         }
+        foreach (var copies in result.Graph.Nodes.Where(n => n.Pure && n.Output.Any(p => p.Variable != null)).GroupBy(n => n.Output.First(p => p.Variable != null).Variable).Where(g => g.Count() > 1))
+            yield return $"{Name(copies.First())} is there {copies.Count()} times";
         // Getters and casts can be left over from what became one node.
         foreach (var node in result.Graph.Unused.Where(n => n is not (K2Node_VariableGet or K2Node_DynamicCast or K2Node_MakeArray { Input.Count: 0 })))
             yield return $"left out: {Name(node)}";

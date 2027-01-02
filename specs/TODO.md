@@ -5,7 +5,7 @@ update the copy. Finished items are removed here and described in the spec.
 
 ## Waiting for samples from the editor
 - [ ] **Nodes copied since 2027-01-02**, written from the engine source and not tried in an editor: a "Parent: …" call (of an event and of a function with a result), Resolve and Make Soft Reference (object and class), Ease (float, vector, rotator),
-  Get Subsystem (game instance, world, local player), and setting a RepNotify variable (own, and of another object).
+  Get Subsystem (game instance, world, local player), and setting a RepNotify variable (own, and of another object). Also one pure node (with a pure node in front of it) wired to two executed nodes: should come out as one node, see the spec §5.2.
 
 ## Waiting for something else
 - [ ] **FModel `dev` moves to a newer CUE4Parse:** run `git revert 54806a04` before the merge (`ENVIRONMENT.md` §3); our curve fixes stop being a difference then.
@@ -33,8 +33,6 @@ To come back to, not scheduled.
   position of the connected node among the class's `AnimGraphNode_…` properties, `BakedStateMachines` has the states and transitions (their node numbers count from the end), from 5.0 on constants are in the sparse class data, and which variable feeds which
   input is in `AnimBlueprintExtension_PropertyAccess`. That rule resolves all 1,566 links and 183 states of the 96 animation Blueprints in Road Nations, Wild Omission and The Isle. Shown would be the AnimGraph, a page per state machine and per state, and the rule of each transition;
   the 831 `EvaluateGraphExposedInputs_…` events (in graphs with 20% of all nodes in The Isle) would then be wires into those nodes instead of events. Not checked: 4.27, linked layers, conduits. Copying them is a separate matter.
-- [ ] **One pure node that several nodes use** is drawn once per use (found 2027-01-02), as the compiler evaluates it each time. The editor has one: the variable its result goes to has the same name each time, so that's certain and not a guess.
-  Sandfox: 221 copies too many, The Isle's BP_ Blueprints: 629; `SFEnemyAnimation / ToIdle` shows each comparison three times. But one node means longer wires (14 from one node in `BP_HallucinationChar`).
 - [ ] **Enum constants on exposed variables** (Spawn Actor, Create Widget, Add Component …) show as a separate node with a number, and the copy won't compile. None in our games.
 - [ ] **Search in all functions** of the Blueprint: each has to be decompiled first. Would also let the member list say where a variable is used.
 - [ ] **Native and Static on the hover card** are on most calls (10,133 and 6,421 of 12,920 nodes in The Isle): keep, or only with Verbose flags? (user, 2026-12-28: no big deal for now)
