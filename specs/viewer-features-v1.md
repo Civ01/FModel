@@ -200,8 +200,8 @@ first export that isn't inside another one.
 - **Calls of the parent's function** ("Parent: ReceiveBeginPlay", 2027-01-02) are a node of their own, in the editor's color for it: a direct call of a function that isn't final, or without a .jmap one on self of a function this Blueprint overrides. Both rules give
   the same 401 in Sandfox; 350 in The Isle. Before, nothing showed that they aren't calls of this Blueprint's own version.
 - **A Select or constant shared by several nodes** is also recognised if one of them is a macro (Is Valid), or if a pure function takes the constant by reference (Find on a map); and a loop over an array that a Select picks is For Each Loop again (2027-01-02, four graphs).
-  - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
-    and lost its Self when copied (about 260 calls in The Isle).
+- An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
+  and lost its Self when copied (about 260 calls in The Isle).
 - **Enum values** (`Decompiler/EnumValues.cs`): the bytecode has only numbers. They're shown by name, also in comparisons ("A == AS_None" instead of 84) and as the cases of Switch on Enum and the inputs of a Select. C++ enums are in the mappings; a Blueprint
   enum is loaded for it and shows the names given in the editor. A number without a name stays one. Until 2026-12-29 nearly all were numbers (1,863 inputs in The Isle, now 46).
 - **Ways that join**: when a second path runs into code that already has its node, it's wired to exactly the pin that led there first (`GlobalDecompilerContext.ExecBefore`), after all nodes exist. Until 2026-12-29 it took the nearest
