@@ -192,7 +192,7 @@ first export that isn't inside another one.
   - **Message** (a call on any object, which does nothing if that doesn't implement the interface) compiles to a cast, the call, and a reset of every output if the cast fails, all going on at the same place. Only that whole
     shape becomes one node. A cast that leads elsewhere when it fails was placed by hand and stays.
   - **A call on an array of targets** compiles to a loop over it. That exact loop, counted by a temporary of the compiler, becomes one call again, since 2026-12-29: 17 graphs of Ultra Dynamic Sky and Weather (one went from 23 nodes to 7), also in Sandfox and Lotto.
-  - **Add Component** (2027-01-02, sample 34): "Add Component by Class" and the ordinary "Add Static Mesh Component" with its template. Blueprints can't call the functions behind them (`AddComponentByClass`, `AddComponent`) in another way,
+  - **Add Component** (2027-01-02, samples 34 and 36): "Add Component by Class" and the ordinary "Add Static Mesh Component" with its template. Blueprints can't call the functions behind them (`AddComponentByClass`, `AddComponent`) in another way,
     so each call is that node: 10 and 57 in our games. If the component has Expose on Spawn variables, the compiler makes it Add, one "Set … Property by Name" for each, and Finish Add Component; those go back into the node as inputs (2 in The Isle).
   - An argument that is `self` is hidden only where the editor's node hides it (world context, owning ability or task owner). Until 2026-12-29 a first argument always was, so "Get Display Name" of self looked unconnected
     and lost its Self when copied (about 260 calls in The Isle).
@@ -293,7 +293,7 @@ first export that isn't inside another one.
 - Skipped in Sandfox: 28 of the game's own async montage node, 2 events of a component. In The Isle: 29 casts whose class isn't loaded, 1 Task Wait Delay.
 
 ### 5.8 Results (2027-01-02)
-- Editor samples v20: 595 of 617 nodes match in 4.27, 606 of 624 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
+- Editor samples v22: 607 of 629 nodes match in 4.27, 618 of 636 in 5.6; everything new since v13 matches, except ability tasks in 4.27, whose jmap doesn't have them, and one comparison that compiles like another node. 5.8 (groups 01-17): 264 of 276, the same misses as 5.6. Why the rest can't: `ENVIRONMENT.md` §4.
 - The Isle, every Blueprint: 2,280 graphs of 485 Blueprints, 2,262 clean, 18 with warnings, **0 incomplete**, 0 failed, all rendered. 69,589 nodes and 74,944 links exported. Sandfox: 1,512 graphs of 352 Blueprints, all clean.
 - **Until 2026-12-29 the test covered only names with BP_, WBP_ and ABP_** (717 graphs), so "0 failed" said nothing about the rest: 11 graphs of gameplay abilities (GA_) and Ultra Dynamic Sky broke off partway. Fixed:
   - "Failed to find struct" (4 graphs): Blueprint structs were taken for C++ ones, by our own change of the same day (`6492aa8`).
@@ -315,6 +315,9 @@ The graphs in The Isle that still have warnings are all complete. Among BP_, WBP
   - Variables: name, and the type of what they're connected to (function parameter, Branch, Set, float conversion); otherwise unknown and gray. The hover card says "(from the connection)". One warning lists them all.
 - **Macros of the game** can't be put back: their names aren't in cooked games, and there's no end of them (user). Their content is shown as ordinary nodes, "Local Boolean" and Assign included, without a warning, because
   the same nodes can also have been placed by hand. In The Isle: `BP_HallucinationFog` and `BP_BurrowBase` (3 times), probably "random item of an array, and whether there was one".
+  - The same each time: Branch on `Length > 0`, which sets a Local Boolean to true or false, then `Array[RandomIntegerInRange(0, LastIndex)]`. Not Flip Flop (user's question, sample 35): that turns its variable around with one NOT and is found already
+    (5 in The Isle). The engine has a function for a random item (`Array_Random`), but no macro of this shape that we know of; its macros are assets, which aren't in the source, so only the editor's right-click menu can tell for sure.
+  - Sandfox's `SFHaris` has another one: a Local Boolean that is only ever set to true and then leads the other way, like a Do Once with a second output.
   - **Placed or the compiler's?** The compiler makes such variables too, and those are folded away: read by a Select, or passed by reference right after being set (or never set). That covers all 304 in The Isle; every
     other reader means a real node. Variables that aren't connected to anything still give a warning, as something wasn't understood then.
   - A by-ref SET on a plain variable, and an Assign to one, compile to the same as SET and are shown as that.
@@ -416,7 +419,7 @@ Sandfox (4.27) and Wild Omission (5.3), with their jmaps cut down to what a usma
 ## 6. Checks before calling something done
 - Unit tests and CI pass; only SkiaSharp 2.88.9 is resolved.
 - Tables and member list: `bp-tests.sh tables` ends with "all passed".
-- BP graph: samples don't score lower (4.27 595/617, 5.6 606/624, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
+- BP graph: samples don't score lower (4.27 607/629, 5.6 618/636, 5.8 264/276); `bp-tests.sh` ends with "all passed" for all five games, with no fewer clean graphs; macro counts don't drop.
 - Ref-graph: `bp-tests.sh refs` ends with "all passed"; depth 1 Referencers equals "Find References" without second copies; no `.uasset` reads while building.
 - UI changes are tried in FModel itself (Wine, `ENVIRONMENT.md` §5).
 

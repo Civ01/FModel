@@ -165,12 +165,12 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
     private static readonly HashSet<string> IgnoredPinFields = ["PinId", "LinkedTo", "PersistentGuid"];
 
     /// <summary>
-    /// For the samples v20. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
+    /// For the samples v22. Matched nodes, differences in properties and pins (mostly tooltips and defaults that the editor fills in again), missing links. Not one may
     /// get worse; when one gets better, put the new number here.
     /// </summary>
     private static readonly Dictionary<string, (int Matched, int Differences, int MissingLinks)> Expected = new()
     {
-        ["4.27"] = (595, 3782, 87), ["5.6"] = (606, 3261, 85), ["5.8"] = (264, 1437, 49),
+        ["4.27"] = (607, 3871, 87), ["5.6"] = (618, 3351, 85), ["5.8"] = (264, 1437, 49),
     };
 
     [Fact]
@@ -233,7 +233,7 @@ public class BlueprintClipboardSampleTests(ITestOutputHelper output)
             var sample = ClipText.Parse(File.ReadAllText(sampleFile));
             if (sample.Count == 0) continue;
             var number = Path.GetFileName(sampleFile)[..2];
-            var from = sampleFile.EndsWith("_56.txt", StringComparison.Ordinal) ? "Widget2:" : number == "14" || sampleFile.EndsWith("24_interface_calls.txt", StringComparison.Ordinal) ? "Widget:" : number == "22" ? "GA_Test:" : number is "31" or "32" or "33" ? "Actor2:" : number == "34" ? "Actor3:" : "Actor:"; // which Blueprint the graph is of
+            var from = sampleFile.EndsWith("_56.txt", StringComparison.Ordinal) ? "Widget2:" : number == "14" || sampleFile.EndsWith("24_interface_calls.txt", StringComparison.Ordinal) ? "Widget:" : number == "22" ? "GA_Test:" : number is "31" or "32" or "33" ? "Actor2:" : number is "34" or "35" or "36" ? "Actor3:" : "Actor:"; // which Blueprint the graph is of
             var pairs = Pair(sample, ours.Where(n => n.Name.StartsWith(from, StringComparison.Ordinal)).ToList());
             sampleNodes += sample.Count;
             matched += pairs.Count;

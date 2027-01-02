@@ -14,7 +14,7 @@
 #   ISLE_AES_KEY=0x... tools/dev-env/bp-tests.sh dump <isle|4.27|5.6|5.8> </BP_Name.uasset> <out.txt>   # bytecode as text
 set -euo pipefail
 
-SAMPLES=${SAMPLES:-/home/claude/samples/v20}
+SAMPLES=${SAMPLES:-/home/claude/samples/v22}
 WIDGETS=${WIDGETS:-/home/claude/samples/widgets}
 CURVES=${CURVES:-/home/claude/samples/curves427}
 ISLE_PAKS=${ISLE_PAKS:-/home/claude/games/evrima/TheIsle/Content/Paks}

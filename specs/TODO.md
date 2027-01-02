@@ -4,9 +4,7 @@ Everything that's open, in one place; replaces the old Backburner list in `viewe
 update the copy. Finished items are removed here and described in the spec.
 
 ## Waiting for samples from the editor
-Needed: the copied text and freshly cooked paks.
-- [ ] **Add … Component with a template** (`K2Node_AddComponent`): picked from the "Add Component" part of an Actor's right-click menu, like "Add Static Mesh Component". Ideally one whose component has a variable with Expose on Spawn.
-  Written from the engine source; without the real node the component would be missing after pasting. 57 in our games.
+Nothing at the moment: v22 (2027-01-02) confirmed both Add Component nodes.
 
 ## Waiting for something else
 - [ ] **FModel `dev` moves to a newer CUE4Parse:** run `git revert 54806a04` before the merge (`ENVIRONMENT.md` §3); our curve fixes stop being a difference then.
