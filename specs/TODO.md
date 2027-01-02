@@ -4,8 +4,9 @@ Everything that's open, in one place; replaces the old Backburner list in `viewe
 update the copy. Finished items are removed here and described in the spec.
 
 ## Waiting for samples from the editor
-Needed: the copied text and freshly cooked paks. v19 (2027-01-01) confirmed the last nodes that were written from the engine source only.
-- [ ] **Add Component by Class** as one node. Shown as the compiler's Add Component plus Finish Add Component until then.
+Needed: the copied text and freshly cooked paks.
+- [ ] **Add … Component with a template** (`K2Node_AddComponent`): picked from the "Add Component" part of an Actor's right-click menu, like "Add Static Mesh Component". Ideally one whose component has a variable with Expose on Spawn.
+  Written from the engine source; without the real node the component would be missing after pasting. 57 in our games.
 
 ## Waiting for something else
 - [ ] **FModel `dev` moves to a newer CUE4Parse:** run `git revert 54806a04` before the merge (`ENVIRONMENT.md` §3); our curve fixes stop being a difference then.
@@ -35,6 +36,9 @@ To come back to, not scheduled.
 - [ ] **Shift-drag moves a node with everything wired to it:** `proposals.md` (user, 2026-12-21: not for now).
 - [ ] **One jmap parse** shared by CUE4Parse and the decompiler, instead of two.
 - [ ] **Macro drill-in:** opening a macro node to see what's inside.
+
+- [ ] **Settings of components made by Add … Component:** they're in a template in the Blueprint (`NODE_AddStaticMeshComponent-0`), so far only seen in the JSON; the member list could show them like other components' changed values.
+  They can't be copied: the editor makes a new template when pasting.
 
 **Curve viewer**
 - [ ] **Curves of a Blueprint's timelines** without turning "Preview Worlds" off: FModel's 3D view of the Blueprint comes first and the curves don't show then. For example opened from the Timeline node in the Blueprint graph.

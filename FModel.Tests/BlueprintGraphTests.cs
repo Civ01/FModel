@@ -756,6 +756,7 @@ public class BlueprintClipboardTests
     [InlineData("/Script/CoreUObject.Rotator", "(P=0 Y=90 R=0)", "0.000000,90.000000,0.000000")]
     [InlineData("/Script/CoreUObject.LinearColor", "(R=0.216667; G=0; B=0.03504; A=1)", "(R=0.216667,G=0.000000,B=0.035040,A=1.000000)")]
     [InlineData("/Script/InputCore.Key", "(KeyName=Tilde)", "Tilde")]
+    [InlineData("/Script/CoreUObject.Transform", "{T:X=1.000 Y=-2.500 Z=0.000 R:P=0.000 Y=90.000 R=0.000 S:X=1.000 Y=1.000 Z=0.0001}", "1.000000,-2.500000,0.000000|0.000000,90.000000,0.000000|1.000000,1.000000,0.000100")]
     [InlineData("/Script/CoreUObject.Transform", "(Rotation=(X=0 Y=0 Z=0 W=1) Translation=(X=1 Y=2 Z=3))", "(Rotation=(X=0 Y=0 Z=0 W=1) Translation=(X=1 Y=2 Z=3))")]
     public void StructDefaults_UseEditorText(string type, string value, string expected)
     {

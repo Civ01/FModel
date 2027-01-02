@@ -113,6 +113,9 @@ public sealed class BlueprintClipboardResult
 
     /// <summary>Nodes left out (no clipboard form yet), as "K2Node_X (title)".</summary>
     public IReadOnlyList<string> Skipped { get; init; } = [];
+
+    /// <summary>Nodes that add a component made from a template in the Blueprint. The template isn't copied, so the component has its class's defaults.</summary>
+    public int WithoutTemplate { get; init; }
 }
 
 /// <summary>
@@ -283,6 +286,7 @@ public static class BlueprintClipboardExporter
             NodeCount = exported.Count + selfNodes.Count,
             LinkCount = links / 2, // each link is written on both of its pins
             Skipped = skipped,
+            WithoutTemplate = exported.Count(n => n is K2Node_AddComponent { FunctionName: K2Node_AddComponent.Template }),
         };
     }
 
@@ -489,22 +493,29 @@ public static class BlueprintClipboardExporter
     private static bool IsSelfPin(GraphPin pin, string name) => !pin.IsOutput && name == "self";
 
     private static readonly System.Text.RegularExpressions.Regex StructField = new(@"(\w+)=([^\s;,)]+)");
+    private static readonly System.Text.RegularExpressions.Regex TransformParts = new(@"^\{T:(?<T>.*) R:(?<R>.*) S:(?<S>.*)\}$");
 
     /// <summary>
     /// Struct pin defaults in the editor's text: the decompiler gives "(X=1.000 Y=2.000 Z=3.000)", the editor wants
-    /// "1.000000,2.000000,3.000000" for vectors, "pitch,yaw,roll" for rotators, "(R=…,G=…,B=…,A=…)" for linear colors and
+    /// "1.000000,2.000000,3.000000" for vectors, "pitch,yaw,roll" for rotators, "location|rotation|scale" for transforms, "(R=…,G=…,B=…,A=…)" for linear colors and
     /// the bare key name for FKey. Other structs pass through.
     /// </summary>
     internal static string StructDefault(string structPath, string value)
     {
-        // Nested structs (Transform's Rotation/Translation) repeat field names: the first one wins, and only the simple
-        // structs below are rewritten anyway.
+        var name = structPath?[(structPath.LastIndexOf('.') + 1)..];
+        if (name == "Transform" && TransformParts.Match(value) is { Success: true } parts)
+        {
+            return string.Join('|', new[] { ("T", "XYZ"), ("R", "PYR"), ("S", "XYZ") }.Select(part => string.Join(',', part.Item2.Select(key =>
+                double.TryParse(StructField.Matches(parts.Groups[part.Item1].Value).FirstOrDefault(m => m.Groups[1].Value[0] == key)?.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                    ? number.ToString("F6", CultureInfo.InvariantCulture) : "0.000000"))));
+        }
+
+        // Nested structs repeat field names: the first one wins, and only the simple structs below are rewritten anyway.
         var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (System.Text.RegularExpressions.Match m in StructField.Matches(value))
             fields.TryAdd(m.Groups[1].Value, m.Groups[2].Value);
         string F(string key) => double.TryParse(fields.GetValueOrDefault(key, "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
             ? d.ToString("F6", CultureInfo.InvariantCulture) : "0.000000";
-        var name = structPath?[(structPath.LastIndexOf('.') + 1)..];
         return name switch
         {
             "Vector" when fields.ContainsKey("X") => $"{F("X")},{F("Y")},{F("Z")}",
@@ -663,6 +674,8 @@ public static class BlueprintClipboardExporter
         /// <summary>Type that replaces wildcard pins (macros whose wildcards the editor resolved from a connection).</summary>
         public (string Category, string SubCategory, string SubObject)? ResolvedWildcard { get; init; }
 
+        private static readonly HashSet<string> AddComponentPins = ["execute", "Target", "TemplateName", "bManualAttachment", "RelativeTransform", "ComponentTemplateContext", "bDeferredFinish"];
+
         private static string DefaultPinName(GraphPin pin) => pin.PinName switch
         {
             "Target" when !pin.IsOutput && pin.PinType.PinCategory is PinType.Object or PinType.Interface or PinType.Class => "self",
@@ -718,6 +731,21 @@ public static class BlueprintClipboardExporter
                         ClassName = "K2Node_Message",
                         Properties = () => [$"FunctionReference={MemberReference(message.OuterName, message.FunctionName, context)}"],
                         SelfClass = "/Script/CoreUObject.Object", // anything can get a message
+                    };
+
+                case K2Node_AddComponent add:
+                    return new NodeWriter
+                    {
+                        ClassName = add.FunctionName == K2Node_AddComponent.ByClass ? "K2Node_AddComponentByClass" : "K2Node_AddComponent",
+                        // The editor makes a new template on paste, of the returned class: as a plain call the node would look for one that doesn't exist and add nothing.
+                        Properties = () => add.FunctionName == K2Node_AddComponent.ByClass ? [] : new[]
+                        {
+                            add.Input.Any(p => !AddComponentPins.Contains(p.PinName)) ? "bHasExposedVariable=True" : null,
+                            $"TemplateBlueprint={Quote(NormalizePath(context.ObjectPath))}",
+                            add.ComponentClass == null ? null : $"TemplateType={ObjectRef(ClassOfClass(add.ComponentClass), add.ComponentClass, format)}",
+                            $"FunctionReference=(MemberName={Quote(add.FunctionName)},bSelfContext=True)",
+                        }.Where(p => p != null).ToList(),
+                        SelfClass = add.OuterName,
                     };
 
                 // The editor has nodes for these two; the function's Enum input follows from the value's type.

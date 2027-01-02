@@ -462,6 +462,72 @@ public class BlueprintNodeExpansionTests
         Assert.Equal(4, _graph.Nodes.Count); // start, Other, message, next
     }
 
+    [Theory]
+    [InlineData("AddComponent", false)]
+    [InlineData("AddComponentByClass", false)]
+    [InlineData("AddComponent", true)] // something else before it's finished: not the compiler's
+    public void AddComponent_TakesInItsExposedVariables(string function, bool more)
+    {
+        const string system = "/Script/Engine.KismetSystemLibrary";
+        K2Node_CallFunction Call(string name, string outer, params GraphPin[] pins) => Add(new K2Node_CallFunction(name, outer, [.. pins], null, false));
+
+        var (start, after) = (Event("Start"), Print());
+        var (placed, offset) = (Temp("Temp_struct_Variable", PinType.Transform), Temp("Temp_struct_Variable_1", PinType.Struct));
+        var byClass = function == "AddComponentByClass";
+        var add = Call(function, "/Script/Engine.Actor", [In(byClass ? "Class" : "TemplateName", byClass ? PinType.Class : PinType.Name), In("bManualAttachment", PinType.Bool),
+            In("RelativeTransform", PinType.Transform), .. byClass ? Array.Empty<GraphPin>() : [In("ComponentTemplateContext", PinType.Object)], In("bDeferredFinish", PinType.Bool), Out("ReturnValue", PinType.Object)]);
+        add.Input.First(p => p.PinName == "bDeferredFinish").Value = "true";
+        var result = add.Output.Last();
+        var type = result.PinType;
+        type.PinSubCategoryObject = "/Game/BP_Light.BP_Light_C";
+        result.PinType = type;
+
+        Connect(Assign(start.ExecOutPin, placed, "here"), add.ExecPin);
+        Connect(placed.VarPin, add.Input.First(p => p.PinName == "RelativeTransform"));
+        var end = add.ExecOutPin;
+        // One value from a variable, one constant through a temporary.
+        var owner = Call("SetObjectPropertyByName", system, In("Object", PinType.Object), In("PropertyName", PinType.Name), In("Value", PinType.Object));
+        Connect(end, owner.ExecPin);
+        owner.Input[2].Value = "Light Owner";
+        Connect(Get("Door", PinType.Object), owner.Input[3]);
+        var size = Call("SetStructurePropertyByName", system, In("Object", PinType.Object), In("PropertyName", PinType.Name), In("Value", PinType.Struct));
+        Connect(Assign(owner.ExecOutPin, offset, "(X=1)"), size.ExecPin);
+        size.Input[2].Value = "Offset";
+        Connect(offset.VarPin, size.Input[3]);
+        end = size.ExecOutPin;
+        if (more)
+        {
+            var print = Print();
+            Connect(end, print.ExecPin);
+            end = print.ExecOutPin;
+        }
+        var finish = Call("FinishAddComponent", "/Script/Engine.Actor", In("Component", PinType.Object), In("bManualAttachment", PinType.Bool), In("RelativeTransform", PinType.Transform));
+        Connect(Assign(end, placed, "here"), finish.ExecPin);
+        Connect(placed.VarPin, finish.Input[3]);
+        foreach (var pin in new[] { owner.Input[1], size.Input[1], finish.Input[1], after.Input[1] }) Connect(result, pin);
+        Connect(finish.ExecOutPin, after.ExecPin);
+
+        Collapse();
+
+        Assert.Equal(more, _graph.Nodes.Contains(finish));
+        if (more) return;
+        var node = Assert.Single(_graph.Nodes.OfType<K2Node_AddComponent>());
+        Assert.Equal("Add BP_Light_C", node.Name);
+        Assert.Equal([byClass ? "Class" : "TemplateName", "bManualAttachment", "RelativeTransform", .. byClass ? Array.Empty<string>() : ["ComponentTemplateContext", "bDeferredFinish"], "Light Owner", "Offset"], node.Input.Skip(1).Select(p => p.PinName));
+        Assert.Equal("here", node.Input.First(p => p.PinName == "RelativeTransform").Value);
+        Assert.Equal("Door", ((K2Node_VariableGet) node.Input.First(p => p.PinName == "Light Owner").LinkedTo.Single().ParentNode).Property.Name);
+        Assert.Equal("(X=1)", node.Input.Last().Value);
+        Assert.Equal((start.ExecOutPin, after.ExecPin), (node.ExecPin!.LinkedTo.Single(), node.ExecOutPin!.LinkedTo.Single()));
+        Assert.Equal(after.Input[1], node.Output.Last().LinkedTo.Single());
+        Assert.Equal(4, _graph.Nodes.Count); // start, the getter, Add, after
+        AssertClean();
+
+        // A plain call would look for a template that isn't there after pasting.
+        var text = BlueprintClipboardExporter.Export([node], new BlueprintClipboardContext { Format = new BlueprintClipboardFormat(CUE4Parse.UE4.Versions.EGame.GAME_UE5_6), PackagePath = "/Game/BP_Door", GraphName = "EventGraph" }).Text;
+        Assert.Contains(byClass ? "Class=/Script/BlueprintGraph.K2Node_AddComponentByClass " : "Class=/Script/BlueprintGraph.K2Node_AddComponent ", text);
+        Assert.Equal(!byClass, text.Contains("TemplateType=\"/Script/Engine.BlueprintGeneratedClass'/Game/BP_Light.BP_Light_C'\""));
+    }
+
     private void Collapse()
     {
         NodeExpansions.Collapse(_graph, message => Assert.Fail(message));
